@@ -1,0 +1,319 @@
+/**
+ * Master default 9 SKU dari Referensi_Harga!B3:F11
+ * Digunakan sebagai seed offline sebelum sinkronisasi pertama.
+ */
+export const DEFAULT_PRODUCTS = [
+  {
+    name: "Telur (SK)",
+    jualRakBks: 39000,
+    jualButir: 1300,
+    modalRakBks: 30000,
+    modalButir: 1000,
+    jenis: "Telur",
+    order: 4
+  },
+  {
+    name: "Telur (K)",
+    jualRakBks: 48000,
+    jualButir: 1600,
+    modalRakBks: 41000,
+    modalButir: 1366.67,
+    jenis: "Telur",
+    order: 3
+  },
+  {
+    name: "Telur (S)",
+    jualRakBks: 50000,
+    jualButir: 1700,
+    modalRakBks: 45000,
+    modalButir: 1500,
+    jenis: "Telur",
+    order: 5
+  },
+  {
+    name: "Telur (B)",
+    jualRakBks: 56000,
+    jualButir: 1900,
+    modalRakBks: 45000,
+    modalButir: 1500,
+    jenis: "Telur",
+    order: 6
+  },
+  {
+    name: "Telur (P)",
+    jualRakBks: 30000,
+    jualButir: 1000,
+    modalRakBks: 45000,
+    modalButir: 1500,
+    jenis: "Telur",
+    order: 7
+  },
+  {
+    name: "Tahu (B)",
+    jualRakBks: 10000,
+    jualButir: 0,
+    modalRakBks: 9000,
+    modalButir: 0,
+    jenis: "Tahu",
+    order: 1
+  },
+  {
+    name: "Tahu (K)",
+    jualRakBks: 10000,
+    jualButir: 0,
+    modalRakBks: 9000,
+    modalButir: 0,
+    jenis: "Tahu",
+    order: 2
+  },
+  {
+    name: "Tahu (KO)",
+    jualRakBks: 10000,
+    jualButir: 0,
+    modalRakBks: 9000,
+    modalButir: 0,
+    jenis: "Tahu",
+    order: 8
+  },
+  {
+    name: "Tahu (G)",
+    jualRakBks: 10000,
+    jualButir: 0,
+    modalRakBks: 0,
+    modalButir: 0,
+    jenis: "Tahu",
+    order: 9
+  }
+];
+
+export const PRIORITY_SKU_NAMES = ["Tahu (B)", "Tahu (K)", "Telur (K)"];
+
+export const PAYMENT_METHODS = ["Tunai", "Transfer", "QRIS"];
+
+/**
+ * Hitung harga saran, modal, harga final, dan laba bersih sesuai jenis SKU.
+ * Catatan bisnis:
+ * - Tahu dihitung per bungkus.
+ * - Telur wajib satuan butir (1 rak = 30 butir).
+ * - Laba negatif diizinkan (mis. Telur (P) atau diskon pasar).
+ */
+export function calculatePricing(product, rawQty, customFinalTotal = null) {
+  const qty = Math.max(0, Math.floor(Number(rawQty) || 0));
+  if (!product) {
+    return {
+      qty: 0,
+      unit: "Butir",
+      rak: 0,
+      sisaButir: 0,
+      suggestedTotal: 0,
+      modalTotal: 0,
+      finalTotal: 0,
+      netProfit: 0
+    };
+  }
+
+  const isTahu = product.jenis === "Tahu" || String(product.name).toLowerCase().includes("tahu");
+  let unit = "Butir";
+  let rak = 0;
+  let sisaButir = 0;
+  let suggestedTotal = 0;
+  let modalTotal = 0;
+
+  if (isTahu) {
+    unit = "Bungkus";
+    suggestedTotal = Math.round(qty * (Number(product.jualRakBks) || 0));
+    modalTotal = qty * (Number(product.modalRakBks) || 0);
+  } else {
+    unit = "Butir";
+    rak = Math.floor(qty / 30);
+    sisaButir = qty % 30;
+    suggestedTotal = Math.round(
+      rak * (Number(product.jualRakBks) || 0) +
+        sisaButir * (Number(product.jualButir) || 0)
+    );
+    modalTotal =
+      rak * (Number(product.modalRakBks) || 0) +
+      sisaButir * (Number(product.modalButir) || 0);
+  }
+
+  const hasOverride =
+    customFinalTotal !== null &&
+    customFinalTotal !== undefined &&
+    customFinalTotal !== "" &&
+    !Number.isNaN(Number(customFinalTotal));
+
+  const finalTotal = hasOverride
+    ? Math.max(0, Math.round(Number(customFinalTotal)))
+    : suggestedTotal;
+
+  const netProfit = Math.round((finalTotal - modalTotal) * 100) / 100;
+
+  return {
+    qty,
+    unit,
+    rak,
+    sisaButir,
+    suggestedTotal,
+    modalTotal: Math.round(modalTotal * 100) / 100,
+    finalTotal,
+    netProfit
+  };
+}
+
+/**
+ * Bangun objek transaksi Penjualan sesuai kontrak JSON bersih.
+ */
+export function buildSaleTransaction({
+  clientTxId,
+  txDate,
+  customerName,
+  product,
+  qty,
+  finalTotalOverride = null,
+  paidAmount = null,
+  paymentMethod = "Tunai",
+  nowIso = new Date().toISOString()
+}) {
+  if (!product) {
+    throw new Error("Produk wajib dipilih.");
+  }
+  const pricing = calculatePricing(product, qty, finalTotalOverride);
+  if (pricing.qty <= 0) {
+    throw new Error("Jumlah barang harus lebih dari 0.");
+  }
+
+  const cleanCustomer = String(customerName || "").trim() || "-";
+  const cleanPaid =
+    paidAmount === null || paidAmount === undefined || paidAmount === ""
+      ? pricing.finalTotal
+      : Math.max(0, Math.round(Number(paidAmount) || 0));
+
+  const remainingDebt = Math.max(0, pricing.finalTotal - cleanPaid);
+  const statusLabel = remainingDebt === 0 ? "✅ Lunas" : "⚠️ Belum Lunas";
+  const method = PAYMENT_METHODS.includes(paymentMethod) ? paymentMethod : "Tunai";
+
+  return {
+    client_tx_id: clientTxId || generateUUID(),
+    tx_date: normalizeDateString(txDate),
+    category: "Penjualan",
+    customer_name: cleanCustomer,
+    item_name: product.name,
+    qty: pricing.qty,
+    unit: pricing.unit,
+    suggested_total: pricing.suggestedTotal,
+    final_total: pricing.finalTotal,
+    paid_amount: cleanPaid,
+    remaining_debt: remainingDebt,
+    payment_method: method,
+    status_label: statusLabel,
+    net_profit: pricing.netProfit,
+    sync_status: "pending",
+    created_at: nowIso,
+    updated_at: nowIso,
+    synced_at: null
+  };
+}
+
+/**
+ * Bangun objek transaksi Pelunasan Utang sesuai kontrak JSON bersih.
+ * Nama Barang diisi "Pelunasan Utang" agar tidak bentrok dengan regex Tahu/Telur di Apps Script.
+ */
+export function buildDebtPaymentTransaction({
+  clientTxId,
+  txDate,
+  customerName,
+  paidAmount,
+  paymentMethod = "Tunai",
+  nowIso = new Date().toISOString()
+}) {
+  const cleanCustomer = String(customerName || "").trim();
+  if (!cleanCustomer || cleanCustomer === "-") {
+    throw new Error("Nama pelanggan wajib dipilih untuk pelunasan utang.");
+  }
+
+  const cleanPaid = Math.max(0, Math.round(Number(paidAmount) || 0));
+  if (cleanPaid <= 0) {
+    throw new Error("Nominal pembayaran pelunasan harus lebih dari Rp0.");
+  }
+
+  const method = PAYMENT_METHODS.includes(paymentMethod) ? paymentMethod : "Tunai";
+
+  return {
+    client_tx_id: clientTxId || generateUUID(),
+    tx_date: normalizeDateString(txDate),
+    category: "Pelunasan Utang",
+    customer_name: cleanCustomer,
+    item_name: "Pelunasan Utang",
+    qty: 0,
+    unit: "-",
+    suggested_total: 0,
+    final_total: 0,
+    paid_amount: cleanPaid,
+    remaining_debt: 0,
+    payment_method: method,
+    status_label: "✅ Pelunasan",
+    net_profit: 0,
+    sync_status: "pending",
+    created_at: nowIso,
+    updated_at: nowIso,
+    synced_at: null
+  };
+}
+
+export function formatRupiah(amount) {
+  const num = Number(amount) || 0;
+  const rounded = Math.round(num);
+  const absFormatted = Math.abs(rounded)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return rounded < 0 ? `-Rp${absFormatted}` : `Rp${absFormatted}`;
+}
+
+export function formatEggConversion(qty) {
+  const total = Math.max(0, Math.floor(Number(qty) || 0));
+  const rak = Math.floor(total / 30);
+  const butir = total % 30;
+  return `${total} Butir = ${rak} Rak ${butir} Butir`;
+}
+
+export function generateUUID() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export function getTodayDateString() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function normalizeDateString(val) {
+  if (typeof val === "string" && /^\d{4}-\d{2}-\d{2}$/.test(val.trim())) {
+    return val.trim();
+  }
+  return getTodayDateString();
+}
+
+export function shiftDateString(dateStr, deltaDays) {
+  const normalized = normalizeDateString(dateStr);
+  const [y, m, d] = normalized.split("-").map(Number);
+  const dt = new Date(y, m - 1, d + deltaDays);
+  const ny = dt.getFullYear();
+  const nm = String(dt.getMonth() + 1).padStart(2, "0");
+  const nd = String(dt.getDate()).padStart(2, "0");
+  return `${ny}-${nm}-${nd}`;
+}
+
+export function formatDisplayDate(dateStr) {
+  const normalized = normalizeDateString(dateStr);
+  const [y, m, d] = normalized.split("-");
+  return `${d}/${m}/${y}`;
+}

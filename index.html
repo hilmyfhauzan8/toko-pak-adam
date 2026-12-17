@@ -1,0 +1,1261 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <meta name="theme-color" content="#0f766e" />
+    <meta
+      name="description"
+      content="Aplikasi kasir offline-first PWA untuk Toko Pak Adam"
+    />
+    <title>Kasir Toko Pak Adam</title>
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <script type="module" src="./src/main.js"></script>
+  </head>
+  <body
+    x-data="kasirApp()"
+    x-init="init()"
+    class="min-h-screen bg-slate-100 text-slate-900 select-none"
+  >
+    <!-- Toast Notifikasi -->
+    <div
+      x-show="toast.visible"
+      x-cloak
+      x-transition
+      class="fixed bottom-4 right-4 z-50 max-w-md rounded-xl border px-4 py-3 text-sm font-semibold shadow-xl"
+      :class="{
+        'bg-emerald-700 text-white border-emerald-800': toast.type === 'success',
+        'bg-amber-500 text-slate-950 border-amber-600': toast.type === 'warning',
+        'bg-rose-700 text-white border-rose-800': toast.type === 'error',
+        'bg-slate-800 text-white border-slate-900': toast.type === 'info'
+      }"
+      x-text="toast.message"
+    ></div>
+
+    <!-- Header Tipis Atas -->
+    <header
+      class="sticky top-0 z-30 border-b border-slate-300 bg-white px-3 py-2 shadow-sm lg:px-4"
+    >
+      <div class="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2">
+        <!-- Brand + Network Status -->
+        <div class="flex items-center gap-2.5">
+          <div
+            class="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-lg font-extrabold text-white shadow-sm"
+          >
+            PA
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">
+                Toko Pak Adam
+              </h1>
+              <span
+                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold"
+                :class="
+                  isOnline
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                    : 'bg-amber-100 text-amber-900 border border-amber-300'
+                "
+              >
+                <span
+                  class="h-2 w-2 rounded-full"
+                  :class="isOnline ? 'bg-emerald-600' : 'bg-amber-600'"
+                ></span>
+                <span x-text="isOnline ? 'Online' : 'Offline Lokal'"></span>
+              </span>
+            </div>
+            <p class="text-[11px] font-medium text-slate-500">
+              Kasir Cepat &amp; Catat Utang
+            </p>
+          </div>
+        </div>
+
+        <!-- Sticky Date (Kunci Tanggal) -->
+        <div
+          class="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 p-1"
+        >
+          <button
+            type="button"
+            @click="toggleStickyLock()"
+            class="flex min-h-[40px] items-center gap-1 rounded-lg px-2.5 text-xs font-bold transition"
+            :class="
+              stickyDateLocked
+                ? 'bg-teal-700 text-white'
+                : 'bg-white text-slate-700 border border-slate-300'
+            "
+            title="Kunci tanggal agar tidak kembali ke Hari Ini setelah simpan"
+          >
+            <span x-text="stickyDateLocked ? '🔒 Terkunci' : '🔓 Auto'"></span>
+          </button>
+
+          <button
+            type="button"
+            @click="shiftStickyDate(-1)"
+            class="min-h-[40px] min-w-[44px] rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold text-slate-800 active:bg-slate-200"
+          >
+            -1h
+          </button>
+
+          <input
+            type="date"
+            x-model="stickyDate"
+            @change="setStickyDate(stickyDate)"
+            class="min-h-[40px] rounded-lg border border-slate-300 bg-white px-2 text-sm font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
+          />
+
+          <button
+            type="button"
+            @click="shiftStickyDate(1)"
+            class="min-h-[40px] min-w-[44px] rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold text-slate-800 active:bg-slate-200"
+          >
+            +1h
+          </button>
+
+          <button
+            type="button"
+            @click="setStickyToday()"
+            class="min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-teal-800 active:bg-teal-50"
+          >
+            Hari Ini
+          </button>
+        </div>
+
+        <!-- Switch 2 Mode + Action Buttons -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Mode Switch -->
+          <div class="flex rounded-xl border border-slate-300 bg-slate-100 p-1">
+            <button
+              type="button"
+              @click="mode = 'jual'"
+              class="min-h-[40px] rounded-lg px-4 text-sm font-extrabold transition"
+              :class="
+                mode === 'jual'
+                  ? 'bg-teal-700 text-white shadow-sm'
+                  : 'text-slate-700 hover:bg-slate-200'
+              "
+            >
+              🛒 Jualan
+            </button>
+            <button
+              type="button"
+              @click="mode = 'utang'"
+              class="min-h-[40px] rounded-lg px-4 text-sm font-extrabold transition"
+              :class="
+                mode === 'utang'
+                  ? 'bg-amber-500 text-slate-950 shadow-sm'
+                  : 'text-slate-700 hover:bg-slate-200'
+              "
+            >
+              📒 Bayar Utang
+            </button>
+          </div>
+
+          <!-- Pending Badge -->
+          <div
+            class="flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold"
+            :class="
+              pendingTransactions.length > 0
+                ? 'border-orange-300 bg-orange-50 text-orange-800'
+                : 'border-slate-200 bg-slate-50 text-slate-600'
+            "
+          >
+            <span>Pending:</span>
+            <span
+              class="rounded-full px-2 py-0.5 text-xs font-black"
+              :class="
+                pendingTransactions.length > 0
+                  ? 'bg-orange-600 text-white'
+                  : 'bg-slate-300 text-slate-800'
+              "
+              x-text="pendingTransactions.length"
+            ></span>
+          </div>
+
+          <!-- Tarik Master -->
+          <button
+            type="button"
+            @click="syncMaster()"
+            :disabled="isSyncingMaster"
+            class="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 shadow-sm hover:bg-slate-50 active:bg-slate-200 disabled:opacity-50"
+          >
+            <span x-text="isSyncingMaster ? '⏳ Menarik...' : '🔄 Tarik Master'"></span>
+          </button>
+
+          <!-- Backup JSON -->
+          <button
+            type="button"
+            @click="showBackupModal = true"
+            class="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 shadow-sm hover:bg-slate-50 active:bg-slate-200"
+          >
+            💾 Backup JSON
+          </button>
+
+          <!-- Pengaturan -->
+          <button
+            type="button"
+            @click="showSettingsModal = true"
+            class="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 shadow-sm hover:bg-slate-50 active:bg-slate-200"
+          >
+            ⚙️ Pengaturan
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Landscape Split-Screen -->
+    <main class="mx-auto max-w-[1600px] p-3 lg:p-4">
+      <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <!-- PANEL KIRI (~58% lebar = 7/12 kolom) -->
+        <section class="lg:col-span-7 space-y-3">
+          <!-- Banner Mode Edit -->
+          <div
+            x-show="editingTxId !== null"
+            x-cloak
+            class="flex items-center justify-between rounded-xl border-2 border-blue-500 bg-blue-50 px-4 py-2.5 text-sm font-bold text-blue-900"
+          >
+            <span>✏️ Sedang Mengedit Transaksi Antrean Lokal</span>
+            <button
+              type="button"
+              @click="cancelEdit()"
+              class="min-h-[38px] rounded-lg bg-blue-700 px-3 text-xs font-bold text-white"
+            >
+              Batal Edit
+            </button>
+          </div>
+
+          <!-- ==================== MODE JUALAN ==================== -->
+          <div x-show="mode === 'jual'" class="space-y-3">
+            <!-- 1. Grid Barang -->
+            <div class="rounded-2xl border border-slate-300 bg-white p-3 shadow-sm">
+              <div class="mb-2 flex items-center justify-between">
+                <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                  1. Pilih Barang (9 SKU)
+                </h2>
+                <span class="text-xs font-semibold text-slate-500">
+                  Satuan Telur: Butir (1 Rak = 30 btr)
+                </span>
+              </div>
+
+              <!-- 3 Tombol Utama Besar -->
+              <div class="mb-2.5 grid grid-cols-3 gap-2.5">
+                <template x-for="item in priorityProducts" :key="item.name">
+                  <button
+                    type="button"
+                    @click="selectProduct(item.name)"
+                    class="flex min-h-[68px] flex-col items-start justify-between rounded-xl border-2 p-3 text-left transition active:scale-[0.98]"
+                    :class="
+                      selectedProductName === item.name
+                        ? 'border-teal-700 bg-teal-700 text-white shadow-md'
+                        : 'border-slate-300 bg-slate-50 text-slate-900 hover:border-teal-500'
+                    "
+                  >
+                    <div class="flex w-full items-center justify-between">
+                      <span class="text-base font-black sm:text-lg" x-text="item.name"></span>
+                      <span
+                        class="rounded-md px-1.5 py-0.5 text-[10px] font-extrabold uppercase"
+                        :class="
+                          selectedProductName === item.name
+                            ? 'bg-teal-900 text-teal-100'
+                            : 'bg-slate-200 text-slate-700'
+                        "
+                        x-text="item.jenis"
+                      ></span>
+                    </div>
+                    <div
+                      class="mt-1 text-xs font-bold"
+                      :class="
+                        selectedProductName === item.name ? 'text-teal-100' : 'text-slate-600'
+                      "
+                    >
+                      <span
+                        x-text="
+                          item.jenis === 'Tahu'
+                            ? formatRupiah(item.jualRakBks) + '/bks'
+                            : formatRupiah(item.jualRakBks) + '/rak · ' + formatRupiah(item.jualButir) + '/btr'
+                        "
+                      ></span>
+                    </div>
+                  </button>
+                </template>
+              </div>
+
+              <!-- 6 SKU Lainnya yang Ringkas -->
+              <div class="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                <template x-for="item in secondaryProducts" :key="item.name">
+                  <button
+                    type="button"
+                    @click="selectProduct(item.name)"
+                    class="flex min-h-[52px] flex-col items-center justify-center rounded-xl border-2 px-2 py-1.5 text-center transition active:scale-[0.98]"
+                    :class="
+                      selectedProductName === item.name
+                        ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
+                        : 'border-slate-200 bg-white text-slate-800 hover:border-teal-400'
+                    "
+                  >
+                    <span class="text-xs font-black sm:text-sm" x-text="item.name"></span>
+                    <span
+                      class="text-[11px] font-semibold"
+                      :class="
+                        selectedProductName === item.name ? 'text-teal-100' : 'text-slate-500'
+                      "
+                      x-text="formatRupiah(item.jualRakBks)"
+                    ></span>
+                  </button>
+                </template>
+              </div>
+            </div>
+
+            <!-- 2. Quick-Tap Qty -->
+            <div class="rounded-2xl border border-slate-300 bg-white p-3 shadow-sm">
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                  2. Jumlah (<span x-text="isSelectedTelur ? 'Butir' : 'Bungkus'"></span>)
+                </h2>
+                <div
+                  x-show="isSelectedTelur"
+                  class="rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-950"
+                  x-text="eggConversionText"
+                ></div>
+              </div>
+
+              <!-- Preset Tahu -->
+              <div x-show="!isSelectedTelur" class="space-y-2">
+                <div class="grid grid-cols-4 gap-2 sm:grid-cols-8">
+                  <template x-for="n in [1, 2, 3, 4, 5, 6, 8, 10]" :key="'tahu-' + n">
+                    <button
+                      type="button"
+                      @click="setQty(n)"
+                      class="min-h-[48px] rounded-xl border-2 text-base font-black transition active:scale-95"
+                      :class="
+                        qty === n
+                          ? 'border-teal-700 bg-teal-600 text-white'
+                          : 'border-slate-300 bg-slate-50 text-slate-900 hover:border-teal-500'
+                      "
+                      x-text="n"
+                    ></button>
+                  </template>
+                </div>
+              </div>
+
+              <!-- Preset Telur -->
+              <div x-show="isSelectedTelur" class="space-y-2">
+                <div class="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                  <button
+                    type="button"
+                    @click="setQty(0)"
+                    class="min-h-[48px] rounded-xl border-2 border-slate-300 bg-slate-100 text-xs font-extrabold text-slate-700 active:bg-slate-200"
+                  >
+                    Reset (0)
+                  </button>
+                  <button
+                    type="button"
+                    @click="addQty(5)"
+                    class="min-h-[48px] rounded-xl border-2 border-slate-300 bg-white text-sm font-black text-slate-900 active:bg-slate-100"
+                  >
+                    +5
+                  </button>
+                  <button
+                    type="button"
+                    @click="addQty(10)"
+                    class="min-h-[48px] rounded-xl border-2 border-slate-300 bg-white text-sm font-black text-slate-900 active:bg-slate-100"
+                  >
+                    +10
+                  </button>
+                  <button
+                    type="button"
+                    @click="addQty(13)"
+                    class="min-h-[48px] rounded-xl border-2 border-slate-300 bg-white text-sm font-black text-slate-900 active:bg-slate-100"
+                  >
+                    +13
+                  </button>
+                  <button
+                    type="button"
+                    @click="addQty(15)"
+                    class="min-h-[48px] rounded-xl border-2 border-slate-300 bg-white text-sm font-black text-slate-900 active:bg-slate-100"
+                  >
+                    +15
+                  </button>
+                  <button
+                    type="button"
+                    @click="addQty(30)"
+                    class="min-h-[48px] rounded-xl border-2 border-amber-500 bg-amber-400 text-sm font-black text-slate-950 shadow-sm active:bg-amber-500"
+                  >
+                    +30 (1 Rak)
+                  </button>
+                </div>
+              </div>
+
+              <!-- Manual Qty & -1/+1 -->
+              <div class="mt-2.5 flex items-center gap-2">
+                <button
+                  type="button"
+                  @click="addQty(-1)"
+                  class="min-h-[48px] min-w-[56px] rounded-xl border-2 border-slate-300 bg-slate-100 text-lg font-black text-slate-900 active:bg-slate-200"
+                >
+                  -1
+                </button>
+                <div class="relative flex-1">
+                  <input
+                    type="number"
+                    min="0"
+                    inputmode="numeric"
+                    x-model.number="qty"
+                    @input="onQtyInput()"
+                    @keydown.enter="handleEnterSave($event)"
+                    class="min-h-[48px] w-full rounded-xl border-2 border-slate-300 bg-white px-4 pr-20 text-center font-mono text-xl font-black text-slate-900 focus:border-teal-600 focus:outline-none"
+                  />
+                  <span
+                    class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-extrabold uppercase text-slate-500"
+                    x-text="isSelectedTelur ? 'Butir' : 'Bungkus'"
+                  ></span>
+                </div>
+                <button
+                  type="button"
+                  @click="addQty(1)"
+                  class="min-h-[48px] min-w-[56px] rounded-xl border-2 border-slate-300 bg-slate-100 text-lg font-black text-slate-900 active:bg-slate-200"
+                >
+                  +1
+                </button>
+              </div>
+            </div>
+
+            <!-- 3. Harga Final & Koreksi Pembulatan + 4. Identitas Pelanggan -->
+            <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <!-- 3. Harga Final -->
+              <div class="rounded-2xl border border-slate-300 bg-white p-3 shadow-sm">
+                <div class="mb-1.5 flex items-center justify-between">
+                  <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                    3. Harga Final
+                  </h2>
+                  <span class="text-xs font-semibold text-slate-500">
+                    Saran:
+                    <strong class="text-slate-800" x-text="formatRupiah(pricing.suggestedTotal)"></strong>
+                  </span>
+                </div>
+
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-extrabold text-slate-500">Rp</span>
+                  <input
+                    type="number"
+                    min="0"
+                    inputmode="numeric"
+                    x-model.number="finalTotalInput"
+                    @input="onFinalPriceInput()"
+                    @keydown.enter="handleEnterSave($event)"
+                    class="min-h-[48px] w-full rounded-xl border-2 px-3 font-mono text-xl font-black focus:outline-none"
+                    :class="
+                      isPriceOverridden
+                        ? 'border-amber-500 bg-amber-50 text-slate-950'
+                        : 'border-slate-300 bg-white text-slate-900 focus:border-teal-600'
+                    "
+                  />
+                </div>
+
+                <div class="mt-2 grid grid-cols-5 gap-1.5">
+                  <button
+                    type="button"
+                    @click="adjustFinalPrice(-1000)"
+                    class="min-h-[44px] rounded-lg border border-slate-300 bg-slate-50 text-xs font-extrabold text-slate-800 active:bg-slate-200"
+                  >
+                    -1000
+                  </button>
+                  <button
+                    type="button"
+                    @click="adjustFinalPrice(-500)"
+                    class="min-h-[44px] rounded-lg border border-slate-300 bg-slate-50 text-xs font-extrabold text-slate-800 active:bg-slate-200"
+                  >
+                    -500
+                  </button>
+                  <button
+                    type="button"
+                    @click="adjustFinalPrice(500)"
+                    class="min-h-[44px] rounded-lg border border-slate-300 bg-slate-50 text-xs font-extrabold text-slate-800 active:bg-slate-200"
+                  >
+                    +500
+                  </button>
+                  <button
+                    type="button"
+                    @click="adjustFinalPrice(1000)"
+                    class="min-h-[44px] rounded-lg border border-slate-300 bg-slate-50 text-xs font-extrabold text-slate-800 active:bg-slate-200"
+                  >
+                    +1000
+                  </button>
+                  <button
+                    type="button"
+                    @click="resetFinalPrice()"
+                    class="min-h-[44px] rounded-lg border border-slate-300 bg-slate-100 text-xs font-bold text-slate-700 active:bg-slate-200"
+                  >
+                    Reset
+                  </button>
+                </div>
+
+                <div class="mt-2 flex items-center justify-between text-xs">
+                  <span class="font-semibold text-slate-500">Preview Laba Bersih:</span>
+                  <span
+                    class="font-mono font-extrabold"
+                    :class="pricing.netProfit < 0 ? 'text-rose-700' : 'text-emerald-700'"
+                    x-text="formatRupiah(pricing.netProfit)"
+                  ></span>
+                </div>
+              </div>
+
+              <!-- 4. Identitas Pelanggan -->
+              <div class="rounded-2xl border border-slate-300 bg-white p-3 shadow-sm">
+                <div class="mb-1.5 flex items-center justify-between">
+                  <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                    4. Pelanggan / Alias
+                  </h2>
+                  <button
+                    type="button"
+                    @click="setAnonymousCustomer()"
+                    class="min-h-[32px] rounded-lg border border-slate-300 bg-slate-100 px-2.5 text-xs font-bold text-slate-800 active:bg-slate-200"
+                  >
+                    Tanpa Nama (-)
+                  </button>
+                </div>
+
+                <div class="relative">
+                  <input
+                    type="text"
+                    x-model="customerName"
+                    @focus="showCustomerSuggestions = true"
+                    @input="showCustomerSuggestions = true; customerLocked = false"
+                    @keydown.escape="showCustomerSuggestions = false"
+                    @keydown.enter="handleEnterSave($event)"
+                    placeholder="Ketik nama resmi atau ciri/alias..."
+                    class="min-h-[48px] w-full rounded-xl border-2 px-3 text-base font-bold text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+                    :class="
+                      customerLocked
+                        ? 'border-teal-600 bg-teal-50'
+                        : 'border-slate-300 bg-white'
+                    "
+                  />
+
+                  <!-- Dropdown Autocomplete Nama & Kamus Alias -->
+                  <div
+                    x-show="showCustomerSuggestions && customerSuggestions.length > 0"
+                    x-cloak
+                    @click.outside="showCustomerSuggestions = false"
+                    class="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-xl border border-slate-300 bg-white shadow-xl"
+                  >
+                    <template x-for="sug in customerSuggestions" :key="sug.name + sug.aliasHint">
+                      <button
+                        type="button"
+                        @click="pickCustomerSuggestion(sug)"
+                        class="flex min-h-[48px] w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-left hover:bg-teal-50 active:bg-teal-100"
+                      >
+                        <div>
+                          <div class="text-sm font-extrabold text-slate-900" x-text="sug.name"></div>
+                          <div
+                            x-show="sug.aliasHint"
+                            class="text-xs font-semibold text-teal-700"
+                            x-text="sug.aliasHint"
+                          ></div>
+                        </div>
+                        <span
+                          x-show="sug.note"
+                          class="max-w-[45%] truncate text-[11px] text-slate-500"
+                          x-text="sug.note"
+                        ></span>
+                      </button>
+                    </template>
+                  </div>
+                </div>
+
+                <!-- Petunjuk Alias / Status Kunci Pelanggan -->
+                <div class="mt-2 flex min-h-[28px] flex-wrap items-center justify-between gap-1 text-xs">
+                  <template x-if="matchedAliasHint">
+                    <span class="rounded-md bg-teal-50 px-2 py-1 font-semibold text-teal-800">
+                      🔄 <span x-text="matchedAliasHint.lama"></span> →
+                      <strong x-text="matchedAliasHint.resmi"></strong>
+                    </span>
+                  </template>
+                  <template x-if="!matchedAliasHint">
+                    <span class="text-slate-500">
+                      Kosongkan jika anonim (<code class="font-bold">-</code>)
+                    </span>
+                  </template>
+
+                  <button
+                    x-show="customerLocked"
+                    type="button"
+                    @click="unlockCustomer()"
+                    class="rounded-md bg-teal-700 px-2 py-1 text-[11px] font-bold text-white"
+                  >
+                    🔒 Sama Pelanggan (Lepas)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 5. Pembayaran & 6. Tombol Aksi -->
+            <div class="rounded-2xl border border-slate-300 bg-white p-3 shadow-sm">
+              <div class="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-end">
+                <!-- Metode Bayar -->
+                <div class="md:col-span-5">
+                  <label class="mb-1.5 block text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                    5. Metode Bayar
+                  </label>
+                  <div class="grid grid-cols-3 gap-1.5">
+                    <template x-for="m in paymentMethods" :key="m">
+                      <button
+                        type="button"
+                        @click="paymentMethod = m"
+                        class="min-h-[48px] rounded-xl border-2 text-xs font-extrabold transition"
+                        :class="
+                          paymentMethod === m
+                            ? 'border-teal-700 bg-teal-700 text-white'
+                            : 'border-slate-300 bg-slate-50 text-slate-800'
+                        "
+                        x-text="m"
+                      ></button>
+                    </template>
+                  </div>
+                </div>
+
+                <!-- Nominal Dibayar -->
+                <div class="md:col-span-7">
+                  <div class="mb-1.5 flex items-center justify-between">
+                    <label class="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                      Nominal Dibayar
+                    </label>
+                    <div class="flex gap-1.5">
+                      <button
+                        type="button"
+                        @click="setPaidExact()"
+                        class="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-extrabold text-emerald-800 active:bg-emerald-100"
+                      >
+                        Uang Pas
+                      </button>
+                      <button
+                        type="button"
+                        @click="setPaidZero()"
+                        class="rounded-lg border border-orange-300 bg-orange-50 px-2.5 py-1 text-xs font-extrabold text-orange-800 active:bg-orange-100"
+                      >
+                        Ngutang Full (0)
+                      </button>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-sm font-extrabold text-slate-500">Rp</span>
+                    <input
+                      type="number"
+                      min="0"
+                      inputmode="numeric"
+                      x-model.number="paidAmountInput"
+                      @input="onPaidInput()"
+                      @keydown.enter="handleEnterSave($event)"
+                      class="min-h-[48px] w-full rounded-xl border-2 border-slate-300 bg-white px-3 font-mono text-xl font-black text-slate-900 focus:border-teal-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Badge Peringatan Sisa Utang -->
+              <div
+                x-show="remainingDebtPreview > 0"
+                x-cloak
+                class="mt-3 flex items-center justify-between rounded-xl border-2 border-orange-400 bg-orange-50 px-3.5 py-2 text-sm font-extrabold text-orange-900"
+              >
+                <span>⚠️ Belum Lunas — Masuk Catatan Piutang</span>
+                <span class="font-mono text-base" x-text="'Sisa Utang: ' + formatRupiah(remainingDebtPreview)"></span>
+              </div>
+
+              <!-- Dua Tombol Aksi Simpan -->
+              <div class="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                <button
+                  type="button"
+                  @click="saveSale({ keepSameCustomer: true })"
+                  class="min-h-[56px] rounded-xl border-2 border-teal-700 bg-teal-50 px-4 text-sm font-extrabold text-teal-900 hover:bg-teal-100 active:scale-[0.99] sm:col-span-5"
+                >
+                  ➕ Simpan &amp; Sama Pelanggan
+                </button>
+                <button
+                  type="button"
+                  @click="saveSale({ keepSameCustomer: false })"
+                  class="min-h-[56px] rounded-xl bg-teal-700 px-5 text-base font-black text-white shadow-md hover:bg-teal-800 active:scale-[0.99] sm:col-span-7"
+                >
+                  <span x-text="editingTxId ? '💾 Update Transaksi' : '✅ Simpan Transaksi'"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== MODE BAYAR UTANG ==================== -->
+          <div x-show="mode === 'utang'" x-cloak class="space-y-3">
+            <div class="rounded-2xl border border-slate-300 bg-white p-3.5 shadow-sm">
+              <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-base font-black text-slate-900">
+                    📒 Pelunasan Piutang Pelanggan
+                  </h2>
+                  <p class="text-xs text-slate-500">
+                    Gabungan Piutang Baru &amp; Utang Lama (2023–2025) hasil Tarik Master.
+                  </p>
+                </div>
+                <span class="rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-900">
+                  <span x-text="aggregatedDebts.length"></span> pelanggan punya utang
+                </span>
+              </div>
+
+              <!-- Pencarian Nama / Alias -->
+              <div class="flex gap-2">
+                <input
+                  type="text"
+                  x-model="debtSearchQuery"
+                  placeholder="Cari nama pelanggan atau nama alias..."
+                  class="min-h-[48px] flex-1 rounded-xl border-2 border-slate-300 bg-white px-3.5 text-sm font-bold text-slate-900 focus:border-amber-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  x-show="debtSearchQuery.trim().length > 0"
+                  @click="useManualDebtCustomer()"
+                  class="min-h-[48px] rounded-xl border-2 border-slate-300 bg-slate-100 px-3 text-xs font-extrabold text-slate-800"
+                >
+                  Pakai Nama Ini
+                </button>
+              </div>
+
+              <!-- Daftar Pelanggan Berutang -->
+              <div class="mt-3 max-h-64 space-y-2 overflow-y-auto pr-1">
+                <template x-if="aggregatedDebts.length === 0">
+                  <div class="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs font-semibold text-slate-500">
+                    Belum ada daftar utang cocok. Klik <strong>🔄 Tarik Master</strong> saat online atau ketik nama pelanggan lalu klik <strong>Pakai Nama Ini</strong>.
+                  </div>
+                </template>
+
+                <template x-for="entry in aggregatedDebts" :key="entry.nama">
+                  <button
+                    type="button"
+                    @click="selectDebtCustomer(entry)"
+                    class="flex min-h-[56px] w-full items-center justify-between rounded-xl border-2 px-3.5 py-2 text-left transition"
+                    :class="
+                      selectedDebtCustomer.toLowerCase() === entry.nama.toLowerCase()
+                        ? 'border-amber-500 bg-amber-50'
+                        : 'border-slate-200 bg-white hover:border-amber-300'
+                    "
+                  >
+                    <div>
+                      <div class="text-sm font-black text-slate-900" x-text="entry.nama"></div>
+                      <div class="text-xs text-slate-500">
+                        <span x-text="entry.items.map(i => i.jenis + ' (' + i.tanggal + ')').slice(0, 2).join(' · ')"></span>
+                        <span
+                          x-show="entry.pendingPayments > 0"
+                          class="ml-1 font-bold text-emerald-700"
+                          x-text="'· Bayar lokal pending: ' + formatRupiah(entry.pendingPayments)"
+                        ></span>
+                      </div>
+                    </div>
+                    <div class="text-right">
+                      <div class="font-mono text-base font-black text-orange-700" x-text="formatRupiah(entry.effectiveRemaining)"></div>
+                      <div class="text-[11px] font-bold text-slate-500">Sisa Utang</div>
+                    </div>
+                  </button>
+                </template>
+              </div>
+            </div>
+
+            <!-- Form Input Nominal Pelunasan -->
+            <div
+              x-show="selectedDebtCustomer !== ''"
+              x-cloak
+              class="rounded-2xl border-2 border-amber-400 bg-white p-4 shadow-sm"
+            >
+              <div class="mb-3 flex items-center justify-between">
+                <div>
+                  <div class="text-xs font-bold uppercase text-slate-500">Pelanggan Dipilih</div>
+                  <div class="text-lg font-black text-slate-900" x-text="selectedDebtCustomer"></div>
+                </div>
+                <div class="text-right" x-show="selectedDebtEntry">
+                  <div class="text-xs font-bold uppercase text-slate-500">Total Sisa Utang</div>
+                  <div
+                    class="font-mono text-lg font-black text-orange-700"
+                    x-text="selectedDebtEntry ? formatRupiah(selectedDebtEntry.effectiveRemaining) : 'Rp0'"
+                  ></div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+                <div class="sm:col-span-5">
+                  <label class="mb-1.5 block text-xs font-extrabold uppercase text-slate-500">
+                    Metode Bayar
+                  </label>
+                  <div class="grid grid-cols-3 gap-1.5">
+                    <template x-for="m in paymentMethods" :key="'debt-' + m">
+                      <button
+                        type="button"
+                        @click="debtPaymentMethod = m"
+                        class="min-h-[48px] rounded-xl border-2 text-xs font-extrabold"
+                        :class="
+                          debtPaymentMethod === m
+                            ? 'border-amber-600 bg-amber-500 text-slate-950'
+                            : 'border-slate-300 bg-slate-50 text-slate-800'
+                        "
+                        x-text="m"
+                      ></button>
+                    </template>
+                  </div>
+                </div>
+
+                <div class="sm:col-span-7">
+                  <div class="mb-1.5 flex items-center justify-between">
+                    <label class="text-xs font-extrabold uppercase text-slate-500">
+                      Nominal Bayar Utang
+                    </label>
+                    <button
+                      type="button"
+                      x-show="selectedDebtEntry"
+                      @click="setDebtPayFull()"
+                      class="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-extrabold text-emerald-800"
+                    >
+                      Lunas Semua
+                    </button>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-sm font-extrabold text-slate-500">Rp</span>
+                    <input
+                      type="number"
+                      min="0"
+                      inputmode="numeric"
+                      x-model.number="debtPayAmount"
+                      class="min-h-[48px] w-full rounded-xl border-2 border-slate-300 bg-white px-3 font-mono text-xl font-black text-slate-900 focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                @click="saveDebtPayment()"
+                class="mt-3 min-h-[54px] w-full rounded-xl bg-amber-500 px-4 text-base font-black text-slate-950 shadow-md hover:bg-amber-600 active:scale-[0.99]"
+              >
+                <span x-text="editingTxId ? '💾 Update Pelunasan' : '✅ Simpan Pelunasan'"></span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- PANEL KANAN (~42% lebar = 5/12 kolom) -->
+        <aside class="lg:col-span-5 space-y-3">
+          <!-- Ringkasan Cepat Tanggal Terpilih -->
+          <div class="rounded-2xl border border-slate-300 bg-white p-3.5 shadow-sm">
+            <div class="mb-2 flex items-center justify-between">
+              <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                Ringkasan Tanggal <span class="text-teal-800" x-text="formatDisplayDate(stickyDate)"></span>
+              </h2>
+              <span
+                class="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700"
+                x-text="dailySummary.count + ' transaksi'"
+              ></span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">
+              <div class="rounded-xl bg-slate-50 p-2.5 border border-slate-200">
+                <div class="text-[11px] font-bold text-slate-500">Total Omzet</div>
+                <div class="font-mono text-base font-black text-slate-900" x-text="formatRupiah(dailySummary.omzet)"></div>
+              </div>
+              <div class="rounded-xl bg-emerald-50 p-2.5 border border-emerald-200">
+                <div class="text-[11px] font-bold text-emerald-700">Uang Masuk</div>
+                <div class="font-mono text-base font-black text-emerald-900" x-text="formatRupiah(dailySummary.uangMasuk)"></div>
+              </div>
+              <div class="rounded-xl bg-orange-50 p-2.5 border border-orange-200">
+                <div class="text-[11px] font-bold text-orange-700">Utang Baru</div>
+                <div class="font-mono text-base font-black text-orange-900" x-text="formatRupiah(dailySummary.utangBaru)"></div>
+              </div>
+              <div class="rounded-xl bg-teal-50 p-2.5 border border-teal-200">
+                <div class="text-[11px] font-bold text-teal-700">Laba Bersih</div>
+                <div
+                  class="font-mono text-base font-black"
+                  :class="dailySummary.labaBersih < 0 ? 'text-rose-700' : 'text-teal-900'"
+                  x-text="formatRupiah(dailySummary.labaBersih)"
+                ></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Antrean Lokal & Kontrol Upload -->
+          <div class="flex flex-col rounded-2xl border border-slate-300 bg-white p-3.5 shadow-sm">
+            <!-- Tombol Besar Upload ke Sheets -->
+            <div class="mb-3 space-y-2">
+              <button
+                type="button"
+                @click="uploadPendingToSheets()"
+                :disabled="pendingTransactions.length === 0 || isUploading"
+                class="min-h-[56px] w-full rounded-xl px-4 text-base font-black shadow-md transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+                :class="
+                  pendingTransactions.length > 0
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                    : 'bg-slate-200 text-slate-600'
+                "
+              >
+                <span
+                  x-text="
+                    isUploading
+                      ? '⏳ Mengupload Batch ' + uploadProgress.batchNumber + '/' + uploadProgress.totalBatches + ' (' + uploadProgress.percent + '%)...'
+                      : '☁️ Upload ke Sheets (' + pendingTransactions.length + ')'
+                  "
+                ></span>
+              </button>
+
+              <!-- Progress Bar -->
+              <div x-show="isUploading" x-cloak class="space-y-1">
+                <div class="h-3 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div
+                    class="h-full bg-emerald-600 transition-all duration-200"
+                    :style="'width: ' + uploadProgress.percent + '%'"
+                  ></div>
+                </div>
+                <div class="flex justify-between text-[11px] font-bold text-slate-600">
+                  <span
+                    x-text="uploadProgress.processedCount + ' / ' + uploadProgress.totalCount + ' transaksi'"
+                  ></span>
+                  <span x-text="uploadProgress.percent + '%'"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab Switcher: Pending Upload | Terkirim -->
+            <div class="mb-2.5 flex items-center justify-between gap-2 border-b border-slate-200 pb-2">
+              <div class="flex gap-1.5">
+                <button
+                  type="button"
+                  @click="queueTab = 'pending'"
+                  class="min-h-[40px] rounded-lg px-3 text-xs font-extrabold transition"
+                  :class="
+                    queueTab === 'pending'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-700'
+                  "
+                >
+                  Pending Upload (<span x-text="pendingTransactions.length"></span>)
+                </button>
+                <button
+                  type="button"
+                  @click="queueTab = 'synced'"
+                  class="min-h-[40px] rounded-lg px-3 text-xs font-extrabold transition"
+                  :class="
+                    queueTab === 'synced'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-700'
+                  "
+                >
+                  Terkirim (<span x-text="syncedTransactions.length"></span>)
+                </button>
+              </div>
+
+              <button
+                type="button"
+                x-show="queueTab === 'synced' && syncedTransactions.length > 0"
+                @click="clearSyncedHistory()"
+                class="min-h-[36px] rounded-lg border border-rose-300 bg-rose-50 px-2.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
+              >
+                Bersihkan
+              </button>
+            </div>
+
+            <!-- Daftar Pending Upload -->
+            <div
+              x-show="queueTab === 'pending'"
+              class="max-h-[460px] space-y-2 overflow-y-auto pr-1"
+            >
+              <template x-if="pendingTransactions.length === 0">
+                <div class="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm font-semibold text-slate-500">
+                  Belum ada antrean pending. Semua transaksi aman tersimpan saat input.
+                </div>
+              </template>
+
+              <template x-for="tx in pendingTransactions" :key="tx.client_tx_id">
+                <div
+                  class="rounded-xl border p-3 transition"
+                  :class="
+                    editingTxId === tx.client_tx_id
+                      ? 'border-blue-500 bg-blue-50'
+                      : 'border-slate-200 bg-slate-50'
+                  "
+                >
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <!-- Badge Status -->
+                        <span
+                          class="rounded-md px-2 py-0.5 text-[11px] font-extrabold"
+                          :class="{
+                            'bg-amber-200 text-amber-950': tx.category === 'Pelunasan Utang',
+                            'bg-orange-200 text-orange-950': tx.category === 'Penjualan' && tx.remaining_debt > 0,
+                            'bg-teal-100 text-teal-900': tx.category === 'Penjualan' && tx.remaining_debt === 0
+                          }"
+                          x-text="
+                            tx.category === 'Pelunasan Utang'
+                              ? 'Pelunasan'
+                              : tx.remaining_debt > 0
+                                ? 'Utang'
+                                : 'Penjualan'
+                          "
+                        ></span>
+                        <span class="text-sm font-black text-slate-900" x-text="tx.customer_name"></span>
+                        <span class="text-[11px] font-semibold text-slate-500" x-text="formatDisplayDate(tx.tx_date)"></span>
+                      </div>
+
+                      <div class="mt-1 text-xs font-bold text-slate-700">
+                        <template x-if="tx.category === 'Penjualan'">
+                          <span>
+                            <span x-text="tx.item_name"></span> ·
+                            <span x-text="tx.qty + ' ' + tx.unit"></span> ·
+                            <span x-text="tx.payment_method"></span>
+                          </span>
+                        </template>
+                        <template x-if="tx.category === 'Pelunasan Utang'">
+                          <span>
+                            Pelunasan Utang · <span x-text="tx.payment_method"></span>
+                          </span>
+                        </template>
+                      </div>
+                    </div>
+
+                    <div class="text-right">
+                      <div
+                        class="font-mono text-sm font-black text-slate-900"
+                        x-text="
+                          tx.category === 'Penjualan'
+                            ? formatRupiah(tx.final_total)
+                            : formatRupiah(tx.paid_amount)
+                        "
+                      ></div>
+                      <div
+                        x-show="tx.remaining_debt > 0"
+                        class="font-mono text-[11px] font-extrabold text-orange-700"
+                        x-text="'Utang: ' + formatRupiah(tx.remaining_debt)"
+                      ></div>
+                    </div>
+                  </div>
+
+                  <div class="mt-2 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      @click="editPendingTransaction(tx)"
+                      class="min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 text-xs font-extrabold text-slate-800 hover:bg-slate-100"
+                    >
+                      ✏️ Edit
+                    </button>
+                    <button
+                      type="button"
+                      @click="removePendingTransaction(tx)"
+                      class="min-h-[38px] rounded-lg border border-rose-300 bg-rose-50 px-3 text-xs font-extrabold text-rose-700 hover:bg-rose-100"
+                    >
+                      🗑️ Hapus
+                    </button>
+                  </div>
+                </div>
+              </template>
+            </div>
+
+            <!-- Daftar Terkirim -->
+            <div
+              x-show="queueTab === 'synced'"
+              x-cloak
+              class="max-h-[460px] space-y-2 overflow-y-auto pr-1"
+            >
+              <template x-if="syncedTransactions.length === 0">
+                <div class="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm font-semibold text-slate-500">
+                  Belum ada riwayat transaksi yang ter-upload ke Sheets.
+                </div>
+              </template>
+
+              <template x-for="tx in syncedTransactions" :key="'sync-' + tx.client_tx_id">
+                <div class="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2.5">
+                  <div>
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-xs font-extrabold text-emerald-700">✅</span>
+                      <span class="text-sm font-black text-slate-900" x-text="tx.customer_name"></span>
+                      <span class="text-[11px] font-semibold text-slate-500" x-text="formatDisplayDate(tx.tx_date)"></span>
+                    </div>
+                    <div class="text-xs font-semibold text-slate-700">
+                      <span x-text="tx.item_name"></span>
+                      <span x-show="tx.category === 'Penjualan'" x-text="' (' + tx.qty + ' ' + tx.unit + ')'"></span>
+                    </div>
+                  </div>
+                  <div class="text-right">
+                    <div
+                      class="font-mono text-sm font-black text-slate-900"
+                      x-text="tx.category === 'Penjualan' ? formatRupiah(tx.final_total) : formatRupiah(tx.paid_amount)"
+                    ></div>
+                    <div
+                      x-show="tx.remaining_debt > 0"
+                      class="font-mono text-[11px] font-bold text-orange-700"
+                      x-text="'Sisa: ' + formatRupiah(tx.remaining_debt)"
+                    ></div>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <!-- ==================== MODAL PENGATURAN ==================== -->
+    <div
+      x-show="showSettingsModal"
+      x-cloak
+      class="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-4"
+    >
+      <div
+        @click.outside="showSettingsModal = false"
+        class="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"
+      >
+        <div class="mb-4 flex items-center justify-between">
+          <h3 class="text-lg font-black text-slate-900">⚙️ Pengaturan Koneksi Sheets</h3>
+          <button
+            type="button"
+            @click="showSettingsModal = false"
+            class="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 text-sm font-black text-slate-700"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-600">
+              Apps Script Web App URL
+            </label>
+            <input
+              type="url"
+              x-model="settingsForm.appsScriptUrl"
+              placeholder="https://script.google.com/macros/s/.../exec"
+              class="min-h-[48px] w-full rounded-xl border-2 border-slate-300 px-3 text-sm font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-600">
+              Sync Secret Key / PIN (Opsional)
+            </label>
+            <div class="flex gap-2">
+              <input
+                :type="showSecretKey ? 'text' : 'password'"
+                x-model="settingsForm.syncKey"
+                placeholder="Sama dengan PWA_SYNC_KEY di Apps Script"
+                class="min-h-[48px] flex-1 rounded-xl border-2 border-slate-300 px-3 text-sm font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
+              />
+              <button
+                type="button"
+                @click="showSecretKey = !showSecretKey"
+                class="min-h-[48px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-800"
+                x-text="showSecretKey ? 'Sembunyi' : 'Lihat'"
+              ></button>
+            </div>
+            <p class="mt-1 text-[11px] text-slate-500">
+              Disimpan lokal di IndexedDB tablet, tidak pernah ditanam ke kode GitHub Pages.
+            </p>
+          </div>
+
+          <div class="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
+            <div>
+              <strong>Terakhir Tarik Master:</strong>
+              <span x-text="lastMasterSyncAt ? new Date(lastMasterSyncAt).toLocaleString('id-ID') : 'Belum pernah'"></span>
+            </div>
+            <div class="mt-1">
+              <strong>Data Lokal:</strong>
+              <span x-text="products.length + ' SKU · ' + customers.length + ' Pelanggan · ' + aliases.length + ' Alias · ' + debts.length + ' Utang'"></span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2 pt-2 sm:grid-cols-3">
+            <button
+              type="button"
+              @click="testConnection()"
+              :disabled="isTestingConnection"
+              class="min-h-[48px] rounded-xl border-2 border-slate-300 bg-white px-3 text-xs font-extrabold text-slate-900 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <span x-text="isTestingConnection ? '⏳ Menguji...' : '🔌 Test Koneksi'"></span>
+            </button>
+            <button
+              type="button"
+              @click="syncMaster()"
+              :disabled="isSyncingMaster"
+              class="min-h-[48px] rounded-xl border-2 border-teal-700 bg-teal-50 px-3 text-xs font-extrabold text-teal-900 hover:bg-teal-100 disabled:opacity-50"
+            >
+              <span x-text="isSyncingMaster ? '⏳ Menarik...' : '🔄 Tarik Master Terbaru'"></span>
+            </button>
+            <button
+              type="button"
+              @click="saveSettingsModal(); showSettingsModal = false"
+              class="min-h-[48px] rounded-xl bg-teal-700 px-3 text-xs font-black text-white hover:bg-teal-800"
+            >
+              💾 Simpan
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL BACKUP & RESTORE JSON ==================== -->
+    <div
+      x-show="showBackupModal"
+      x-cloak
+      class="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-4"
+    >
+      <div
+        @click.outside="showBackupModal = false"
+        class="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"
+      >
+        <div class="mb-4 flex items-center justify-between">
+          <h3 class="text-lg font-black text-slate-900">💾 Backup &amp; Restore JSON</h3>
+          <button
+            type="button"
+            @click="showBackupModal = false"
+            class="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 text-sm font-black text-slate-700"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="space-y-4">
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+            <h4 class="text-sm font-extrabold text-slate-900">1. Export Backup ke Tablet</h4>
+            <p class="mt-1 text-xs text-slate-600">
+              Mengunduh seluruh antrean pending, riwayat terkirim, master SKU/pelanggan, dan pengaturan lokal sebagai file <code>.json</code>.
+            </p>
+            <label class="mt-2.5 flex items-center gap-2 text-xs font-bold text-slate-700">
+              <input
+                type="checkbox"
+                x-model="backupIncludeSecret"
+                class="h-4 w-4 rounded border-slate-300 text-teal-700"
+              />
+              Sertakan Sync Secret Key di file backup
+            </label>
+            <button
+              type="button"
+              @click="downloadBackupJson()"
+              class="mt-3 min-h-[48px] w-full rounded-xl bg-teal-700 px-4 text-sm font-black text-white hover:bg-teal-800"
+            >
+              ⬇️ Download Backup JSON
+            </button>
+          </div>
+
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+            <h4 class="text-sm font-extrabold text-slate-900">2. Import / Restore Backup JSON</h4>
+            <p class="mt-1 text-xs text-slate-600">
+              Menggabungkan transaksi berdasarkan <code>client_tx_id</code> tanpa menimpa duplikat yang sudah ada.
+            </p>
+            <label class="mt-3 flex min-h-[48px] cursor-pointer items-center justify-center rounded-xl border-2 border-dashed border-slate-400 bg-white px-4 text-sm font-extrabold text-slate-800 hover:border-teal-600 hover:bg-teal-50">
+              <span>📂 Pilih File Backup (.json)</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                @change="handleRestoreBackup($event)"
+                class="hidden"
+              />
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

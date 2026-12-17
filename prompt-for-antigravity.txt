@@ -1,0 +1,138 @@
+Saya ingin membangun aplikasi web kasir input cepat (offline-first PWA) bernama **"Kasir Toko Pak Adam"** yang berjalan lokal di **Google Chrome pada tablet Android Redmi Pad 2 Pro (orientasi landscape)**, lalu di-hosting statis secara gratis di **GitHub Pages (HTTPS)**.
+
+Tugas aplikasi ini **hanya untuk input cepat transaksi dan pelunasan utang** di lapak pasar (dan membantu input ulang buku catatan lama). Seluruh pengolahan laporan, loyalitas, bonus, stok, dan bot Telegram (`@MaadaBot`) tetap berada di **Google Sheets (`TOKO PAK ADAM`)** yang sudah berjalan.
+
+---
+
+### 1. Stack Teknologi & Prinsip Wajib
+- **Frontend Build:** Vite + **Tailwind CSS** (wajib di-compile jadi file `.css` statis lokal, **DILARANG memakai Tailwind Play CDN**) + **Alpine.js** (atau Vanilla JS modular) yang di-bundle lokal agar 100% jalan tanpa internet.
+- **Penyimpanan Lokal:** **IndexedDB** menggunakan **Dexie.js** (di-bundle lokal, **jangan** pakai `localStorage` untuk antrean transaksi).
+- **Offline / PWA:** `vite-plugin-pwa` (atau custom Service Worker + `manifest.json` dengan `base: './'` agar kompatibel di subfolder GitHub Pages) supaya semua aset di-cache di memori tablet dan bisa dibuka dalam mode pesawat setelah sekali install.
+- **Backend Sync:** Satu endpoint Google Apps Script Web App (`doPost`) menerima batch JSON dari tombol **Upload ke Sheets**.
+- **Desain Kontrak JSON Bersih:** Pisahkan lapisan UI, database lokal (`db.js`), dan layanan sync (`sync.js`) dengan kontrak JSON yang rapi supaya suatu hari nanti mudah diarahkan ke backend REST API (mis. Laravel + MySQL) hanya dengan mengganti URL endpoint.
+
+---
+
+### 2. Struktur File yang Diminta
+Buatkan struktur proyek lengkap:
+1. Proyek PWA lengkap (`package.json`, `vite.config.js`, `index.html`, `src/`, `public/manifest.json`, ikon PWA sederhana).
+2. File kode backend pendamping: **`apps-script/sync_addon.gs`** — **JANGAN** menimpa atau menghapus fungsi lama (`kunciRekapSemua`, `onOpen`, `formatRupiah_`, maupun handler bot Telegram `@MaadaBot`). Buat fungsi router `doPost(e)` yang jelas dan dokumentasi cara menggabungkannya dengan skrip lama.
+3. `README.md` singkat berbahasa Indonesia: perintah `npm install`, `npm run build`, cara deploy ke **GitHub Pages**, cara install ke layar utama **Redmi Pad 2 Pro**, dan cara menghubungkan URL Apps Script.
+
+---
+
+### 3. Spesifikasi Data Bisnis (`TOKO PAK ADAM`)
+
+#### A. Master 9 SKU (seed default offline dari `Referensi_Harga!B3:F11`, bisa di-refresh via Sync)
+Gunakan data default ini sebelum sinkronisasi pertama dilakukan:
+| Nama Barang | Harga Jual Rak/Bks | Harga Jual Butir | Modal Rak/Bks | Modal Butir | Jenis |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| `Telur (SK)` | 39000 | 1300 | 30000 | 1000 | Telur |
+| `Telur (K)` | 48000 | 1600 | 41000 | 1366.67 | Telur |
+| `Telur (S)` | 50000 | 1700 | 45000 | 1500 | Telur |
+| `Telur (B)` | 56000 | 1900 | 45000 | 1500 | Telur |
+| `Telur (P)` | 30000 | 1000 | 45000 | 1500 | Telur *(catatan: harga jual di bawah modal, izinkan laba negatif tanpa error!)* |
+| `Tahu (K)` | 10000 | 0 | 9000 | 0 | Tahu |
+| `Tahu (B)` | 10000 | 0 | 9000 | 0 | Tahu |
+| `Tahu (KO)` | 10000 | 0 | 9000 | 0 | Tahu |
+| `Tahu (G)` | 10000 | 0 | 0 | 0 | Tahu *(modal Rp0 karena bahan sisa gratis)* |
+
+#### B. Rumus Harga & Laba Bersih Default
+- **Tahu:** `hargaSaran = qty * jualRakBks`, `modalTotal = qty * modalRakBks`
+- **Telur (Wajib satuan Butir):**
+  - `rak = Math.floor(qty / 30)`, `sisaButir = qty % 30`
+  - `hargaSaran = (rak * jualRakBks) + (sisaButir * jualButir)`
+  - `modalTotal = (rak * modalRakBks) + (sisaButir * modalButir)`
+- **Override Harga Final:** Harga saran hanyalah default. Pengguna WAJIB bisa langsung mengoreksi harga final (mis. pembulatan pasar atau harga paket) via tombol `-1000`, `-500`, `+500`, `+1000`, atau input angka langsung.
+- **Laba Bersih Final:** `Math.round((hargaFinal - modalTotal) * 100) / 100` (disimpan sebagai nilai statis; laba negatif tetap diizinkan untuk `Telur (P)` atau diskon).
+
+#### C. Pemetaan Kolom Tab `Input_Harian` (SANGAT KRITIS — Jangan Salah Kolom!)
+- Baris data dimulai dari **baris 3**.
+- **DILARANG** memakai `sheet.getLastRow()` atau `sheet.appendRow()` polos karena di sebelah kanan ada tabel `Rekap_Keuntungan_Bersih` (`O:T`) dan `ARRAYFORMULA` Kamus Alias (`V3:V`). Cari baris kosong berikutnya dengan **memindai kolom `D` (`D3:D`)**.
+- Tulis hanya ke kolom **`A:M`** dan kolom **`W`** (lewati `N:V` sepenuhnya agar tidak menimpa rekap dan rumus Kamus Alias):
+  - `A`: No. (nomor urut lanjut dari baris sebelumnya, `row - 2`)
+  - `B`: Tanggal (objek `Date` sesuai tanggal transaksi dari tablet `YYYY-MM-DD`, **bukan** tanggal saat di-upload!)
+  - `C`: Identitas Pelanggan (teks nama resmi/lama yang dipilih/diketik; `-` jika anonim)
+  - `D`: Nama Barang (persis salah satu dari 9 SKU untuk Penjualan; `"Pelunasan Utang"` untuk kategori Pelunasan Utang agar terbaca oleh `kunciRekapSemua()` dan tidak bentrok dengan regex `Tahu`/`Telur`)
+  - `E`: Jumlah/Qty (**angka butir** untuk Telur, **angka bungkus** untuk Tahu, `0` untuk Pelunasan Utang)
+  - `F`: Satuan (otomatis `"Butir"` untuk Telur, `"Bungkus"` untuk Tahu, `"-"` untuk Pelunasan Utang — **jangan pernah menulis `"Rak"`**!)
+  - `G`: Harga Total (**angka statis final**, bukan rumus; `0` untuk Pelunasan Utang)
+  - `H`: Bayar (**angka nominal dibayar**; untuk Pelunasan Utang = nominal cicilan/pelunasan)
+  - `I`: Sisa Utang (`Math.max(0, G - H)` untuk Penjualan; `0` untuk Pelunasan Utang)
+  - `J`: Metode Bayar (`"Tunai"` default, opsi `"Transfer"` / `"QRIS"`)
+  - `K`: Keterangan (`"✅ Lunas"` jika Penjualan dan `I === 0`; `"⚠️ Belum Lunas"` jika `I > 0`; `"✅ Pelunasan"` untuk Pelunasan Utang)
+  - `L`: Keuntungan Bersih (**angka statis final**; `0` untuk Pelunasan Utang)
+  - `M`: Kategori (`"Penjualan"` atau `"Pelunasan Utang"`)
+  - `W`: `client_tx_id` (UUID unik untuk pencegahan duplikasi idempoten; header `W2` = `"Client_TX_ID"` jika kosong)
+
+#### D. Sumber Data Master untuk Sinkronisasi (`action: "sync_master"`)
+- `Referensi_Harga!B3:F11` → daftar harga jual & modal terbaru.
+- `Monitoring_Loyalitas!B3:B` → daftar nama resmi pelanggan (abaikan baris kosong).
+- `Monitoring_Loyalitas!S3:U` → Kamus Alias (`S`: Nama Lama/Ciri, `T`: Nama Resmi, `U`: Catatan Ciri).
+- `Utang` → daftar utang belum lunas (`sisa > 0`) baik **Piutang Baru** (`A3:H`) maupun **Utang Lama 2023–2025** (`J9:P` — contoh data awal yang harus ikut terbaca saat sync: `Dg. Nanring`, `Dg. Ngemba`, `Mas Ayah`, `Dg. Bau`).
+
+---
+
+### 4. Desain UI & Alur Kerja (Landscape Split-Screen Khusus Redmi Pad 2 Pro)
+Gunakan tampilan bersih, kontras tinggi (nyaman di bawah cahaya terang pasar pagi), ukuran tombol ramah sentuhan (minimal tinggi 48px), dan responsif juga di layar HP bila darurat.
+
+- **Header Tipis Atas:**
+  - Judul `Toko Pak Adam` + **Sticky Date (Kunci Tanggal)** dengan tombol toggle gembok dan tombol cepat `-1 hari` / `+1 hari` / `Hari Ini` (krusial untuk input ulang buku catatan lama tanpa ganti tanggal tiap transaksi).
+  - Switch **2 Mode**: **`Jualan`** (default) | **`Bayar Utang`**.
+  - Indikator badge jumlah antrean **`Pending Upload`** + tombol **`Tarik Master`**, **`Pengaturan`**, dan menu **`Backup JSON`**.
+
+- **Panel Kiri (Area Input Cepat ~58% lebar):**
+  - **Saat Mode `Jualan`:**
+    1. **Grid Barang:** 3 tombol utama **berukuran besar** di baris paling atas untuk **`Tahu (B)`**, **`Tahu (K)`**, **`Telur (K)`** (mewakili mayoritas transaksi harian), diikuti 6 tombol SKU lainnya yang lebih ringkas.
+    2. **Quick-Tap Qty:**
+       - Jika **Tahu** dipilih: tombol cepat `1`, `2`, `3`, `4`, `5`, `6`, `8`, `10` + input manual.
+       - Jika **Telur** dipilih: tombol reset/preset `+5`, `+10`, `+13`, `+15`, **`+30 (1 Rak)`** + tombol `-1`/`+1` + input manual butir, disertai teks konversi live (mis. `43 Butir = 1 Rak 13 Butir`).
+    3. **Harga Final & Koreksi Pembulatan:** tampilkan `Harga Saran` vs **`Harga Final`** (editable), tombol cepat `-1000`, `-500`, `+500`, `+1000`, tombol `Reset`, serta preview kecil `Laba Bersih`.
+    4. **Identitas Pelanggan:**
+       - Input autocomplete yang mencari **Nama Resmi** maupun **Nama Lama/Ciri** di Kamus Alias (tampilkan petunjuk kecil mis. `Jupiter Merah → Pak Rudi` jika cocok). Pengguna tetap bebas mengetik nama baru atau ciri fisik baru.
+       - Tombol 1-tap **`Tanpa Nama (-)`**.
+    5. **Pembayaran:** Default **`Tunai`** & **`Dibayar = Harga Final`** (Lunas). Sediakan tombol cepat `Uang Pas` dan `Ngutang Full (0)` + input manual nominal `Dibayar`. Jika `Dibayar < Harga Final`, langsung muncul badge peringatan oranye **`Sisa Utang: Rp...`** (`⚠️ Belum Lunas`).
+    6. **Dua Tombol Aksi:**
+       - **`Simpan & Sama Pelanggan`** (menyimpan ke IndexedDB lalu mengunci nama pelanggan saat ini untuk input barang berikutnya—mempercepat pelanggan yang membeli Tahu sekaligus Telur).
+       - **`Simpan Transaksi`** (utama, besar, menyimpan instan ke IndexedDB dalam <100ms tanpa menunggu internet, mereset form sambil mempertahankan Sticky Date).
+       - Dukung juga shortcut keyboard (`Enter` pada input yang aman untuk simpan cepat saat memakai keyboard eksternal di rumah).
+  - **Saat Mode `Bayar Utang`:**
+    - Tampilkan daftar pelanggan yang memiliki sisa utang (gabungan Piutang Baru & Utang Lama hasil sync, dengan pencarian nama/alias).
+    - Klik nama pelanggan → tampilkan total sisa utang → input nominal dibayar (tombol cepat `Lunas Semua` atau angka bebas) + pilih metode bayar → tombol **`Simpan Pelunasan`** (masuk ke antrean lokal dengan `category: "Pelunasan Utang"`).
+
+- **Panel Kanan (Antrean Lokal & Kontrol Upload ~42% lebar):**
+  - Ringkasan cepat transaksi hari sesuai `Sticky Date` (Total Omzet, Tunai Masuk, Utang Baru, Laba Bersih, jumlah item).
+  - Daftar transaksi **`Pending Upload`** (bisa **Edit** dan **Hapus** sebelum di-upload; tampilkan badge status `Penjualan`, `Utang`, atau `Pelunasan`).
+  - Tombol besar **`Upload ke Sheets (N)`**:
+    - Mengirim antrean `pending` dalam **batch maksimal 50 transaksi per request** berurutan dengan progress bar (supaya aman dari timeout Apps Script saat upload backlog ratusan baris).
+    - Tandai item menjadi `synced` **hanya** untuk `client_tx_id` yang dikonfirmasi server (`insertedIds` atau `duplicateIds`).
+    - Jika sinyal putus di tengah jalan, sisa item tetap berstatus `pending` dan aman ditekan Upload ulang (anti-duplikat).
+  - Tab kecil **`Terkirim`** untuk melihat riwayat transaksi yang sudah sukses di-upload + tombol bersihkan riwayat lama yang sudah `synced` (agar IndexedDB tetap ramping).
+
+---
+
+### 5. Keamanan, Pengaturan, Backup & Trik Anti-CORS Apps Script
+1. **Menu Pengaturan (disimpan lokal di IndexedDB, JANGAN hardcode credential ke repo GitHub Pages publik):**
+   - Field `Apps Script Web App URL` (endpoint).
+   - Field `Sync Secret Key / PIN` (opsional tapi sangat dianjurkan agar URL Apps Script tidak bisa di-POST sembarangan).
+   - Tombol **`Test Koneksi`** & **`Tarik Master Terbaru`**.
+2. **Trik Anti-CORS untuk Apps Script:**
+   - Di frontend (`sync.js`), kirim seluruh request `POST` (baik `batch_upload`, `sync_master`, maupun `ping`) menggunakan **`Content-Type: text/plain;charset=utf-8`** dengan body `JSON.stringify(payload)` dan opsi `redirect: "follow"`. Ini wajib agar browser tidak memicu preflight `OPTIONS` yang gagal di Google Apps Script.
+3. **Fitur Backup & Restore Manual:**
+   - Tombol **`Export Backup JSON`** (mengunduh seluruh isi IndexedDB — pending, synced, dan settings tanpa secret sensitif jika dicentang) sebagai file `.json` ke penyimpanan tablet.
+   - Tombol **`Import Backup JSON`** (merge berdasarkan `client_tx_id`, tanpa menimpa duplikat).
+4. **Arsitektur Backend `apps-script/sync_addon.gs`:**
+   - Di dalam `doPost(e)`, cek isi `JSON.parse(e.postData.contents)`:
+     - Jika payload memiliki `message`, `edited_message`, `callback_query`, atau `update_id` → teruskan ke handler Telegram `@MaadaBot` yang sudah ada.
+     - Jika payload memiliki `source === "toko_pak_adam_pwa"` → validasi `syncKey` terhadap `PropertiesService.getScriptProperties().getProperty("PWA_SYNC_KEY")` (jika diset), lalu tangani `action`: `"ping"`, `"sync_master"`, dan `"batch_upload"`.
+   - Untuk `"batch_upload"`: gunakan **`LockService.getScriptLock()` (`waitLock(15000)`)**, baca seluruh `client_tx_id` yang sudah ada di `Input_Harian!W3:W`, filter duplikat, cari baris kosong pertama dari kolom `D` (`D3:D`), tulis dalam satu operasi batch `setValues()` (bukan `setValue` per baris!) ke `A:M` dan `W`, lalu kembalikan `{ ok: true, insertedIds: [...], duplicateIds: [...], skippedErrors: [...] }`.
+   - Pastikan pelepasan lock (`lock.releaseLock()`) selalu di dalam blok `finally`.
+
+---
+
+### 6. Kriteria Pengujian Akhir Sebelum Selesai
+1. `npm run build` berjalan sukses tanpa error dan menghasilkan aset statis lokal tanpa ketergantungan CDN eksternal.
+2. Saat dev server dibuka lalu koneksi dimatikan (mode offline di DevTools), aplikasi tetap tampil rapi dengan styling Tailwind utuh dan transaksi tetap bisa disimpan ke IndexedDB.
+3. Pengujian logika harga: `Telur (K)` 30 butir = Rp48.000 (`Satuan: "Butir"`, `Qty: 30`), `Telur (K)` 43 butir = Rp68.800 (override manual ke Rp69.000 langsung mengubah laba), `Telur (P)` 30 butir menghasilkan laba negatif Rp-15.000 tanpa crash, `Tahu (G)` 1 bungkus menghasilkan laba Rp10.000.
+4. Transaksi dengan `Dibayar < Harga Final` otomatis menghasilkan `Sisa Utang` dan status `"⚠️ Belum Lunas"`.
+5. Payload JSON
