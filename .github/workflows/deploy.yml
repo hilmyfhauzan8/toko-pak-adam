@@ -1,4 +1,4 @@
-name: Deploy Kasir PWA ke GitHub Pages
+name: Deploy Toko Pak Adam ke GitHub Pages
 
 on:
   push:

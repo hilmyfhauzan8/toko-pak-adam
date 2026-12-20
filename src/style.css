@@ -5,10 +5,20 @@
 @layer base {
   html,
   body {
-    background-color: #11131a;
-    color: #f1f5f9;
     -webkit-tap-highlight-color: transparent;
     font-feature-settings: "tnum" on, "lnum" on;
+  }
+
+  html.dark,
+  html.dark body {
+    background-color: #11131a;
+    color: #f1f5f9;
+  }
+
+  html:not(.dark),
+  html:not(.dark) body {
+    background-color: #f1f5f9;
+    color: #0f172a;
   }
 
   input[type="number"]::-webkit-inner-spin-button,
@@ -21,8 +31,12 @@
     -moz-appearance: textfield;
   }
 
-  input[type="date"] {
+  html.dark input[type="date"] {
     color-scheme: dark;
+  }
+
+  html:not(.dark) input[type="date"] {
+    color-scheme: light;
   }
 }
 
@@ -30,17 +44,26 @@
   display: none !important;
 }
 
-/* Scrollbar halus untuk tema gelap */
+/* Scrollbar halus untuk mode terang & gelap */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
-::-webkit-scrollbar-track {
+html.dark ::-webkit-scrollbar-track {
   background: #161822;
 }
 
-::-webkit-scrollbar-thumb {
+html.dark ::-webkit-scrollbar-thumb {
   background: #32374a;
+  border-radius: 9999px;
+}
+
+html:not(.dark) ::-webkit-scrollbar-track {
+  background: #e2e8f0;
+}
+
+html:not(.dark) ::-webkit-scrollbar-thumb {
+  background: #94a3b8;
   border-radius: 9999px;
 }

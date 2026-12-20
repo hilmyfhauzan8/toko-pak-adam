@@ -1,7 +1,7 @@
 {
-  "name": "Kasir Toko Pak Adam",
-  "short_name": "Kasir Pak Adam",
-  "description": "Aplikasi kasir offline-first input cepat & pelunasan utang Toko Pak Adam",
+  "name": "Toko Pak Adam",
+  "short_name": "Toko Pak Adam",
+  "description": "Aplikasi transaksi & pelunasan utang offline Toko Pak Adam",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

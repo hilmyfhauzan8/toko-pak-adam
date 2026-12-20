@@ -52,6 +52,7 @@ function kasirApp() {
     isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
     isReady: false,
     isFullscreen: false,
+    theme: "dark", // "dark" | "light"
 
     // Navigasi layar (sesuai struktur APK: Kasir, Riwayat, Hutang, Stok & Harga)
     activeScreen: "kasir", // "kasir" | "riwayat" | "hutang" | "stok"
@@ -155,6 +156,7 @@ function kasirApp() {
       this.lastMasterSyncAt = settings.lastMasterSyncAt || null;
       this.stickyDate = settings.stickyDate || getTodayDateString();
       this.stickyDateLocked = settings.stickyDateLocked !== false;
+      this.applyTheme(settings.theme === "light" ? "light" : "dark");
 
       this.isReady = true;
     },
@@ -355,6 +357,31 @@ function kasirApp() {
             this.selectedDebtCustomer.trim().toLowerCase()
         ) || null
       );
+    },
+
+    // --- Theme (Light / Dark Mode) ---
+    applyTheme(mode) {
+      const nextTheme = mode === "light" ? "light" : "dark";
+      this.theme = nextTheme;
+      if (typeof document !== "undefined") {
+        document.documentElement.classList.toggle("dark", nextTheme === "dark");
+        try {
+          localStorage.setItem("tpa_theme", nextTheme);
+        } catch {}
+        const metaTheme = document.querySelector('meta[name="theme-color"]');
+        if (metaTheme) {
+          metaTheme.setAttribute(
+            "content",
+            nextTheme === "dark" ? "#11131a" : "#f1f5f9"
+          );
+        }
+      }
+    },
+
+    async toggleTheme() {
+      const nextTheme = this.theme === "dark" ? "light" : "dark";
+      this.applyTheme(nextTheme);
+      await saveSettings({ theme: nextTheme });
     },
 
     // --- Sticky Date & Fullscreen Actions ---
@@ -699,6 +726,12 @@ function kasirApp() {
     },
 
     handleGlobalKeydown(e) {
+      if (this.showMenuDrawer) {
+        if (e.key === "Escape") {
+          this.showMenuDrawer = false;
+        }
+        return;
+      }
       if (this.activeScreen !== "kasir") return;
       if (
         this.showSettingsModal ||
@@ -1033,7 +1066,7 @@ function kasirApp() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `backup-kasir-pak-adam-${getTodayDateString()}.json`;
+      a.download = `backup-toko-pak-adam-${getTodayDateString()}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1085,3 +1118,13 @@ function kasirApp() {
 window.kasirApp = kasirApp;
 window.Alpine = Alpine;
 Alpine.start();
+
+// Otomatis muat ulang halaman saat versi Service Worker baru aktif
+if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  });
+}

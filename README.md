@@ -1,6 +1,6 @@
-# Kasir Toko Pak Adam (Offline-First PWA)
+# Toko Pak Adam
 
-Aplikasi web kasir input cepat (**offline-first PWA**) untuk tablet **Redmi Pad 2 Pro (orientasi landscape)** dan HP Android. Semua transaksi dan pelunasan utang disimpan instan di memori lokal (**IndexedDB / Dexie.js**) tanpa memerlukan internet, lalu dikirim sekaligus ke **Google Sheets (`TOKO PAK ADAM`)** melalui tombol **Upload ke Sheets**.
+Aplikasi web transaksi dan pelunasan utang **Toko Pak Adam** yang berjalan **offline** di tablet **Redmi Pad 2 Pro (orientasi landscape)** dan HP Android. Semua transaksi dan pelunasan utang disimpan instan di memori lokal (**IndexedDB / Dexie.js**) tanpa memerlukan internet, lalu dikirim sekaligus ke **Google Sheets (`TOKO PAK ADAM`)** melalui tombol **Update ke Sheets**.
 
 Seluruh laporan, loyalitas, bonus, stok real-time, `kunciRekapSemua()`, dan Bot Telegram (`@MaadaBot`) tetap berjalan di Google Sheets.
 
@@ -64,26 +64,26 @@ Repositori ini sudah dilengkapi workflow otomatis di [`.github/workflows/deploy.
 1. Pastikan seluruh perubahan (termasuk `package-lock.json` dan `.github/workflows/deploy.yml`) sudah di-push ke branch `main`.
 2. Buka repositori di GitHub → **Settings → Pages**.
 3. Di bagian **Build and deployment → Source**, ubah dari *Deploy from a branch* menjadi **GitHub Actions**.
-4. Tunggu workflow **Deploy Kasir PWA ke GitHub Pages** selesai (centang hijau di tab **Actions**), lalu buka ulang link `https://username.github.io/toko-pak-adam/`.
+4. Tunggu workflow **Deploy Toko Pak Adam ke GitHub Pages** selesai (centang hijau di tab **Actions**), lalu buka ulang link `https://username.github.io/toko-pak-adam/`.
 
 ---
 
 ## 4. Install ke Layar Utama Redmi Pad 2 Pro (Mode Offline)
 
-1. Buka URL GitHub Pages aplikasi di **Google Chrome** pada **Redmi Pad 2 Pro** dalam kondisi **Online** (pertama kali saja agar Service Worker mengunduh & menyimpan seluruh aset ke memori tablet).
+1. Buka URL GitHub Pages aplikasi di **Google Chrome** pada **Redmi Pad 2 Pro** dalam kondisi **Online** (pertama kali saja agar aset aplikasi tersimpan otomatis ke memori tablet).
 2. Ketuk menu **⋮ (pojok kanan atas Chrome)** → pilih **Install app / Tambahkan ke layar utama**.
-3. Buka ikon **Kasir Pak Adam** dari layar utama (akan tampil fullscreen seperti aplikasi kasir asli dalam orientasi landscape).
-4. Masuk ke menu **⚙️ Pengaturan**:
+3. Buka ikon **Toko Pak Adam** dari layar utama (akan tampil fullscreen dalam orientasi landscape).
+4. Masuk ke menu **☰ → Pengaturan Koneksi**:
    - Tempel **Apps Script Web App URL** (`/exec`).
    - Masukkan **Sync Secret Key / PIN** (sama dengan `PWA_SYNC_KEY`).
-   - Tekan **🔌 Test Koneksi**, lalu **🔄 Tarik Master Terbaru**, kemudian **💾 Simpan**.
-5. Setelah itu, aplikasi **100% bisa dipakai dalam Mode Pesawat / tanpa sinyal di pasar**. Ketika sinyal tersedia, tekan tombol **☁️ Update (N)** di pojok kanan atas (atau di layar **Riwayat**) untuk mengirim antrean transaksi secara batch (maksimal 50 transaksi per request, anti-duplikat) masuk ke Google Sheets.
+   - Tekan **🔌 Test Koneksi**, lalu **🔄 Tarik Master**, kemudian **💾 Simpan**.
+5. Setelah itu, aplikasi **100% bisa dipakai dalam Mode Pesawat / tanpa sinyal di pasar**. Ketika sinyal tersedia, buka menu **☰ → ☁️ Update ke Sheets** untuk mengirim antrean transaksi secara batch (maksimal 50 transaksi per request, anti-duplikat) masuk ke Google Sheets.
 
 ---
 
 ## 5. Struktur Proyek
 
-- `index.html` & `src/main.js` — Antarmuka kasir dark-mode bergaya numpad tablet landscape (`Kasir`, `Riwayat`, `Daftar Hutang`, `Harga`, modal `Konfirmasi Transaksi`, `Alpine.js` + `Tailwind CSS` lokal).
+- `index.html` & `src/main.js` — Antarmuka dark-mode bergaya numpad tablet landscape (`Jualan`, `Riwayat`, `Daftar Hutang`, `Harga`, modal `Konfirmasi Transaksi`, `Alpine.js` + `Tailwind CSS` lokal).
 - `src/lib/pricing.js` — Master 9 SKU default, rumus harga Telur (Butir & Rak) / Tahu, override harga, dan pembuat payload JSON transaksi.
 - `src/lib/db.js` — Penyimpanan lokal IndexedDB (Dexie.js), backup & restore JSON.
 - `src/lib/sync.js` — Layanan sinkronisasi anti-CORS (`text/plain;charset=utf-8`), batch uploader max 50 item, siap diarahkan ke REST API (mis. Laravel + MySQL) di masa depan.

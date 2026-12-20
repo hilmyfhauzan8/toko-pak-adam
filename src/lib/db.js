@@ -18,7 +18,8 @@ const DEFAULT_SETTINGS = {
   syncKey: "",
   lastMasterSyncAt: null,
   stickyDate: getTodayDateString(),
-  stickyDateLocked: true
+  stickyDateLocked: true,
+  theme: "dark"
 };
 
 /**
