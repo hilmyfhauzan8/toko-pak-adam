@@ -26,6 +26,31 @@ db.version(2).stores({
   settings: "key"
 });
 
+db.version(3)
+  .stores({
+    transactions:
+      "client_tx_id, sync_status, tx_date, category, customer_name, created_at",
+    products: "name, jenis, order",
+    customers: "name",
+    customerProfiles: "nama, statusLoyalitas, totalOmzet",
+    topThr: "rank, nama",
+    localCustomers: "id, nama",
+    aliases: "++id, lama, resmi",
+    debts: "++id, nama, jenis",
+    settings: "key"
+  })
+  .upgrade(async (tx) => {
+    const orderMap = new Map(DEFAULT_PRODUCTS.map((p) => [p.name, p.order]));
+    await tx
+      .table("products")
+      .toCollection()
+      .modify((p) => {
+        if (orderMap.has(p.name)) {
+          p.order = orderMap.get(p.name);
+        }
+      });
+  });
+
 const DEFAULT_SETTINGS = {
   appsScriptUrl: "",
   syncKey: "",
@@ -52,7 +77,7 @@ export async function getProducts() {
 
 export async function replaceProducts(products) {
   if (!Array.isArray(products) || products.length === 0) return;
-  const orderMap = new Map(DEFAULT_PRODUCTS.map((p) => [p.name, p.order]));
+  // Pertahankan urutan persis sesuai baris Referensi_Harga di Google Sheets
   const normalized = products.map((p, idx) => ({
     name: String(p.name || "").trim(),
     jualRakBks: Number(p.jualRakBks) || 0,
@@ -63,7 +88,7 @@ export async function replaceProducts(products) {
       p.jenis === "Tahu" || String(p.name).toLowerCase().includes("tahu")
         ? "Tahu"
         : "Telur",
-    order: orderMap.get(String(p.name || "").trim()) ?? 10 + idx
+    order: idx + 1
   }));
   await db.transaction("rw", db.products, async () => {
     await db.products.clear();

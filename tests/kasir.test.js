@@ -96,6 +96,21 @@ describe("Logika Harga & Laba Bersih Toko Pak Adam", () => {
     expect(telurS.suggestedTotal).toBe(50000);
     expect(telurS.netProfit).toBe(5000);
   });
+
+  it("Urutan DEFAULT_PRODUCTS mengikuti persis Referensi_Harga!B3:F11", () => {
+    const sorted = [...DEFAULT_PRODUCTS].sort((a, b) => a.order - b.order);
+    expect(sorted.map((p) => p.name)).toEqual([
+      "Telur (SK)",
+      "Telur (K)",
+      "Telur (S)",
+      "Telur (B)",
+      "Telur (P)",
+      "Tahu (K)",
+      "Tahu (B)",
+      "Tahu (KO)",
+      "Tahu (G)"
+    ]);
+  });
 });
 
 describe("Transaksi Piutang & Pelunasan", () => {

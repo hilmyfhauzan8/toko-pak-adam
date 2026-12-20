@@ -77,6 +77,14 @@ function kasirApp() {
     showNewCustomerModal: false,
     showCustomerDetailModal: false,
     showSecretKey: false,
+    confirmDialog: {
+      open: false,
+      title: "",
+      message: "",
+      confirmLabel: "Ya, Lanjutkan",
+      danger: true,
+      onConfirm: null
+    },
 
     // Sticky Date
     stickyDate: getTodayDateString(),
@@ -96,6 +104,7 @@ function kasirApp() {
 
     // State Layar Kasir Utama (8 Tombol Grid 4x2 + Daftar Belanjaan Multi-Item + Numpad)
     editingTxId: null,
+    editTxDate: getTodayDateString(),
     selectedProductName: "Telur (K)",
     lastDualProductName: "Telur (P)",
     cartItems: [], // [{ productName, qty, isPriceOverridden, finalTotalOverride }]
@@ -658,6 +667,21 @@ function kasirApp() {
 
     // --- Product & ActiveInput Selection (Simpan Kuantiti per Item ke Daftar Belanjaan) ---
     selectProduct(name) {
+      // Saat Mode Edit: dibatasi 1 item saja — langsung ganti SKU tanpa menambah ke daftar belanjaan
+      if (this.editingTxId !== null) {
+        this.cartItems = [];
+        this.selectedProductName = name;
+        if (DUAL_SKU_CODES.includes(name)) {
+          this.lastDualProductName = name;
+        }
+        this.showDualProductModal = false;
+        this.isPriceOverridden = false;
+        this.finalTotalOverride = 0;
+        this.totalInputFresh = false;
+        this.activeInput = "qty";
+        return;
+      }
+
       if (name === this.selectedProductName) {
         this.showDualProductModal = false;
         this.activeInput = "qty";
@@ -959,6 +983,17 @@ function kasirApp() {
       this.totalInputFresh = false;
     },
 
+    syncConfirmCustomerDom() {
+      this.$nextTick(() => {
+        if (this.$refs?.confirmCustomerInput) {
+          this.$refs.confirmCustomerInput.value =
+            !this.customerName || this.customerName === "-"
+              ? ""
+              : this.customerName;
+        }
+      });
+    },
+
     // --- ENTER -> Buka Modal Konfirmasi Transaksi ---
     pressEnter() {
       if (this.allBasketItems.length === 0) {
@@ -968,11 +1003,13 @@ function kasirApp() {
       }
       this.showCustomerSuggestions = false;
       this.showConfirmModal = true;
+      this.syncConfirmCustomerDom();
     },
 
     pickCustomerSuggestion(item) {
       this.customerName = item.name;
       this.showCustomerSuggestions = false;
+      this.syncConfirmCustomerDom();
     },
 
     setAnonymousCustomer() {
@@ -980,15 +1017,29 @@ function kasirApp() {
       this.customerLocked = false;
       this.showCustomerSuggestions = false;
       this.showCustomerPickerModal = false;
+      this.syncConfirmCustomerDom();
     },
 
     unlockCustomer() {
       this.customerLocked = false;
       this.customerName = "";
+      this.syncConfirmCustomerDom();
+    },
+
+    shiftEditDate(delta) {
+      this.editTxDate = shiftDateString(
+        this.editTxDate || this.stickyDate,
+        delta
+      );
+    },
+
+    setEditDateToday() {
+      this.editTxDate = getTodayDateString();
     },
 
     resetSaleState({ keepCustomer = false } = {}) {
       this.editingTxId = null;
+      this.editTxDate = this.stickyDate;
       this.cartItems = [];
       this.activeInput = "qty";
       this.qty = 0;
@@ -1011,14 +1062,24 @@ function kasirApp() {
             String(this.customerName || "").trim() !== "-"
         );
       }
+      this.syncConfirmCustomerDom();
     },
 
     async saveSale({ keepSameCustomer = false } = {}) {
       try {
+        const itemsToSave =
+          this.editingTxId !== null
+            ? this.allBasketItems.slice(0, 1)
+            : this.allBasketItems;
+        const effectiveDate =
+          this.editingTxId !== null
+            ? this.editTxDate || this.stickyDate
+            : this.stickyDate;
+
         const txList = buildCartSaleTransactions({
-          cartItems: this.allBasketItems,
+          cartItems: itemsToSave,
           products: this.products,
-          txDate: this.stickyDate,
+          txDate: effectiveDate,
           customerName: this.customerName,
           totalPaidAmount: this.effectivePaidAmount,
           paymentMethod: this.paymentMethod,
@@ -1027,9 +1088,6 @@ function kasirApp() {
 
         if (this.editingTxId) {
           await updateTransaction(txList[0].client_tx_id, txList[0]);
-          for (let i = 1; i < txList.length; i++) {
-            await addTransaction(txList[i]);
-          }
           this.showToast("Transaksi diperbarui di antrean lokal.", "success");
         } else {
           for (const tx of txList) {
@@ -1058,6 +1116,12 @@ function kasirApp() {
     },
 
     handleGlobalKeydown(e) {
+      if (this.confirmDialog.open) {
+        if (e.key === "Escape") {
+          this.confirmDialogCancel();
+        }
+        return;
+      }
       if (this.showMenuDrawer) {
         if (e.key === "Escape") {
           this.showMenuDrawer = false;
@@ -1273,9 +1337,13 @@ function kasirApp() {
 
     async saveDebtPayment() {
       try {
+        const effectiveDate =
+          this.editingTxId !== null
+            ? this.editTxDate || this.stickyDate
+            : this.stickyDate;
         const tx = buildDebtPaymentTransaction({
           clientTxId: this.editingTxId || undefined,
-          txDate: this.stickyDate,
+          txDate: effectiveDate,
           customerName: this.selectedDebtCustomer,
           paidAmount: this.debtPayAmount,
           paymentMethod: this.debtPaymentMethod
@@ -1305,11 +1373,42 @@ function kasirApp() {
       }
     },
 
-    // --- Queue Actions (Edit / Delete / Clear) ---
+    // --- Queue Actions (Edit / Delete / Clear dengan In-App Dialog agar Fullscreen tidak keluar) ---
+    openConfirmDialog({
+      title,
+      message,
+      confirmLabel = "Hapus",
+      danger = true,
+      onConfirm
+    }) {
+      this.confirmDialog = {
+        open: true,
+        title,
+        message,
+        confirmLabel,
+        danger,
+        onConfirm
+      };
+    },
+
+    async confirmDialogAccept() {
+      const fn = this.confirmDialog?.onConfirm;
+      this.confirmDialog.open = false;
+      this.confirmDialog.onConfirm = null;
+      if (typeof fn === "function") {
+        await fn();
+      }
+    },
+
+    confirmDialogCancel() {
+      this.confirmDialog.open = false;
+      this.confirmDialog.onConfirm = null;
+    },
+
     editPendingTransaction(tx) {
       if (!tx) return;
       this.editingTxId = tx.client_tx_id;
-      this.stickyDate = tx.tx_date;
+      this.editTxDate = tx.tx_date || this.stickyDate;
 
       if (tx.category === "Pelunasan Utang") {
         this.activeScreen = "hutang";
@@ -1333,14 +1432,19 @@ function kasirApp() {
       this.cashTouched = true;
       this.cashInput = Number(tx.paid_amount) || 0;
       this.paymentMethod = tx.payment_method || "Tunai";
-      this.customerName = tx.customer_name === "-" ? "" : tx.customer_name;
+      this.customerName =
+        !tx.customer_name || tx.customer_name === "-"
+          ? ""
+          : String(tx.customer_name).trim();
       this.customerLocked = false;
       this.activeInput = "qty";
-      this.showToast("Mode Edit aktif. Silakan ubah lalu tekan ENTER.", "info");
+      this.syncConfirmCustomerDom();
+      this.showToast("Mode Edit aktif (1 item). Ubah lalu tekan ENTER.", "info");
     },
 
     cancelEdit() {
       this.editingTxId = null;
+      this.editTxDate = this.stickyDate;
       if (this.activeScreen === "kasir") {
         this.resetSaleState({ keepCustomer: false });
       } else {
@@ -1349,35 +1453,37 @@ function kasirApp() {
       }
     },
 
-    async removePendingTransaction(tx) {
-      if (
-        !window.confirm(
-          `Hapus transaksi ${tx.item_name} (${tx.customer_name}) dari antrean lokal?`
-        )
-      ) {
-        return;
-      }
-      if (this.editingTxId === tx.client_tx_id) {
-        this.cancelEdit();
-      }
-      await deleteTransaction(tx.client_tx_id);
-      await this.loadAllFromDb();
-      this.showToast("Transaksi dihapus dari antrean lokal.", "info");
+    removePendingTransaction(tx) {
+      this.openConfirmDialog({
+        title: "Hapus Transaksi Pending?",
+        message: `Hapus transaksi ${tx.item_name} (${tx.customer_name || "-"}) senilai ${formatRupiah(tx.category === "Penjualan" ? tx.final_total : tx.paid_amount)} dari antrean lokal?`,
+        confirmLabel: "Ya, Hapus",
+        danger: true,
+        onConfirm: async () => {
+          if (this.editingTxId === tx.client_tx_id) {
+            this.cancelEdit();
+          }
+          await deleteTransaction(tx.client_tx_id);
+          await this.loadAllFromDb();
+          this.showToast("Transaksi dihapus dari antrean lokal.", "info");
+        }
+      });
     },
 
-    async clearSyncedHistory() {
+    clearSyncedHistory() {
       const count = this.syncedTransactions.length;
       if (count === 0) return;
-      if (
-        !window.confirm(
-          `Hapus ${count} riwayat yang sudah ter-upload ke Sheets dari memori tablet?`
-        )
-      ) {
-        return;
-      }
-      await clearSyncedTransactions();
-      await this.loadAllFromDb();
-      this.showToast(`${count} riwayat terkirim dibersihkan.`, "info");
+      this.openConfirmDialog({
+        title: "Hapus Riwayat Terkirim?",
+        message: `Bersihkan ${count} riwayat transaksi yang sudah ter-upload ke Sheets dari memori tablet? (Data di Google Sheets tidak ikut terhapus).`,
+        confirmLabel: "Ya, Bersihkan",
+        danger: true,
+        onConfirm: async () => {
+          await clearSyncedTransactions();
+          await this.loadAllFromDb();
+          this.showToast(`${count} riwayat terkirim dibersihkan.`, "info");
+        }
+      });
     },
 
     // --- Sync & Upload Actions ---

@@ -344,17 +344,52 @@
       x-show="activeScreen === 'kasir'"
       class="mx-auto flex w-full max-w-[1600px] flex-1 flex-col p-2.5 lg:min-h-0 lg:overflow-hidden lg:p-3"
     >
-      <!-- Banner Edit jika aktif -->
+      <!-- Banner Edit Merah Mencolok + Pengatur Tanggal Edit -->
       <div
         x-show="editingTxId !== null"
         x-cloak
-        class="mb-2 flex shrink-0 items-center justify-between rounded-xl border border-sky-400 bg-sky-100 px-3 py-1.5 text-xs font-bold text-sky-900 dark:border-sky-400/60 dark:bg-sky-950/60 dark:text-sky-200"
+        class="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-red-700 bg-red-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-md dark:border-red-500 dark:bg-red-700"
       >
-        <span>✏️ Sedang mengedit transaksi antrean lokal. Ubah angka lalu tekan ENTER.</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <span>✏️ MODE EDIT (1 ITEM): Ubah barang/jumlah/tanggal lalu tekan ENTER.</span>
+          <div class="flex items-center gap-1 rounded-lg bg-red-800/80 px-1.5 py-0.5">
+            <button
+              type="button"
+              @click="shiftEditDate(-1)"
+              class="rounded px-1.5 py-0.5 text-[11px] font-black text-white hover:bg-red-900"
+            >
+              -1h
+            </button>
+            <div class="relative flex items-center rounded bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white">
+              <span class="pointer-events-none whitespace-nowrap" x-text="formatIndonesianFullDate(editTxDate)"></span>
+              <span class="pointer-events-none ml-1 text-[10px]">📅</span>
+              <input
+                type="date"
+                x-model="editTxDate"
+                aria-label="Ubah tanggal transaksi"
+                class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            </div>
+            <button
+              type="button"
+              @click="shiftEditDate(1)"
+              class="rounded px-1.5 py-0.5 text-[11px] font-black text-white hover:bg-red-900"
+            >
+              +1h
+            </button>
+            <button
+              type="button"
+              @click="setEditDateToday()"
+              class="rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-white/30"
+            >
+              Hari Ini
+            </button>
+          </div>
+        </div>
         <button
           type="button"
           @click="cancelEdit()"
-          class="rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-black text-white dark:bg-sky-400 dark:text-slate-950"
+          class="rounded-lg bg-white px-2.5 py-1 text-xs font-black text-red-700 shadow-sm hover:bg-red-50"
         >
           Batal Edit
         </button>
@@ -488,15 +523,19 @@
             </div>
           </div>
 
-          <!-- Daftar Belanjaan Multi-Item (Menyimpan kuantitas tiap barang yang dipilih) -->
+          <!-- Daftar Belanjaan Multi-Item (Mode Edit dibatasi 1 item) -->
           <div class="shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 dark:border-[#2e3242] dark:bg-[#14161f]">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Daftar Belanjaan (<span x-text="basketTotals.count"></span> item)
+              <span
+                class="text-[10px] font-extrabold uppercase tracking-wider"
+                :class="editingTxId !== null ? 'text-red-600 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'"
+              >
+                <span x-show="editingTxId === null">Daftar Belanjaan (<span x-text="basketTotals.count"></span> item)</span>
+                <span x-show="editingTxId !== null" x-cloak>Mode Edit: Dibatasi 1 Item (Ketuk barang di atas untuk ganti)</span>
               </span>
               <button
                 type="button"
-                x-show="allBasketItems.length > 0"
+                x-show="allBasketItems.length > 0 && editingTxId === null"
                 x-cloak
                 @click="clearBasket()"
                 class="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-200 dark:bg-rose-950/60 dark:text-rose-300"
@@ -509,7 +548,7 @@
               x-show="allBasketItems.length === 0"
               class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400"
             >
-              Pilih barang lalu ketik jumlah — tap barang lain otomatis menambah ke daftar.
+              <span x-text="editingTxId !== null ? 'Masukkan jumlah barang untuk transaksi yang diedit.' : 'Pilih barang lalu ketik jumlah — tap barang lain otomatis menambah ke daftar.'"></span>
             </div>
 
             <div
@@ -1072,6 +1111,26 @@
       x-cloak
       class="mx-auto w-full max-w-[1400px] flex-1 p-4"
     >
+      <div
+        x-show="editingTxId !== null"
+        x-cloak
+        class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-red-700 bg-red-600 px-3 py-2 text-xs font-extrabold text-white shadow-md dark:border-red-500 dark:bg-red-700"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <span>✏️ MODE EDIT PELUNASAN UTANG</span>
+          <div class="flex items-center gap-1 rounded-lg bg-red-800/80 px-1.5 py-0.5">
+            <button type="button" @click="shiftEditDate(-1)" class="rounded px-1.5 py-0.5 text-[11px] font-black text-white hover:bg-red-900">-1h</button>
+            <div class="relative flex items-center rounded bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white">
+              <span class="pointer-events-none whitespace-nowrap" x-text="formatIndonesianFullDate(editTxDate)"></span>
+              <span class="pointer-events-none ml-1 text-[10px]">📅</span>
+              <input type="date" x-model="editTxDate" aria-label="Ubah tanggal pelunasan" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+            </div>
+            <button type="button" @click="shiftEditDate(1)" class="rounded px-1.5 py-0.5 text-[11px] font-black text-white hover:bg-red-900">+1h</button>
+            <button type="button" @click="setEditDateToday()" class="rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-white/30">Hari Ini</button>
+          </div>
+        </div>
+        <button type="button" @click="cancelEdit()" class="rounded-lg bg-white px-2.5 py-1 text-xs font-black text-red-700 shadow-sm hover:bg-red-50">Batal Edit</button>
+      </div>
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <section class="space-y-3 lg:col-span-7">
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
@@ -1916,15 +1975,52 @@
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 dark:bg-black/75"
     >
       <div
-        @click.outside="showConfirmModal = false"
+        @click.outside="if (!showQrisModal && !confirmDialog.open) showConfirmModal = false"
         class="w-full max-w-xl rounded-3xl border border-slate-300 bg-white p-5 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
       >
-        <div class="mb-3 flex items-center justify-between border-b border-slate-200 pb-3 dark:border-[#2a2e3e]">
+        <div class="mb-3 flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 pb-3 dark:border-[#2a2e3e]">
           <div>
-            <h3 class="text-lg font-black text-slate-900 dark:text-white">Konfirmasi Transaksi</h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400">
+            <h3 class="text-lg font-black text-slate-900 dark:text-white">
+              <span x-text="editingTxId !== null ? 'Konfirmasi Edit Transaksi' : 'Konfirmasi Transaksi'"></span>
+            </h3>
+            <p x-show="editingTxId === null" class="text-xs text-slate-500 dark:text-slate-400">
               Tanggal Input: <strong class="text-slate-800 dark:text-slate-200" x-text="formatIndonesianFullDate(stickyDate)"></strong>
             </p>
+            <!-- Pengatur Tanggal Khusus Mode Edit -->
+            <div x-show="editingTxId !== null" x-cloak class="mt-1.5 flex flex-wrap items-center gap-1">
+              <span class="text-xs font-bold text-red-600 dark:text-red-400">Tanggal:</span>
+              <button
+                type="button"
+                @click="shiftEditDate(-1)"
+                class="rounded-lg border border-slate-300 bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-800 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
+              >
+                -1h
+              </button>
+              <div class="relative flex items-center rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-900 dark:border-[#32374a] dark:bg-[#11131a] dark:text-white">
+                <span class="pointer-events-none whitespace-nowrap" x-text="formatIndonesianFullDate(editTxDate)"></span>
+                <span class="pointer-events-none ml-1 text-[11px]">📅</span>
+                <input
+                  type="date"
+                  x-model="editTxDate"
+                  aria-label="Ubah tanggal transaksi"
+                  class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                />
+              </div>
+              <button
+                type="button"
+                @click="shiftEditDate(1)"
+                class="rounded-lg border border-slate-300 bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-800 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
+              >
+                +1h
+              </button>
+              <button
+                type="button"
+                @click="setEditDateToday()"
+                class="rounded-lg border border-blue-300 bg-blue-50 px-2 py-1 text-[11px] font-bold text-blue-800 dark:border-[#324a7d] dark:bg-[#1d2538] dark:text-[#b8ccf8]"
+              >
+                Hari Ini
+              </button>
+            </div>
           </div>
           <button
             type="button"
@@ -1991,7 +2087,13 @@
           <div class="relative">
             <input
               type="text"
+              x-ref="confirmCustomerInput"
               x-model="customerName"
+              name="tpa_customer_name"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="words"
+              spellcheck="false"
               @focus="showCustomerSuggestions = true"
               @input="showCustomerSuggestions = true; customerLocked = false"
               @keydown.escape.stop="showCustomerSuggestions = false"
@@ -2085,10 +2187,11 @@
     <div
       x-show="showQrisModal"
       x-cloak
+      @click.stop="showQrisModal = false"
       class="fixed inset-0 z-[55] flex items-center justify-center bg-black/75 p-4"
     >
       <div
-        @click.outside="showQrisModal = false"
+        @click.stop
         class="flex max-h-[94vh] w-full max-w-md flex-col items-center rounded-3xl border border-slate-300 bg-white p-4 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
       >
         <div class="mb-2 flex w-full items-center justify-between">
@@ -2100,7 +2203,7 @@
           </div>
           <button
             type="button"
-            @click="showQrisModal = false"
+            @click.stop="showQrisModal = false"
             class="min-h-[38px] min-w-[38px] rounded-xl bg-slate-100 text-sm font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
           >
             ✕
@@ -2128,11 +2231,43 @@
 
         <button
           type="button"
-          @click="showQrisModal = false"
+          @click.stop="showQrisModal = false"
           class="mt-3 min-h-[48px] w-full shrink-0 rounded-2xl bg-blue-600 px-4 text-sm font-black text-white shadow hover:bg-blue-700 dark:bg-[#b8ccf8] dark:text-[#172554]"
         >
           Tutup &amp; Lanjutkan
         </button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL KONFIRMASI IN-APP (ANTI KELUAR FULLSCREEN) ==================== -->
+    <div
+      x-show="confirmDialog.open"
+      x-cloak
+      @click.stop="confirmDialogCancel()"
+      class="fixed inset-0 z-[70] flex items-center justify-center bg-black/65 p-4"
+    >
+      <div
+        @click.stop
+        class="w-full max-w-md rounded-3xl border border-slate-300 bg-white p-5 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
+      >
+        <h3 class="text-base font-black text-slate-900 dark:text-white" x-text="confirmDialog.title"></h3>
+        <p class="mt-2 text-sm text-slate-600 dark:text-slate-300" x-text="confirmDialog.message"></p>
+        <div class="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            @click.stop="confirmDialogCancel()"
+            class="min-h-[44px] rounded-xl border border-slate-300 bg-slate-100 px-4 text-xs font-extrabold text-slate-800 hover:bg-slate-200 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            @click.stop="confirmDialogAccept()"
+            class="min-h-[44px] rounded-xl px-4 text-xs font-black text-white shadow"
+            :class="confirmDialog.danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-blue-600 hover:bg-blue-700'"
+            x-text="confirmDialog.confirmLabel"
+          ></button>
+        </div>
       </div>
     </div>
 

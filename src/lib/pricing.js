@@ -10,7 +10,7 @@ export const DEFAULT_PRODUCTS = [
     modalRakBks: 30000,
     modalButir: 1000,
     jenis: "Telur",
-    order: 4
+    order: 1
   },
   {
     name: "Telur (K)",
@@ -19,7 +19,7 @@ export const DEFAULT_PRODUCTS = [
     modalRakBks: 41000,
     modalButir: 1366.67,
     jenis: "Telur",
-    order: 3
+    order: 2
   },
   {
     name: "Telur (S)",
@@ -28,7 +28,7 @@ export const DEFAULT_PRODUCTS = [
     modalRakBks: 45000,
     modalButir: 1500,
     jenis: "Telur",
-    order: 5
+    order: 3
   },
   {
     name: "Telur (B)",
@@ -37,7 +37,7 @@ export const DEFAULT_PRODUCTS = [
     modalRakBks: 45000,
     modalButir: 1500,
     jenis: "Telur",
-    order: 6
+    order: 4
   },
   {
     name: "Telur (P)",
@@ -46,16 +46,7 @@ export const DEFAULT_PRODUCTS = [
     modalRakBks: 45000,
     modalButir: 1500,
     jenis: "Telur",
-    order: 7
-  },
-  {
-    name: "Tahu (B)",
-    jualRakBks: 10000,
-    jualButir: 0,
-    modalRakBks: 9000,
-    modalButir: 0,
-    jenis: "Tahu",
-    order: 1
+    order: 5
   },
   {
     name: "Tahu (K)",
@@ -64,7 +55,16 @@ export const DEFAULT_PRODUCTS = [
     modalRakBks: 9000,
     modalButir: 0,
     jenis: "Tahu",
-    order: 2
+    order: 6
+  },
+  {
+    name: "Tahu (B)",
+    jualRakBks: 10000,
+    jualButir: 0,
+    modalRakBks: 9000,
+    modalButir: 0,
+    jenis: "Tahu",
+    order: 7
   },
   {
     name: "Tahu (KO)",
