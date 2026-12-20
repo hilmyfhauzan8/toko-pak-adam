@@ -6,6 +6,7 @@ import {
   PAYMENT_METHODS,
   calculatePricing,
   buildSaleTransaction,
+  buildCartSaleTransactions,
   buildDebtPaymentTransaction,
   formatRupiah,
   formatEggConversion,
@@ -91,10 +92,11 @@ function kasirApp() {
     // Transaksi Lokal (IndexedDB)
     allTransactions: [],
 
-    // State Layar Kasir Utama (8 Tombol Grid 4x2 + Numpad)
+    // State Layar Kasir Utama (8 Tombol Grid 4x2 + Daftar Belanjaan Multi-Item + Numpad)
     editingTxId: null,
     selectedProductName: "Telur (K)",
     lastDualProductName: "Telur (P)",
+    cartItems: [], // [{ productName, qty, isPriceOverridden, finalTotalOverride }]
     activeInput: "qty", // "qty" | "total" | "cash"
     qty: 0,
     isPriceOverridden: false,
@@ -259,31 +261,100 @@ function kasirApp() {
       return calculatePricing(this.selectedProduct, this.qty, override);
     },
 
+    get allBasketItems() {
+      const combined = this.cartItems.map((item) => {
+        const prod =
+          this.products.find((p) => p.name === item.productName) ||
+          DEFAULT_PRODUCTS.find((p) => p.name === item.productName);
+        const calc = calculatePricing(
+          prod,
+          item.qty,
+          item.isPriceOverridden ? item.finalTotalOverride : null
+        );
+        return {
+          ...item,
+          isActive: false,
+          unit: calc.unit,
+          suggestedTotal: calc.suggestedTotal,
+          finalTotal: calc.finalTotal,
+          netProfit: calc.netProfit
+        };
+      });
+
+      if (this.qty > 0 && this.selectedProduct) {
+        const activeCalc = this.pricing;
+        combined.push({
+          productName: this.selectedProduct.name,
+          qty: this.qty,
+          isPriceOverridden: this.isPriceOverridden,
+          finalTotalOverride: this.finalTotalOverride,
+          isActive: true,
+          unit: activeCalc.unit,
+          suggestedTotal: activeCalc.suggestedTotal,
+          finalTotal: activeCalc.finalTotal,
+          netProfit: activeCalc.netProfit
+        });
+      }
+      return combined;
+    },
+
+    get basketTotals() {
+      let suggestedTotal = 0;
+      let finalTotal = 0;
+      let netProfit = 0;
+      let hasOverride = false;
+      for (const item of this.allBasketItems) {
+        suggestedTotal += item.suggestedTotal;
+        finalTotal += item.finalTotal;
+        netProfit += item.netProfit;
+        if (item.isPriceOverridden) hasOverride = true;
+      }
+      return {
+        count: this.allBasketItems.length,
+        suggestedTotal,
+        finalTotal,
+        netProfit: Math.round(netProfit * 100) / 100,
+        hasOverride
+      };
+    },
+
+    getSkuQty(code) {
+      if (this.selectedProductName === code) {
+        return Number(this.qty) || 0;
+      }
+      const found = this.cartItems.find((c) => c.productName === code);
+      return found ? Number(found.qty) || 0 : 0;
+    },
+
+    get dualButtonTotalQty() {
+      return this.getSkuQty("Telur (P)") + this.getSkuQty("Tahu (G)");
+    },
+
     get effectivePaidAmount() {
-      if (this.pricing.finalTotal === 0 && !this.cashTouched) {
+      if (this.basketTotals.finalTotal === 0 && !this.cashTouched) {
         return 0;
       }
       if (!this.cashTouched) {
-        return this.pricing.finalTotal;
+        return this.basketTotals.finalTotal;
       }
       return Math.max(0, Math.round(Number(this.cashInput) || 0));
     },
 
     get cashDisplayValue() {
-      if (this.pricing.finalTotal === 0 && !this.cashTouched) {
+      if (this.basketTotals.finalTotal === 0 && !this.cashTouched) {
         return "0";
       }
       return formatRupiah(this.effectivePaidAmount);
     },
 
     get debtAmountPreview() {
-      if (this.pricing.finalTotal === 0) return 0;
-      return Math.max(0, this.pricing.finalTotal - this.effectivePaidAmount);
+      if (this.basketTotals.finalTotal === 0) return 0;
+      return Math.max(0, this.basketTotals.finalTotal - this.effectivePaidAmount);
     },
 
     get changeAmountPreview() {
-      if (this.pricing.finalTotal === 0) return 0;
-      return Math.max(0, this.effectivePaidAmount - this.pricing.finalTotal);
+      if (this.basketTotals.finalTotal === 0) return 0;
+      return Math.max(0, this.effectivePaidAmount - this.basketTotals.finalTotal);
     },
 
     get eggConversionText() {
@@ -583,14 +654,73 @@ function kasirApp() {
       await saveSettings({ stickyDateLocked: this.stickyDateLocked });
     },
 
-    // --- Product & ActiveInput Selection ---
+    // --- Product & ActiveInput Selection (Simpan Kuantiti per Item ke Daftar Belanjaan) ---
     selectProduct(name) {
+      if (name === this.selectedProductName) {
+        this.showDualProductModal = false;
+        this.activeInput = "qty";
+        return;
+      }
+
+      // 1. Simpan item yang sedang aktif ke cartItems jika qty > 0
+      const prevName = this.selectedProductName;
+      const filteredCart = this.cartItems.filter((c) => c.productName !== prevName);
+      if (this.qty > 0) {
+        filteredCart.push({
+          productName: prevName,
+          qty: Number(this.qty) || 0,
+          isPriceOverridden: Boolean(this.isPriceOverridden),
+          finalTotalOverride: Number(this.finalTotalOverride) || 0
+        });
+      }
+
+      // 2. Cek apakah item tujuan sudah ada di daftar belanjaan
+      const existingNext = filteredCart.find((c) => c.productName === name);
+      if (existingNext) {
+        this.cartItems = filteredCart.filter((c) => c.productName !== name);
+        this.qty = Number(existingNext.qty) || 0;
+        this.isPriceOverridden = Boolean(existingNext.isPriceOverridden);
+        this.finalTotalOverride = Number(existingNext.finalTotalOverride) || 0;
+      } else {
+        this.cartItems = filteredCart;
+        this.qty = 0;
+        this.isPriceOverridden = false;
+        this.finalTotalOverride = 0;
+      }
+
       this.selectedProductName = name;
       if (DUAL_SKU_CODES.includes(name)) {
         this.lastDualProductName = name;
       }
       this.showDualProductModal = false;
+      this.totalInputFresh = false;
+      this.activeInput = "qty";
+    },
+
+    removeBasketItem(productName) {
+      if (this.selectedProductName === productName) {
+        this.qty = 0;
+        this.isPriceOverridden = false;
+        this.finalTotalOverride = 0;
+        this.totalInputFresh = false;
+      } else {
+        this.cartItems = this.cartItems.filter((c) => c.productName !== productName);
+      }
+      if (this.allBasketItems.length === 0) {
+        this.cashTouched = false;
+        this.cashInput = 0;
+      }
+    },
+
+    clearBasket() {
+      this.cartItems = [];
+      this.qty = 0;
       this.isPriceOverridden = false;
+      this.finalTotalOverride = 0;
+      this.totalInputFresh = false;
+      this.cashTouched = false;
+      this.cashInput = 0;
+      this.cashInputFresh = false;
       this.activeInput = "qty";
     },
 
@@ -639,15 +769,13 @@ function kasirApp() {
       }
 
       if (this.activeInput === "total") {
+        const curGrand = this.basketTotals.finalTotal;
         const baseStr =
-          this.totalInputFresh || this.finalTotalOverride === 0
-            ? ""
-            : String(this.finalTotalOverride);
+          this.totalInputFresh || curGrand === 0 ? "" : String(curGrand);
         const nextStr = baseStr + digitStr;
         if (nextStr.length > 9) return;
         this.totalInputFresh = false;
-        this.isPriceOverridden = true;
-        this.finalTotalOverride = parseInt(nextStr, 10) || 0;
+        this.applyGrandTotalOverride(parseInt(nextStr, 10) || 0);
         return;
       }
 
@@ -664,6 +792,31 @@ function kasirApp() {
       }
     },
 
+    applyGrandTotalOverride(targetGrandTotal) {
+      const desired = Math.max(0, Math.round(Number(targetGrandTotal) || 0));
+      if (this.qty > 0) {
+        const othersTotal = this.allBasketItems
+          .filter((item) => !item.isActive)
+          .reduce((sum, item) => sum + item.finalTotal, 0);
+        this.isPriceOverridden = true;
+        this.finalTotalOverride = Math.max(0, desired - othersTotal);
+        return;
+      }
+      if (this.cartItems.length > 0) {
+        const lastIdx = this.cartItems.length - 1;
+        const othersTotal = this.allBasketItems
+          .slice(0, -1)
+          .reduce((sum, item) => sum + item.finalTotal, 0);
+        const updated = [...this.cartItems];
+        updated[lastIdx] = {
+          ...updated[lastIdx],
+          isPriceOverridden: true,
+          finalTotalOverride: Math.max(0, desired - othersTotal)
+        };
+        this.cartItems = updated;
+      }
+    },
+
     pressBackspace() {
       if (this.activeInput === "qty") {
         const str = String(this.qty);
@@ -673,21 +826,19 @@ function kasirApp() {
       }
 
       if (this.activeInput === "total") {
-        if (!this.isPriceOverridden) {
-          this.isPriceOverridden = true;
-          this.finalTotalOverride = this.pricing.suggestedTotal;
-        }
+        const curGrand = this.basketTotals.finalTotal;
         this.totalInputFresh = false;
-        const str = String(this.finalTotalOverride);
-        this.finalTotalOverride =
+        const str = String(curGrand);
+        const nextGrand =
           str.length <= 1 ? 0 : parseInt(str.slice(0, -1), 10) || 0;
+        this.applyGrandTotalOverride(nextGrand);
         return;
       }
 
       if (this.activeInput === "cash") {
         if (!this.cashTouched) {
           this.cashTouched = true;
-          this.cashInput = this.pricing.finalTotal;
+          this.cashInput = this.basketTotals.finalTotal;
         }
         this.cashInputFresh = false;
         const str = String(this.cashInput);
@@ -700,15 +851,16 @@ function kasirApp() {
       if (this.activeInput === "qty") {
         this.qty = 0;
         this.isPriceOverridden = false;
-        this.cashTouched = false;
-        this.cashInput = 0;
+        this.finalTotalOverride = 0;
+        if (this.allBasketItems.length === 0) {
+          this.cashTouched = false;
+          this.cashInput = 0;
+        }
         return;
       }
 
       if (this.activeInput === "total") {
-        this.isPriceOverridden = false;
-        this.finalTotalOverride = 0;
-        this.totalInputFresh = false;
+        this.resetTotalOverride();
         return;
       }
 
@@ -730,10 +882,7 @@ function kasirApp() {
         return;
       }
       if (this.activeInput === "total") {
-        const cur = this.pricing.finalTotal;
-        this.isPriceOverridden = true;
-        this.finalTotalOverride = Math.max(0, cur - 500);
-        this.totalInputFresh = false;
+        this.adjustTotalQuick(-500);
         return;
       }
       if (this.activeInput === "cash") {
@@ -754,15 +903,12 @@ function kasirApp() {
         return;
       }
       if (this.activeInput === "total") {
-        const cur = this.pricing.finalTotal;
-        this.isPriceOverridden = true;
-        this.finalTotalOverride = cur + 500;
-        this.totalInputFresh = false;
+        this.adjustTotalQuick(500);
         return;
       }
       if (this.activeInput === "cash") {
         this.cashTouched = false;
-        this.cashInput = this.pricing.finalTotal;
+        this.cashInput = this.basketTotals.finalTotal;
         this.cashInputFresh = false;
       }
     },
@@ -785,7 +931,7 @@ function kasirApp() {
 
     setCashExactQuick() {
       this.cashTouched = false;
-      this.cashInput = this.pricing.finalTotal;
+      this.cashInput = this.basketTotals.finalTotal;
       this.cashInputFresh = false;
     },
 
@@ -796,21 +942,24 @@ function kasirApp() {
     },
 
     adjustTotalQuick(delta) {
-      const cur = this.pricing.finalTotal;
-      this.isPriceOverridden = true;
-      this.finalTotalOverride = Math.max(0, cur + delta);
+      this.applyGrandTotalOverride(this.basketTotals.finalTotal + delta);
       this.totalInputFresh = false;
     },
 
     resetTotalOverride() {
       this.isPriceOverridden = false;
       this.finalTotalOverride = 0;
+      this.cartItems = this.cartItems.map((c) => ({
+        ...c,
+        isPriceOverridden: false,
+        finalTotalOverride: 0
+      }));
       this.totalInputFresh = false;
     },
 
     // --- ENTER -> Buka Modal Konfirmasi Transaksi ---
     pressEnter() {
-      if (this.qty <= 0) {
+      if (this.allBasketItems.length === 0) {
         this.activeInput = "qty";
         this.showToast("Masukkan jumlah barang terlebih dahulu.", "warning");
         return;
@@ -838,6 +987,7 @@ function kasirApp() {
 
     resetSaleState({ keepCustomer = false } = {}) {
       this.editingTxId = null;
+      this.cartItems = [];
       this.activeInput = "qty";
       this.qty = 0;
       this.isPriceOverridden = false;
@@ -863,29 +1013,35 @@ function kasirApp() {
 
     async saveSale({ keepSameCustomer = false } = {}) {
       try {
-        const tx = buildSaleTransaction({
-          clientTxId: this.editingTxId || undefined,
+        const txList = buildCartSaleTransactions({
+          cartItems: this.allBasketItems,
+          products: this.products,
           txDate: this.stickyDate,
           customerName: this.customerName,
-          product: this.selectedProduct,
-          qty: this.qty,
-          finalTotalOverride: this.isPriceOverridden
-            ? this.finalTotalOverride
-            : null,
-          paidAmount: this.effectivePaidAmount,
-          paymentMethod: this.paymentMethod
+          totalPaidAmount: this.effectivePaidAmount,
+          paymentMethod: this.paymentMethod,
+          editingTxId: this.editingTxId
         });
 
         if (this.editingTxId) {
-          await updateTransaction(this.editingTxId, tx);
+          await updateTransaction(txList[0].client_tx_id, txList[0]);
+          for (let i = 1; i < txList.length; i++) {
+            await addTransaction(txList[i]);
+          }
           this.showToast("Transaksi diperbarui di antrean lokal.", "success");
         } else {
-          await addTransaction(tx);
+          for (const tx of txList) {
+            await addTransaction(tx);
+          }
+          const totalFinal = txList.reduce((s, t) => s + t.final_total, 0);
+          const totalDebt = txList.reduce((s, t) => s + t.remaining_debt, 0);
+          const labelItems =
+            txList.length === 1 ? txList[0].item_name : `${txList.length} item`;
           this.showToast(
-            tx.remaining_debt > 0
-              ? `Disimpan: ${tx.item_name} (Utang ${formatRupiah(tx.remaining_debt)})`
-              : `Disimpan: ${tx.item_name} — ${formatRupiah(tx.final_total)}`,
-            tx.remaining_debt > 0 ? "warning" : "success"
+            totalDebt > 0
+              ? `Disimpan: ${labelItems} (Utang ${formatRupiah(totalDebt)})`
+              : `Disimpan: ${labelItems} — ${formatRupiah(totalFinal)}`,
+            totalDebt > 0 ? "warning" : "success"
           );
         }
 
@@ -1132,6 +1288,7 @@ function kasirApp() {
       }
 
       this.activeScreen = "kasir";
+      this.cartItems = [];
       this.selectedProductName = tx.item_name;
       if (DUAL_SKU_CODES.includes(tx.item_name)) {
         this.lastDualProductName = tx.item_name;

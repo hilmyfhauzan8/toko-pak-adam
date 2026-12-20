@@ -4,6 +4,7 @@ import {
   KASIR_GRID_BUTTONS,
   calculatePricing,
   buildSaleTransaction,
+  buildCartSaleTransactions,
   buildDebtPaymentTransaction,
   formatEggConversion,
   formatIndonesianFullDate
@@ -132,6 +133,40 @@ describe("Transaksi Piutang & Pelunasan", () => {
     expect(tx.remaining_debt).toBe(0);
     expect(tx.status_label).toBe("✅ Pelunasan");
     expect(tx.net_profit).toBe(0);
+  });
+
+  it("Keranjang multi-item (Telur (K) 15 + Tahu (B) 2) menghasilkan 2 baris dengan alokasi bayar waterfall", () => {
+    const cart = [
+      { productName: "Telur (K)", qty: 15, isPriceOverridden: false, finalTotalOverride: 0 },
+      { productName: "Tahu (B)", qty: 2, isPriceOverridden: false, finalTotalOverride: 0 }
+    ];
+
+    // Total = 15*1600 (24.000) + 2*10.000 (20.000) = 44.000; Bayar Rp30.000 -> Utang Rp14.000
+    const txs = buildCartSaleTransactions({
+      cartItems: cart,
+      txDate: "2026-12-20",
+      customerName: "Dg. Lau",
+      totalPaidAmount: 30000,
+      paymentMethod: "Tunai"
+    });
+
+    expect(txs).toHaveLength(2);
+    expect(txs[0].item_name).toBe("Telur (K)");
+    expect(txs[0].qty).toBe(15);
+    expect(txs[0].unit).toBe("Butir");
+    expect(txs[0].final_total).toBe(24000);
+    expect(txs[0].paid_amount).toBe(24000);
+    expect(txs[0].remaining_debt).toBe(0);
+    expect(txs[0].status_label).toBe("✅ Lunas");
+
+    expect(txs[1].item_name).toBe("Tahu (B)");
+    expect(txs[1].qty).toBe(2);
+    expect(txs[1].unit).toBe("Bungkus");
+    expect(txs[1].final_total).toBe(20000);
+    expect(txs[1].paid_amount).toBe(6000);
+    expect(txs[1].remaining_debt).toBe(14000);
+    expect(txs[1].status_label).toBe("⚠️ Belum Lunas");
+    expect(txs[0].client_tx_id).not.toBe(txs[1].client_tx_id);
   });
 });
 

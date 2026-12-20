@@ -233,6 +233,68 @@ export function buildSaleTransaction({
 }
 
 /**
+ * Bangun daftar transaksi Penjualan (1 baris per SKU untuk Input_Harian)
+ * dari keranjang multi-item, dengan alokasi pembayaran tunai secara waterfall.
+ */
+export function buildCartSaleTransactions({
+  cartItems = [],
+  products = DEFAULT_PRODUCTS,
+  txDate,
+  customerName,
+  totalPaidAmount = null,
+  paymentMethod = "Tunai",
+  editingTxId = null
+}) {
+  const validItems = (cartItems || []).filter((item) => Number(item?.qty) > 0);
+  if (validItems.length === 0) {
+    throw new Error("Daftar belanjaan masih kosong. Masukkan jumlah barang dahulu.");
+  }
+
+  const calculated = validItems.map((item) => {
+    const product =
+      products.find((p) => p.name === item.productName) ||
+      DEFAULT_PRODUCTS.find((p) => p.name === item.productName);
+    if (!product) {
+      throw new Error(`Produk "${item.productName}" tidak ditemukan.`);
+    }
+    const override = item.isPriceOverridden ? item.finalTotalOverride : null;
+    const pricing = calculatePricing(product, item.qty, override);
+    return { item, product, pricing };
+  });
+
+  const grandTotal = calculated.reduce(
+    (sum, entry) => sum + entry.pricing.finalTotal,
+    0
+  );
+
+  let remainingCash =
+    totalPaidAmount === null || totalPaidAmount === undefined || totalPaidAmount === ""
+      ? grandTotal
+      : Math.max(0, Math.round(Number(totalPaidAmount) || 0));
+
+  const baseMs = Date.now();
+  return calculated.map((entry, idx) => {
+    const itemPaid = Math.min(entry.pricing.finalTotal, remainingCash);
+    remainingCash = Math.max(0, remainingCash - itemPaid);
+
+    const nowIso = new Date(baseMs + idx).toISOString();
+    return buildSaleTransaction({
+      clientTxId: idx === 0 && editingTxId ? editingTxId : undefined,
+      txDate,
+      customerName,
+      product: entry.product,
+      qty: entry.item.qty,
+      finalTotalOverride: entry.item.isPriceOverridden
+        ? entry.item.finalTotalOverride
+        : null,
+      paidAmount: itemPaid,
+      paymentMethod,
+      nowIso
+    });
+  });
+}
+
+/**
  * Bangun objek transaksi Pelunasan Utang sesuai kontrak JSON bersih.
  * Nama Barang diisi "Pelunasan Utang" agar tidak bentrok dengan regex Tahu/Telur di Apps Script.
  */

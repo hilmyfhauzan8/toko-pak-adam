@@ -361,22 +361,30 @@
       </div>
 
       <div class="grid flex-1 grid-cols-1 gap-3 lg:min-h-0 lg:grid-cols-12">
-        <!-- KOLOM KIRI (~42% lebar = 5/12 kolom): 8 Tombol SKU (4x2) + Chip Pelanggan + 5 Baris Status -->
+        <!-- KOLOM KIRI (~42% lebar = 5/12 kolom): 8 Tombol SKU (4x2) + Chip Pelanggan + Daftar Belanjaan + 5 Baris Status -->
         <section class="flex flex-col gap-1.5 lg:col-span-5 lg:h-full lg:min-h-0">
-          <!-- Grid 8 Tombol (4 Kolom x 2 Baris) -->
+          <!-- Grid 8 Tombol (4 Kolom x 2 Baris) dengan Badge Kuantitas per Item -->
           <div class="grid shrink-0 grid-cols-4 gap-1.5">
             <!-- Baris Atas: 4 Varian Telur -->
             <template x-for="btn in kasirGrid.telurRow" :key="btn.code">
               <button
                 type="button"
                 @click="selectProduct(btn.code)"
-                class="flex min-h-[48px] flex-col items-center justify-center rounded-xl px-1.5 py-1 text-center transition active:scale-95"
+                class="relative flex min-h-[46px] flex-col items-center justify-center rounded-xl px-1.5 py-1 text-center transition active:scale-95"
                 :class="
                   selectedProductName === btn.code
                     ? 'border-2 border-blue-700 bg-blue-50 shadow-[inset_3px_0_0_0_#1d4ed8] dark:border-slate-100 dark:bg-[#1a1d28] dark:shadow-[inset_3px_0_0_0_#f8fafc]'
-                    : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#14161f] dark:hover:border-slate-500'
+                    : getSkuQty(btn.code) > 0
+                      ? 'border-2 border-emerald-500/80 bg-emerald-50/50 dark:border-emerald-500/70 dark:bg-emerald-950/25'
+                      : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#14161f] dark:hover:border-slate-500'
                 "
               >
+                <span
+                  x-show="getSkuQty(btn.code) > 0"
+                  x-cloak
+                  class="absolute -right-1 -top-1 rounded-full bg-emerald-600 px-1.5 py-0.2 font-mono text-[10px] font-black text-white shadow dark:bg-emerald-400 dark:text-slate-950"
+                  x-text="getSkuQty(btn.code)"
+                ></span>
                 <span class="text-[10px] font-semibold leading-tight text-slate-500 dark:text-slate-400" x-text="btn.shortTop"></span>
                 <span class="text-xs font-black leading-tight text-slate-900 dark:text-white" x-text="btn.shortBottom"></span>
               </button>
@@ -387,13 +395,21 @@
               <button
                 type="button"
                 @click="selectProduct(btn.code)"
-                class="flex min-h-[48px] flex-col items-center justify-center rounded-xl px-1.5 py-1 text-center transition active:scale-95"
+                class="relative flex min-h-[46px] flex-col items-center justify-center rounded-xl px-1.5 py-1 text-center transition active:scale-95"
                 :class="
                   selectedProductName === btn.code
                     ? 'border-2 border-blue-700 bg-blue-50 shadow-[inset_3px_0_0_0_#1d4ed8] dark:border-slate-100 dark:bg-[#1a1d28] dark:shadow-[inset_3px_0_0_0_#f8fafc]'
-                    : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#14161f] dark:hover:border-slate-500'
+                    : getSkuQty(btn.code) > 0
+                      ? 'border-2 border-emerald-500/80 bg-emerald-50/50 dark:border-emerald-500/70 dark:bg-emerald-950/25'
+                      : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#14161f] dark:hover:border-slate-500'
                 "
               >
+                <span
+                  x-show="getSkuQty(btn.code) > 0"
+                  x-cloak
+                  class="absolute -right-1 -top-1 rounded-full bg-emerald-600 px-1.5 py-0.2 font-mono text-[10px] font-black text-white shadow dark:bg-emerald-400 dark:text-slate-950"
+                  x-text="getSkuQty(btn.code)"
+                ></span>
                 <span class="text-[10px] font-semibold leading-tight text-amber-700 dark:text-amber-300/90" x-text="btn.shortTop"></span>
                 <span class="text-xs font-black leading-tight text-slate-900 dark:text-white" x-text="btn.shortBottom"></span>
               </button>
@@ -403,13 +419,21 @@
             <button
               type="button"
               @click="openDualProductPicker()"
-              class="flex min-h-[48px] flex-col items-center justify-center rounded-xl px-1.5 py-1 text-center transition active:scale-95"
+              class="relative flex min-h-[46px] flex-col items-center justify-center rounded-xl px-1.5 py-1 text-center transition active:scale-95"
               :class="
                 isDualProductSelected
                   ? 'border-2 border-blue-700 bg-blue-50 shadow-[inset_3px_0_0_0_#1d4ed8] dark:border-slate-100 dark:bg-[#1a1d28] dark:shadow-[inset_3px_0_0_0_#f8fafc]'
-                  : 'border border-dashed border-slate-400 bg-slate-50 hover:border-slate-500 dark:border-[#424962] dark:bg-[#161925] dark:hover:border-slate-400'
+                  : dualButtonTotalQty > 0
+                    ? 'border-2 border-emerald-500/80 bg-emerald-50/50 dark:border-emerald-500/70 dark:bg-emerald-950/25'
+                    : 'border border-dashed border-slate-400 bg-slate-50 hover:border-slate-500 dark:border-[#424962] dark:bg-[#161925] dark:hover:border-slate-400'
               "
             >
+              <span
+                x-show="dualButtonTotalQty > 0"
+                x-cloak
+                class="absolute -right-1 -top-1 rounded-full bg-emerald-600 px-1.5 py-0.2 font-mono text-[10px] font-black text-white shadow dark:bg-emerald-400 dark:text-slate-950"
+                x-text="dualButtonTotalQty"
+              ></span>
               <span
                 class="text-[10px] font-bold leading-tight"
                 :class="isDualProductSelected ? 'text-blue-700 dark:text-[#9db7f5]' : 'text-slate-500 dark:text-slate-400'"
@@ -422,8 +446,8 @@
             </button>
           </div>
 
-          <!-- Bar Pelanggan 1-Tap (Ringkas, tanpa mengurangi ukuran numpad) -->
-          <div class="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5 dark:border-[#2e3242] dark:bg-[#14161f]">
+          <!-- Bar Pelanggan 1-Tap (Ringkas) -->
+          <div class="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1 dark:border-[#2e3242] dark:bg-[#14161f]">
             <button
               type="button"
               @click="openCustomerPicker()"
@@ -447,7 +471,7 @@
               <button
                 type="button"
                 @click="openCustomerPicker()"
-                class="min-h-[28px] rounded-lg border border-slate-300 bg-slate-100 px-2 text-[11px] font-extrabold text-slate-800 hover:bg-slate-200 dark:border-[#32374a] dark:bg-[#1e2230] dark:text-slate-200"
+                class="min-h-[26px] rounded-lg border border-slate-300 bg-slate-100 px-2 text-[11px] font-extrabold text-slate-800 hover:bg-slate-200 dark:border-[#32374a] dark:bg-[#1e2230] dark:text-slate-200"
               >
                 Pilih
               </button>
@@ -456,11 +480,76 @@
                 x-show="customerName && customerName !== '-'"
                 x-cloak
                 @click="setAnonymousCustomer()"
-                class="min-h-[28px] rounded-lg border border-slate-300 bg-slate-100 px-2 text-[11px] font-bold text-slate-700 hover:bg-slate-200 dark:border-[#32374a] dark:bg-[#1e2230] dark:text-slate-300"
+                class="min-h-[26px] rounded-lg border border-slate-300 bg-slate-100 px-2 text-[11px] font-bold text-slate-700 hover:bg-slate-200 dark:border-[#32374a] dark:bg-[#1e2230] dark:text-slate-300"
                 title="Tanpa Nama (-)"
               >
                 (-)
               </button>
+            </div>
+          </div>
+
+          <!-- Daftar Belanjaan Multi-Item (Menyimpan kuantitas tiap barang yang dipilih) -->
+          <div class="shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 dark:border-[#2e3242] dark:bg-[#14161f]">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Daftar Belanjaan (<span x-text="basketTotals.count"></span> item)
+              </span>
+              <button
+                type="button"
+                x-show="allBasketItems.length > 0"
+                x-cloak
+                @click="clearBasket()"
+                class="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-200 dark:bg-rose-950/60 dark:text-rose-300"
+              >
+                Kosongkan
+              </button>
+            </div>
+
+            <div
+              x-show="allBasketItems.length === 0"
+              class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400"
+            >
+              Pilih barang lalu ketik jumlah — tap barang lain otomatis menambah ke daftar.
+            </div>
+
+            <div
+              x-show="allBasketItems.length > 0"
+              x-cloak
+              class="mt-1 max-h-[70px] space-y-1 overflow-y-auto pr-0.5"
+            >
+              <template x-for="bItem in allBasketItems" :key="'basket-' + bItem.productName">
+                <div
+                  @click="selectProduct(bItem.productName)"
+                  class="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs transition"
+                  :class="
+                    bItem.isActive
+                      ? 'bg-blue-50 border border-blue-400 dark:bg-[#1e263b] dark:border-[#93b4f6]'
+                      : 'bg-slate-50 border border-slate-200 hover:border-slate-300 dark:bg-[#1a1d28] dark:border-[#2a2f42]'
+                  "
+                >
+                  <div class="flex min-w-0 items-center gap-1.5">
+                    <span class="font-black text-slate-900 dark:text-white" x-text="bItem.productName"></span>
+                    <span class="font-semibold text-slate-600 dark:text-slate-300" x-text="bItem.qty + ' ' + bItem.unit"></span>
+                    <span
+                      x-show="bItem.isActive"
+                      class="rounded bg-blue-600 px-1 py-0.2 text-[9px] font-black text-white dark:bg-[#93b4f6] dark:text-[#172554]"
+                    >
+                      AKTIF
+                    </span>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <span class="font-mono font-bold text-blue-700 dark:text-[#9db7f5]" x-text="formatRupiah(bItem.finalTotal)"></span>
+                    <button
+                      type="button"
+                      @click.stop="removeBasketItem(bItem.productName)"
+                      aria-label="Hapus item"
+                      class="rounded px-1 text-[11px] font-black text-rose-600 hover:bg-rose-100 dark:text-rose-400 dark:hover:bg-rose-950/60"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              </template>
             </div>
           </div>
 
@@ -471,7 +560,7 @@
               @click="setActiveInput('qty')"
               role="button"
               tabindex="0"
-              class="flex min-h-[52px] cursor-pointer items-center justify-between rounded-2xl px-4 py-1.5 transition lg:h-full lg:min-h-0"
+              class="flex min-h-[48px] cursor-pointer items-center justify-between rounded-2xl px-4 py-1 transition lg:h-full lg:min-h-0"
               :class="
                 activeInput === 'qty'
                   ? 'border-2 border-blue-600 bg-blue-50/70 dark:border-[#93b4f6] dark:bg-[#191c28]'
@@ -480,7 +569,7 @@
             >
               <div>
                 <div class="text-xs font-semibold tracking-wide text-slate-600 dark:text-slate-300">
-                  INPUT TERKINI (<span x-text="isSelectedTelur ? 'Butir' : 'Bungkus'"></span>)
+                  INPUT TERKINI · <strong class="text-slate-900 dark:text-white" x-text="selectedProduct?.name"></strong>
                 </div>
                 <div
                   x-show="isSelectedTelur && qty > 0"
@@ -489,18 +578,26 @@
                   x-text="eggConversionText"
                 ></div>
               </div>
-              <div class="text-right font-mono text-lg font-black text-slate-900 dark:text-white xl:text-xl">
-                <span x-text="qty"></span>
-                <span x-text="isSelectedTelur ? ' Butir' : ' Bungkus'"></span>
+              <div class="text-right">
+                <div class="font-mono text-lg font-black text-slate-900 dark:text-white xl:text-xl">
+                  <span x-text="qty"></span>
+                  <span x-text="isSelectedTelur ? ' Butir' : ' Bungkus'"></span>
+                </div>
+                <div
+                  x-show="qty > 0"
+                  x-cloak
+                  class="font-mono text-[10px] font-bold text-slate-500 dark:text-slate-400"
+                  x-text="'Subtotal: ' + formatRupiah(pricing.finalTotal)"
+                ></div>
               </div>
             </div>
 
-            <!-- Baris 2: TOTAL BELANJA -->
+            <!-- Baris 2: TOTAL BELANJA (Total Keseluruhan Daftar Belanjaan) -->
             <div
               @click="setActiveInput('total')"
               role="button"
               tabindex="0"
-              class="relative flex min-h-[52px] cursor-pointer items-center justify-between overflow-hidden rounded-2xl px-4 py-1.5 transition lg:h-full lg:min-h-0"
+              class="relative flex min-h-[48px] cursor-pointer items-center justify-between overflow-hidden rounded-2xl px-4 py-1 transition lg:h-full lg:min-h-0"
               :class="
                 activeInput === 'total'
                   ? 'border-2 border-blue-600 bg-blue-50/80 dark:border-[#93b4f6] dark:bg-[#1d2130]'
@@ -509,17 +606,23 @@
             >
               <span class="absolute bottom-2 left-0 top-2 w-1.5 rounded-r-full bg-blue-600 dark:bg-[#a5c0f9]"></span>
 
-              <div class="flex flex-wrap items-center gap-2 pl-2">
+              <div class="flex flex-wrap items-center gap-1.5 pl-2">
                 <span class="text-xs font-bold tracking-wide text-slate-700 dark:text-slate-300">TOTAL BELANJA</span>
                 <span
-                  x-show="isPriceOverridden"
+                  x-show="basketTotals.count > 1"
+                  x-cloak
+                  class="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-800 dark:bg-[#2a3859] dark:text-[#b8ccf8]"
+                  x-text="basketTotals.count + ' item'"
+                ></span>
+                <span
+                  x-show="basketTotals.hasOverride"
                   x-cloak
                   class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
                 >
                   DIEDIT
                 </span>
                 <div
-                  x-show="activeInput === 'total' || isPriceOverridden"
+                  x-show="activeInput === 'total' || basketTotals.hasOverride"
                   x-cloak
                   class="flex items-center gap-1"
                   @click.stop
@@ -540,7 +643,7 @@
                   </button>
                   <button
                     type="button"
-                    x-show="isPriceOverridden"
+                    x-show="basketTotals.hasOverride"
                     @click="resetTotalOverride()"
                     class="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-800 dark:bg-rose-900/60 dark:text-rose-200"
                   >
@@ -552,13 +655,13 @@
               <div class="text-right">
                 <div
                   class="font-mono text-xl font-black text-blue-700 dark:text-[#9db7f5] xl:text-2xl"
-                  x-text="formatRupiah(pricing.finalTotal)"
+                  x-text="formatRupiah(basketTotals.finalTotal)"
                 ></div>
                 <div
-                  x-show="isPriceOverridden"
+                  x-show="basketTotals.hasOverride"
                   x-cloak
                   class="text-[10px] font-semibold text-slate-500 dark:text-slate-400"
-                  x-text="'Saran: ' + formatRupiah(pricing.suggestedTotal)"
+                  x-text="'Saran: ' + formatRupiah(basketTotals.suggestedTotal)"
                 ></div>
               </div>
             </div>
@@ -568,7 +671,7 @@
               @click="setActiveInput('cash')"
               role="button"
               tabindex="0"
-              class="flex min-h-[52px] cursor-pointer items-center justify-between rounded-2xl px-4 py-1.5 transition lg:h-full lg:min-h-0"
+              class="flex min-h-[48px] cursor-pointer items-center justify-between rounded-2xl px-4 py-1 transition lg:h-full lg:min-h-0"
               :class="
                 activeInput === 'cash'
                   ? 'border-2 border-blue-600 bg-blue-50/70 dark:border-[#93b4f6] dark:bg-[#191c28]'
@@ -578,14 +681,14 @@
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="text-xs font-semibold tracking-wide text-slate-700 dark:text-slate-300">TUNAI</span>
                 <span
-                  x-show="!cashTouched && pricing.finalTotal > 0"
+                  x-show="!cashTouched && basketTotals.finalTotal > 0"
                   x-cloak
                   class="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300"
                 >
                   AUTO PAS
                 </span>
                 <div
-                  x-show="pricing.finalTotal > 0"
+                  x-show="basketTotals.finalTotal > 0"
                   x-cloak
                   class="flex items-center gap-1"
                   @click.stop
@@ -1822,14 +1925,20 @@
         </div>
 
         <div class="mb-4 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs dark:border-[#2a2e3e] dark:bg-[#12141c]">
-          <div class="mb-1.5 font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">Rincian Belanja:</div>
-          <div class="flex items-center justify-between text-sm font-black text-slate-900 dark:text-white">
-            <span>
-              <span x-text="selectedProduct?.name"></span> ·
-              <span x-text="qty + ' ' + pricing.unit"></span>
-              <span x-show="isSelectedTelur" class="text-xs font-semibold text-slate-500 dark:text-slate-400" x-text="'(' + pricing.rak + ' rak ' + pricing.sisaButir + ' btr)'"></span>
-            </span>
-            <span class="font-mono text-blue-700 dark:text-[#9db7f5]" x-text="formatRupiah(pricing.finalTotal)"></span>
+          <div class="mb-1.5 flex items-center justify-between font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <span>Rincian Belanja (<span x-text="basketTotals.count"></span> item):</span>
+            <span class="font-mono text-blue-700 dark:text-[#9db7f5]" x-text="formatRupiah(basketTotals.finalTotal)"></span>
+          </div>
+          <div class="max-h-36 space-y-1 overflow-y-auto pr-1">
+            <template x-for="bItem in allBasketItems" :key="'conf-item-' + bItem.productName">
+              <div class="flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white">
+                <span>
+                  <span x-text="bItem.productName"></span> ·
+                  <span x-text="bItem.qty + ' ' + bItem.unit"></span>
+                </span>
+                <span class="font-mono text-slate-700 dark:text-slate-200" x-text="formatRupiah(bItem.finalTotal)"></span>
+              </div>
+            </template>
           </div>
           <div class="mt-2 grid grid-cols-3 gap-2 border-t border-slate-200 pt-2 font-mono dark:border-[#232736]">
             <div>
@@ -1848,8 +1957,8 @@
               <div class="text-[10px] text-slate-500 dark:text-slate-400">Laba Bersih</div>
               <div
                 class="font-bold"
-                :class="pricing.netProfit < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-teal-700 dark:text-teal-300'"
-                x-text="formatRupiah(pricing.netProfit)"
+                :class="basketTotals.netProfit < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-teal-700 dark:text-teal-300'"
+                x-text="formatRupiah(basketTotals.netProfit)"
               ></div>
             </div>
           </div>
