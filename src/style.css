@@ -5,8 +5,10 @@
 @layer base {
   html,
   body {
-    @apply bg-slate-100 text-slate-900 antialiased;
+    background-color: #11131a;
+    color: #f1f5f9;
     -webkit-tap-highlight-color: transparent;
+    font-feature-settings: "tnum" on, "lnum" on;
   }
 
   input[type="number"]::-webkit-inner-spin-button,
@@ -18,8 +20,27 @@
   input[type="number"] {
     -moz-appearance: textfield;
   }
+
+  input[type="date"] {
+    color-scheme: dark;
+  }
 }
 
 [x-cloak] {
   display: none !important;
+}
+
+/* Scrollbar halus untuk tema gelap */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #161822;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #32374a;
+  border-radius: 9999px;
 }

@@ -74,13 +74,13 @@ Aplikasi ini sudah memakai `base: './'` di [`vite.config.js`](./vite.config.js) 
    - Tempel **Apps Script Web App URL** (`/exec`).
    - Masukkan **Sync Secret Key / PIN** (sama dengan `PWA_SYNC_KEY`).
    - Tekan **🔌 Test Koneksi**, lalu **🔄 Tarik Master Terbaru**, kemudian **💾 Simpan**.
-5. Setelah itu, aplikasi **100% bisa dipakai dalam Mode Pesawat / tanpa sinyal di pasar**. Ketika sinyal tersedia, tekan **☁️ Upload ke Sheets** untuk mengirim antrean secara batch (maksimal 50 transaksi per request, anti-duplikat).
+5. Setelah itu, aplikasi **100% bisa dipakai dalam Mode Pesawat / tanpa sinyal di pasar**. Ketika sinyal tersedia, tekan tombol **☁️ Update (N)** di pojok kanan atas (atau di layar **Riwayat**) untuk mengirim antrean transaksi secara batch (maksimal 50 transaksi per request, anti-duplikat) masuk ke Google Sheets.
 
 ---
 
 ## 5. Struktur Proyek
 
-- `index.html` & `src/main.js` — Antarmuka kasir landscape split-screen (Alpine.js + Tailwind CSS lokal).
+- `index.html` & `src/main.js` — Antarmuka kasir dark-mode bergaya numpad tablet landscape (`Kasir`, `Riwayat`, `Daftar Hutang`, `Harga`, modal `Konfirmasi Transaksi`, `Alpine.js` + `Tailwind CSS` lokal).
 - `src/lib/pricing.js` — Master 9 SKU default, rumus harga Telur (Butir & Rak) / Tahu, override harga, dan pembuat payload JSON transaksi.
 - `src/lib/db.js` — Penyimpanan lokal IndexedDB (Dexie.js), backup & restore JSON.
 - `src/lib/sync.js` — Layanan sinkronisasi anti-CORS (`text/plain;charset=utf-8`), batch uploader max 50 item, siap diarahkan ke REST API (mis. Laravel + MySQL) di masa depan.
