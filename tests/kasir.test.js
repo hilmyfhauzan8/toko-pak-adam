@@ -6,6 +6,9 @@ import {
   buildSaleTransaction,
   buildCartSaleTransactions,
   buildDebtPaymentTransaction,
+  settlePendingPaymentTransaction,
+  isEggItemName,
+  isTahuItemName,
   formatEggConversion,
   formatIndonesianFullDate
 } from "../src/lib/pricing.js";
@@ -405,5 +408,99 @@ describe("Tab Pelanggan: Bonus Progress, Fuzzy Match, Overlay Pending, & Arsip U
     });
     expect(inactiveCheck[0].daysSinceLast).toBe(19);
     expect(inactiveCheck[0].isInactiveWarning).toBe(true);
+  });
+});
+
+describe("Pending Pembayaran & Pembeda Telur / Tahu", () => {
+  it("Mendeteksi jenis Telur vs Tahu secara akurat untuk pewarnaan Riwayat", () => {
+    expect(isEggItemName("Telur (K)")).toBe(true);
+    expect(isTahuItemName("Telur (K)")).toBe(false);
+    expect(isTahuItemName("Tahu (B)")).toBe(true);
+    expect(isEggItemName("Tahu (B)")).toBe(false);
+  });
+
+  it("Menyimpan transaksi Pending Pembayaran dengan bayar 0, utang 0, dan ditahan dari upload/utang", async () => {
+    const txs = buildCartSaleTransactions({
+      cartItems: [
+        { productName: "Tahu (B)", qty: 4, isPriceOverridden: false, finalTotalOverride: 0 }
+      ],
+      txDate: "2026-12-21",
+      customerName: "Bu Ani",
+      totalPaidAmount: 40000,
+      paymentStatus: "pending_payment"
+    });
+
+    expect(txs).toHaveLength(1);
+    const pendingPayTx = txs[0];
+    expect(pendingPayTx.final_total).toBe(40000);
+    expect(pendingPayTx.paid_amount).toBe(0);
+    expect(pendingPayTx.remaining_debt).toBe(0);
+    expect(pendingPayTx.payment_status).toBe("pending_payment");
+    expect(pendingPayTx.status_label).toBe("⏳ Pending Bayar");
+
+    // Tidak masuk Daftar Utang maupun overlay Pelanggan sebelum konfirmasi bayar
+    expect(aggregateCustomerDebts([], [pendingPayTx], [], "")).toHaveLength(0);
+    expect(
+      buildMergedCustomerProfiles({ pendingTransactions: [pendingPayTx] })
+    ).toHaveLength(0);
+
+    // Ditahan oleh uploadPendingBatches agar tidak ikut ter-upload ke Sheets
+    const mockFetch = vi.fn();
+    const res = await uploadPendingBatches({
+      url: "https://example.com/exec",
+      syncKey: "k",
+      pendingTransactions: [pendingPayTx],
+      fetchImpl: mockFetch
+    });
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(res.totalPending).toBe(0);
+  });
+
+  it("Konfirmasi bayar sebagian (mis. bayar 2 dari 4 Tahu Besar) otomatis mencatat Sisa Utang", () => {
+    const [pendingPayTx] = buildCartSaleTransactions({
+      cartItems: [
+        { productName: "Tahu (B)", qty: 4, isPriceOverridden: false, finalTotalOverride: 0 }
+      ],
+      txDate: "2026-12-21",
+      customerName: "Bu Ani",
+      paymentStatus: "pending_payment"
+    });
+
+    // Bayar sebagian (Rp20.000 dari Rp40.000) -> sisa Rp20.000 jadi Utang
+    const partial = settlePendingPaymentTransaction(pendingPayTx, {
+      paidAmount: 20000,
+      paymentMethod: "Tunai",
+      customerName: "Bu Ani"
+    });
+    expect(partial.updatedTx.payment_status).toBe("settled");
+    expect(partial.updatedTx.paid_amount).toBe(20000);
+    expect(partial.updatedTx.remaining_debt).toBe(20000);
+    expect(partial.updatedTx.status_label).toBe("⚠️ Belum Lunas");
+    expect(partial.changeAmount).toBe(0);
+
+    // Langsung terbaca di Daftar Utang
+    const debts = aggregateCustomerDebts([], [partial.updatedTx], [], "");
+    expect(debts).toHaveLength(1);
+    expect(debts[0].effectiveRemaining).toBe(20000);
+
+    // Bayar lebih (Rp50.000 untuk Rp40.000) -> dicatat Lunas Rp40.000 + Kembalian Rp10.000
+    const over = settlePendingPaymentTransaction(pendingPayTx, {
+      paidAmount: 50000,
+      paymentMethod: "QRIS",
+      customerName: "Bu Ani"
+    });
+    expect(over.updatedTx.paid_amount).toBe(40000);
+    expect(over.updatedTx.remaining_debt).toBe(0);
+    expect(over.updatedTx.payment_method).toBe("QRIS");
+    expect(over.updatedTx.status_label).toBe("✅ Lunas");
+    expect(over.changeAmount).toBe(10000);
+
+    // Bayar kurang tanpa nama pelanggan -> ditolak
+    expect(() =>
+      settlePendingPaymentTransaction(pendingPayTx, {
+        paidAmount: 10000,
+        customerName: "-"
+      })
+    ).toThrow(/nama pelanggan/i);
   });
 });

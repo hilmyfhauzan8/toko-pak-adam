@@ -8,6 +8,9 @@ import {
   buildSaleTransaction,
   buildCartSaleTransactions,
   buildDebtPaymentTransaction,
+  settlePendingPaymentTransaction,
+  isEggItemName,
+  isTahuItemName,
   formatRupiah,
   formatEggConversion,
   getTodayDateString,
@@ -79,6 +82,20 @@ function kasirApp() {
     showCustomerDetailModal: false,
     showTxDetailModal: false,
     selectedTxDetail: null,
+    showSettlePaymentModal: false,
+    showSettleCustomerSuggestions: false,
+    settlePayForm: {
+      clientTxId: "",
+      txDate: "",
+      itemName: "",
+      qty: 0,
+      unit: "",
+      finalTotal: 0,
+      netProfit: 0,
+      customerName: "",
+      paidAmount: 0,
+      paymentMethod: "Tunai"
+    },
     showSecretKey: false,
     confirmDialog: {
       open: false,
@@ -147,6 +164,7 @@ function kasirApp() {
     // State Layar Riwayat
     historyTab: "pending", // "pending" | "synced"
     historyFilter: "date", // "date" | "all"
+    historyStatusFilter: "all", // "all" | "pending_payment"
     historySearch: "",
 
     // State Layar Daftar Hutang
@@ -515,6 +533,42 @@ function kasirApp() {
         );
     },
 
+    get pendingPaymentTransactions() {
+      return this.pendingTransactions.filter(
+        (t) => t.payment_status === "pending_payment"
+      );
+    },
+
+    get readyToUploadTransactions() {
+      return this.pendingTransactionsChronological.filter(
+        (t) => t.payment_status !== "pending_payment"
+      );
+    },
+
+    get settleCustomerSuggestions() {
+      return searchCustomerSuggestions(
+        this.settlePayForm.customerName,
+        this.allKnownCustomerNames,
+        this.aliases,
+        8,
+        this.localCustomers
+      );
+    },
+
+    get settleEnteredPaid() {
+      return Math.max(0, Math.round(Number(this.settlePayForm.paidAmount) || 0));
+    },
+
+    get settleRemainingDebt() {
+      const total = Math.max(0, Number(this.settlePayForm.finalTotal) || 0);
+      return Math.max(0, total - this.settleEnteredPaid);
+    },
+
+    get settleChangeAmount() {
+      const total = Math.max(0, Number(this.settlePayForm.finalTotal) || 0);
+      return Math.max(0, this.settleEnteredPaid - total);
+    },
+
     get syncedTransactions() {
       return this.allTransactions
         .filter((t) => t.sync_status === "synced")
@@ -536,14 +590,21 @@ function kasirApp() {
           ? base.filter((t) => t.tx_date === this.stickyDate)
           : base;
 
-      const q = String(this.historySearch || "").trim().toLowerCase();
-      if (!q) return byDate;
+      const byStatus =
+        this.historyTab === "pending" &&
+        this.historyStatusFilter === "pending_payment"
+          ? byDate.filter((t) => t.payment_status === "pending_payment")
+          : byDate;
 
-      return byDate.filter((t) => {
+      const q = String(this.historySearch || "").trim().toLowerCase();
+      if (!q) return byStatus;
+
+      return byStatus.filter((t) => {
         return (
           String(t.customer_name || "").toLowerCase().includes(q) ||
           String(t.item_name || "").toLowerCase().includes(q) ||
           String(t.payment_method || "").toLowerCase().includes(q) ||
+          String(t.status_label || "").toLowerCase().includes(q) ||
           String(t.tx_date || "").toLowerCase().includes(q)
         );
       });
@@ -557,8 +618,15 @@ function kasirApp() {
       let uangMasuk = 0;
       let utangBaru = 0;
       let labaBersih = 0;
+      let pendingPaymentCount = 0;
+      let pendingPaymentTotal = 0;
 
       for (const tx of todayRows) {
+        if (tx.payment_status === "pending_payment") {
+          pendingPaymentCount += 1;
+          pendingPaymentTotal += Number(tx.final_total) || 0;
+          continue;
+        }
         if (tx.category === "Penjualan") {
           omzet += Number(tx.final_total) || 0;
           utangBaru += Number(tx.remaining_debt) || 0;
@@ -572,7 +640,9 @@ function kasirApp() {
         omzet,
         uangMasuk,
         utangBaru,
-        labaBersih: Math.round(labaBersih * 100) / 100
+        labaBersih: Math.round(labaBersih * 100) / 100,
+        pendingPaymentCount,
+        pendingPaymentTotal
       };
     },
 
@@ -1071,7 +1141,7 @@ function kasirApp() {
       this.syncConfirmCustomerDom();
     },
 
-    async saveSale({ keepSameCustomer = false } = {}) {
+    async saveSale({ keepSameCustomer = false, pendingPayment = false } = {}) {
       try {
         const itemsToSave =
           this.editingTxId !== null
@@ -1087,14 +1157,20 @@ function kasirApp() {
           products: this.products,
           txDate: effectiveDate,
           customerName: this.customerName,
-          totalPaidAmount: this.effectivePaidAmount,
+          totalPaidAmount: pendingPayment ? 0 : this.effectivePaidAmount,
           paymentMethod: this.paymentMethod,
+          paymentStatus: pendingPayment ? "pending_payment" : "settled",
           editingTxId: this.editingTxId
         });
 
         if (this.editingTxId) {
           await updateTransaction(txList[0].client_tx_id, txList[0]);
-          this.showToast("Transaksi diperbarui di antrean lokal.", "success");
+          this.showToast(
+            pendingPayment
+              ? "⏳ Transaksi diperbarui sebagai Pending Pembayaran."
+              : "Transaksi diperbarui di antrean lokal.",
+            pendingPayment ? "warning" : "success"
+          );
         } else {
           for (const tx of txList) {
             await addTransaction(tx);
@@ -1103,12 +1179,19 @@ function kasirApp() {
           const totalDebt = txList.reduce((s, t) => s + t.remaining_debt, 0);
           const labelItems =
             txList.length === 1 ? txList[0].item_name : `${txList.length} item`;
-          this.showToast(
-            totalDebt > 0
-              ? `Disimpan: ${labelItems} (Utang ${formatRupiah(totalDebt)})`
-              : `Disimpan: ${labelItems} — ${formatRupiah(totalFinal)}`,
-            totalDebt > 0 ? "warning" : "success"
-          );
+          if (pendingPayment) {
+            this.showToast(
+              `⏳ Pending Pembayaran: ${labelItems} — ${formatRupiah(totalFinal)}. Konfirmasi di tab Riwayat saat dibayar.`,
+              "warning"
+            );
+          } else {
+            this.showToast(
+              totalDebt > 0
+                ? `Disimpan: ${labelItems} (Utang ${formatRupiah(totalDebt)})`
+                : `Disimpan: ${labelItems} — ${formatRupiah(totalFinal)}`,
+              totalDebt > 0 ? "warning" : "success"
+            );
+          }
         }
 
         await this.loadAllFromDb();
@@ -1143,6 +1226,12 @@ function kasirApp() {
       if (this.showTxDetailModal) {
         if (e.key === "Escape") {
           this.showTxDetailModal = false;
+        }
+        return;
+      }
+      if (this.showSettlePaymentModal) {
+        if (e.key === "Escape") {
+          this.showSettlePaymentModal = false;
         }
         return;
       }
@@ -1441,8 +1530,9 @@ function kasirApp() {
         Number(tx.final_total) !== Number(tx.suggested_total);
       this.isPriceOverridden = isOverridden;
       this.finalTotalOverride = isOverridden ? Number(tx.final_total) || 0 : 0;
-      this.cashTouched = true;
-      this.cashInput = Number(tx.paid_amount) || 0;
+      const isPendingPay = tx.payment_status === "pending_payment";
+      this.cashTouched = !isPendingPay;
+      this.cashInput = isPendingPay ? 0 : Number(tx.paid_amount) || 0;
       this.paymentMethod = tx.payment_method || "Tunai";
       this.customerName =
         !tx.customer_name || tx.customer_name === "-"
@@ -1487,10 +1577,135 @@ function kasirApp() {
       await saveSettings({ pelangganViewMode: this.pelangganViewMode });
     },
 
+    isEggTx(tx) {
+      return tx?.category === "Penjualan" && isEggItemName(tx.item_name);
+    },
+
+    isTahuTx(tx) {
+      return tx?.category === "Penjualan" && isTahuItemName(tx.item_name);
+    },
+
+    isPendingPaymentTx(tx) {
+      return tx?.payment_status === "pending_payment";
+    },
+
+    historyRowClass(tx) {
+      if (this.isPendingPaymentTx(tx)) {
+        return "border-2 border-amber-400 border-l-[6px] border-l-amber-500 bg-amber-50/90 hover:border-amber-500 dark:border-amber-500/80 dark:border-l-amber-400 dark:bg-amber-950/35 dark:hover:border-amber-400";
+      }
+      if (tx?.category === "Pelunasan Utang") {
+        return "border border-purple-300 border-l-[5px] border-l-purple-500 bg-purple-50/60 hover:border-purple-500 dark:border-purple-500/40 dark:border-l-purple-400 dark:bg-purple-950/20 dark:hover:border-purple-400";
+      }
+      if (this.isEggTx(tx)) {
+        return "border border-blue-300 border-l-[5px] border-l-blue-600 bg-blue-50/70 hover:border-blue-500 dark:border-blue-500/40 dark:border-l-blue-400 dark:bg-blue-950/25 dark:hover:border-blue-400";
+      }
+      return "border border-emerald-300 border-l-[5px] border-l-emerald-600 bg-emerald-50/70 hover:border-emerald-500 dark:border-emerald-500/40 dark:border-l-emerald-400 dark:bg-emerald-950/25 dark:hover:border-emerald-400";
+    },
+
     openTransactionDetail(tx) {
       if (!tx) return;
       this.selectedTxDetail = tx;
       this.showTxDetailModal = true;
+    },
+
+    syncSettleCustomerDom() {
+      this.$nextTick(() => {
+        if (this.$refs?.settleCustomerInput) {
+          this.$refs.settleCustomerInput.value =
+            !this.settlePayForm.customerName ||
+            this.settlePayForm.customerName === "-"
+              ? ""
+              : this.settlePayForm.customerName;
+        }
+      });
+    },
+
+    openSettlePaymentModal(tx) {
+      if (!tx) return;
+      const cleanName =
+        !tx.customer_name || tx.customer_name === "-"
+          ? ""
+          : String(tx.customer_name).trim();
+      this.settlePayForm = {
+        clientTxId: tx.client_tx_id,
+        txDate: tx.tx_date,
+        itemName: tx.item_name,
+        qty: Number(tx.qty) || 0,
+        unit: tx.unit || "",
+        finalTotal: Number(tx.final_total) || 0,
+        netProfit: Number(tx.net_profit) || 0,
+        customerName: cleanName,
+        paidAmount: Number(tx.final_total) || 0,
+        paymentMethod: PAYMENT_METHODS.includes(tx.payment_method)
+          ? tx.payment_method
+          : "Tunai"
+      };
+      this.showSettleCustomerSuggestions = false;
+      this.showSettlePaymentModal = true;
+      this.syncSettleCustomerDom();
+    },
+
+    openSettleFromTxDetail() {
+      const tx = this.selectedTxDetail;
+      if (!tx || tx.payment_status !== "pending_payment") return;
+      this.showTxDetailModal = false;
+      this.openSettlePaymentModal(tx);
+    },
+
+    pickSettleCustomerSuggestion(item) {
+      this.settlePayForm.customerName = item.name;
+      this.showSettleCustomerSuggestions = false;
+      this.syncSettleCustomerDom();
+    },
+
+    setSettleAnonymousCustomer() {
+      this.settlePayForm.customerName = "-";
+      this.showSettleCustomerSuggestions = false;
+      this.syncSettleCustomerDom();
+    },
+
+    async confirmSettlePayment() {
+      try {
+        const existing = this.allTransactions.find(
+          (t) => t.client_tx_id === this.settlePayForm.clientTxId
+        );
+        if (!existing) {
+          throw new Error("Transaksi tidak ditemukan di database lokal.");
+        }
+
+        const { updatedTx, remainingDebt, changeAmount, recordedPaid } =
+          settlePendingPaymentTransaction(existing, {
+            paidAmount: this.settlePayForm.paidAmount,
+            paymentMethod: this.settlePayForm.paymentMethod,
+            customerName: this.settlePayForm.customerName
+          });
+
+        await updateTransaction(existing.client_tx_id, updatedTx);
+        await this.loadAllFromDb();
+        this.showSettlePaymentModal = false;
+
+        if (remainingDebt > 0) {
+          this.showToast(
+            `Bayar masuk ${formatRupiah(recordedPaid)} · Sisa Utang ${formatRupiah(remainingDebt)} (${updatedTx.customer_name}).`,
+            "warning"
+          );
+        } else if (changeAmount > 0) {
+          this.showToast(
+            `Lunas: ${updatedTx.item_name} — Kembalian ${formatRupiah(changeAmount)}.`,
+            "success"
+          );
+        } else {
+          this.showToast(
+            `Pembayaran masuk (Lunas): ${updatedTx.item_name} — ${formatRupiah(updatedTx.final_total)}.`,
+            "success"
+          );
+        }
+      } catch (err) {
+        this.showToast(
+          err.message || "Gagal mengonfirmasi pembayaran.",
+          "error"
+        );
+      }
     },
 
     editFromTxDetail() {
@@ -1631,8 +1846,17 @@ function kasirApp() {
     },
 
     async uploadPendingToSheets() {
-      const pending = this.pendingTransactionsChronological;
+      const pending = this.readyToUploadTransactions;
+      const heldPaymentCount = this.pendingPaymentTransactions.length;
+
       if (pending.length === 0) {
+        if (heldPaymentCount > 0) {
+          this.showToast(
+            `Ada ${heldPaymentCount} transaksi Pending Pembayaran. Konfirmasi pembayaran dulu di tab Riwayat sebelum Update ke Sheets.`,
+            "warning"
+          );
+          return;
+        }
         this.showToast("Tidak ada transaksi pending untuk di-upload.", "info");
         return;
       }
@@ -1684,8 +1908,12 @@ function kasirApp() {
             "warning"
           );
         } else {
+          const extraHeld =
+            heldPaymentCount > 0
+              ? ` (${heldPaymentCount} Pending Bayar tetap menunggu konfirmasi lokal)`
+              : "";
           this.showToast(
-            `Update sukses! ${result.totalInserted} transaksi masuk ke Google Sheets${result.totalDuplicates > 0 ? ` (${result.totalDuplicates} sudah ada sebelumnya)` : ""}.`,
+            `Update sukses! ${result.totalInserted} transaksi masuk ke Google Sheets${result.totalDuplicates > 0 ? ` (${result.totalDuplicates} sudah ada sebelumnya)` : ""}${extraHeld}.`,
             "success"
           );
         }

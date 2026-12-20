@@ -123,6 +123,7 @@ export function aggregateCustomerDebts(
 
   for (const tx of pendingTransactions) {
     if (!tx || tx.sync_status !== "pending") continue;
+    if (tx.payment_status === "pending_payment") continue;
     const cust = String(tx.customer_name || "").trim();
     if (!cust || cust === "-") continue;
 
@@ -427,6 +428,7 @@ export function buildMergedCustomerProfiles({
   // 6. Overlay Real-Time Transaksi Pending Lokal
   for (const tx of pendingTransactions) {
     if (!tx || tx.sync_status !== "pending") continue;
+    if (tx.payment_status === "pending_payment") continue;
     const cust = String(tx.customer_name || "").trim();
     if (!cust || cust === "-") continue;
 

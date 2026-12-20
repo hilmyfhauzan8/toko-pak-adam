@@ -108,6 +108,14 @@ export const KASIR_GRID_BUTTONS = {
 
 export const PAYMENT_METHODS = ["Tunai", "Transfer", "QRIS"];
 
+export function isTahuItemName(itemName) {
+  return String(itemName || "").toLowerCase().includes("tahu");
+}
+
+export function isEggItemName(itemName) {
+  return String(itemName || "").toLowerCase().includes("telur");
+}
+
 /**
  * Hitung harga saran, modal, harga final, dan laba bersih sesuai jenis SKU.
  * Catatan bisnis:
@@ -190,6 +198,7 @@ export function buildSaleTransaction({
   finalTotalOverride = null,
   paidAmount = null,
   paymentMethod = "Tunai",
+  paymentStatus = "settled",
   nowIso = new Date().toISOString()
 }) {
   if (!product) {
@@ -201,13 +210,21 @@ export function buildSaleTransaction({
   }
 
   const cleanCustomer = String(customerName || "").trim() || "-";
-  const cleanPaid =
-    paidAmount === null || paidAmount === undefined || paidAmount === ""
+  const isPendingPayment = paymentStatus === "pending_payment";
+  const cleanPaid = isPendingPayment
+    ? 0
+    : paidAmount === null || paidAmount === undefined || paidAmount === ""
       ? pricing.finalTotal
       : Math.max(0, Math.round(Number(paidAmount) || 0));
 
-  const remainingDebt = Math.max(0, pricing.finalTotal - cleanPaid);
-  const statusLabel = remainingDebt === 0 ? "✅ Lunas" : "⚠️ Belum Lunas";
+  const remainingDebt = isPendingPayment
+    ? 0
+    : Math.max(0, pricing.finalTotal - cleanPaid);
+  const statusLabel = isPendingPayment
+    ? "⏳ Pending Bayar"
+    : remainingDebt === 0
+      ? "✅ Lunas"
+      : "⚠️ Belum Lunas";
   const method = PAYMENT_METHODS.includes(paymentMethod) ? paymentMethod : "Tunai";
 
   return {
@@ -223,6 +240,7 @@ export function buildSaleTransaction({
     paid_amount: cleanPaid,
     remaining_debt: remainingDebt,
     payment_method: method,
+    payment_status: isPendingPayment ? "pending_payment" : "settled",
     status_label: statusLabel,
     net_profit: pricing.netProfit,
     sync_status: "pending",
@@ -243,6 +261,7 @@ export function buildCartSaleTransactions({
   customerName,
   totalPaidAmount = null,
   paymentMethod = "Tunai",
+  paymentStatus = "settled",
   editingTxId = null
 }) {
   const validItems = (cartItems || []).filter((item) => Number(item?.qty) > 0);
@@ -262,20 +281,26 @@ export function buildCartSaleTransactions({
     return { item, product, pricing };
   });
 
+  const isPendingPayment = paymentStatus === "pending_payment";
   const grandTotal = calculated.reduce(
     (sum, entry) => sum + entry.pricing.finalTotal,
     0
   );
 
-  let remainingCash =
-    totalPaidAmount === null || totalPaidAmount === undefined || totalPaidAmount === ""
+  let remainingCash = isPendingPayment
+    ? 0
+    : totalPaidAmount === null || totalPaidAmount === undefined || totalPaidAmount === ""
       ? grandTotal
       : Math.max(0, Math.round(Number(totalPaidAmount) || 0));
 
   const baseMs = Date.now();
   return calculated.map((entry, idx) => {
-    const itemPaid = Math.min(entry.pricing.finalTotal, remainingCash);
-    remainingCash = Math.max(0, remainingCash - itemPaid);
+    const itemPaid = isPendingPayment
+      ? 0
+      : Math.min(entry.pricing.finalTotal, remainingCash);
+    if (!isPendingPayment) {
+      remainingCash = Math.max(0, remainingCash - itemPaid);
+    }
 
     const nowIso = new Date(baseMs + idx).toISOString();
     return buildSaleTransaction({
@@ -289,9 +314,67 @@ export function buildCartSaleTransactions({
         : null,
       paidAmount: itemPaid,
       paymentMethod,
+      paymentStatus: isPendingPayment ? "pending_payment" : "settled",
       nowIso
     });
   });
+}
+
+/**
+ * Konfirmasi pembayaran untuk transaksi yang sebelumnya berstatus Pending Pembayaran.
+ * Mendukung pembayaran penuh (Lunas), lebih (dengan Kembalian), maupun sebagian/Rp0 (menjadi Utang).
+ */
+export function settlePendingPaymentTransaction(
+  tx,
+  {
+    paidAmount = null,
+    paymentMethod = "Tunai",
+    customerName,
+    nowIso = new Date().toISOString()
+  } = {}
+) {
+  if (!tx) {
+    throw new Error("Transaksi tidak ditemukan.");
+  }
+
+  const finalTotal = Math.max(0, Math.round(Number(tx.final_total) || 0));
+  const enteredPaid =
+    paidAmount === null || paidAmount === undefined || paidAmount === ""
+      ? finalTotal
+      : Math.max(0, Math.round(Number(paidAmount) || 0));
+
+  const recordedPaid = Math.min(finalTotal, enteredPaid);
+  const remainingDebt = Math.max(0, finalTotal - recordedPaid);
+  const changeAmount = Math.max(0, enteredPaid - finalTotal);
+
+  const rawCustomer =
+    customerName !== undefined ? customerName : tx.customer_name;
+  const cleanCustomer = String(rawCustomer || "").trim() || "-";
+
+  if (remainingDebt > 0 && cleanCustomer === "-") {
+    throw new Error(
+      "Isi nama pelanggan terlebih dahulu karena ada sisa utang."
+    );
+  }
+
+  const method = PAYMENT_METHODS.includes(paymentMethod) ? paymentMethod : "Tunai";
+  const statusLabel = remainingDebt === 0 ? "✅ Lunas" : "⚠️ Belum Lunas";
+
+  return {
+    updatedTx: {
+      ...tx,
+      customer_name: cleanCustomer,
+      paid_amount: recordedPaid,
+      remaining_debt: remainingDebt,
+      payment_method: method,
+      payment_status: "settled",
+      status_label: statusLabel,
+      updated_at: nowIso
+    },
+    recordedPaid,
+    remainingDebt,
+    changeAmount
+  };
 }
 
 /**

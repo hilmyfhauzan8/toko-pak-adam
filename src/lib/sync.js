@@ -108,7 +108,10 @@ export async function uploadPendingBatches({
   onBatchConfirmed = null,
   fetchImpl = fetch
 }) {
-  const total = pendingTransactions.length;
+  const uploadableTransactions = (pendingTransactions || []).filter(
+    (t) => t && t.payment_status !== "pending_payment"
+  );
+  const total = uploadableTransactions.length;
   if (total === 0) {
     return {
       totalPending: 0,
@@ -131,7 +134,7 @@ export async function uploadPendingBatches({
 
   for (let batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
     const start = batchIndex * effectiveBatchSize;
-    const chunk = pendingTransactions.slice(start, start + effectiveBatchSize);
+    const chunk = uploadableTransactions.slice(start, start + effectiveBatchSize);
 
     if (typeof onBatchProgress === "function") {
       onBatchProgress({

@@ -212,10 +212,10 @@
                 <path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/>
               </svg>
               <span
-                x-show="pendingTransactions.length > 0"
+                x-show="readyToUploadTransactions.length > 0"
                 x-cloak
                 class="absolute -right-1.5 -top-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-black text-slate-950 shadow"
-                x-text="pendingTransactions.length"
+                x-text="readyToUploadTransactions.length"
               ></span>
             </button>
 
@@ -237,7 +237,7 @@
                   :disabled="isUploading"
                   class="flex w-full items-start gap-3 rounded-xl p-2.5 text-left transition"
                   :class="
-                    pendingTransactions.length > 0
+                    readyToUploadTransactions.length > 0
                       ? 'bg-emerald-50 border border-emerald-400 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:border-emerald-500/50 dark:hover:bg-emerald-500/25'
                       : 'bg-slate-50 border border-slate-200 hover:bg-slate-100 dark:bg-[#12141c] dark:border-[#262a3a] dark:hover:bg-[#1f2332]'
                   "
@@ -248,12 +248,12 @@
                       <span class="text-xs font-black text-slate-900 dark:text-white">Update ke Sheets</span>
                       <span
                         class="rounded-full px-2 py-0.5 text-[10px] font-black"
-                        :class="pendingTransactions.length > 0 ? 'bg-emerald-500 text-slate-950' : 'bg-slate-200 text-slate-700 dark:bg-[#252a3a] dark:text-slate-300'"
-                        x-text="pendingTransactions.length + ' pending'"
+                        :class="readyToUploadTransactions.length > 0 ? 'bg-emerald-500 text-slate-950' : 'bg-slate-200 text-slate-700 dark:bg-[#252a3a] dark:text-slate-300'"
+                        x-text="readyToUploadTransactions.length + ' siap'"
                       ></span>
                     </div>
                     <p class="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                      Upload semua transaksi offline yang belum terkirim ke Google Sheets.
+                      Upload transaksi yang sudah dikonfirmasi bayar ke Google Sheets.
                     </p>
                   </div>
                 </button>
@@ -935,6 +935,11 @@
             Total Penjualan (<span x-text="formatIndonesianFullDate(stickyDate)"></span>)
           </div>
           <div class="mt-1 font-mono text-lg font-black text-blue-700 dark:text-[#9db7f5]" x-text="formatRupiah(dailySummary.omzet)"></div>
+          <div
+            x-show="dailySummary.pendingPaymentCount > 0"
+            class="mt-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300"
+            x-text="'+ ' + dailySummary.pendingPaymentCount + ' Pending Bayar (' + formatRupiah(dailySummary.pendingPaymentTotal) + ')'"
+          ></div>
         </div>
         <div class="rounded-2xl border border-slate-300 bg-white p-3.5 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
           <div class="text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">Tunai / Masuk</div>
@@ -956,14 +961,14 @@
           <button
             type="button"
             @click="uploadPendingToSheets()"
-            :disabled="pendingTransactions.length === 0 || isUploading"
+            :disabled="readyToUploadTransactions.length === 0 || isUploading"
             class="min-h-[60px] w-full rounded-2xl bg-emerald-600 px-4 text-sm font-black text-white shadow-lg hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 dark:disabled:bg-[#232736] dark:disabled:text-slate-500"
           >
             <span
               x-text="
                 isUploading
                   ? '⏳ Upload ' + uploadProgress.percent + '%'
-                  : '☁️ Update ke Sheets (' + pendingTransactions.length + ')'
+                  : '☁️ Update ke Sheets (' + readyToUploadTransactions.length + ')'
               "
             ></span>
           </button>
@@ -974,15 +979,28 @@
         <div class="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            @click="historyTab = 'pending'"
+            @click="historyTab = 'pending'; historyStatusFilter = 'all'"
             class="min-h-[42px] rounded-xl px-4 text-xs font-extrabold"
-            :class="historyTab === 'pending' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
+            :class="historyTab === 'pending' && historyStatusFilter === 'all' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
           >
             Pending Upload (<span x-text="pendingTransactions.length"></span>)
           </button>
           <button
             type="button"
-            @click="historyTab = 'synced'"
+            x-show="pendingPaymentTransactions.length > 0"
+            @click="historyTab = 'pending'; historyStatusFilter = historyStatusFilter === 'pending_payment' ? 'all' : 'pending_payment'"
+            class="min-h-[42px] rounded-xl border px-3 text-xs font-extrabold transition"
+            :class="
+              historyTab === 'pending' && historyStatusFilter === 'pending_payment'
+                ? 'border-amber-500 bg-amber-400 text-slate-950 shadow-sm'
+                : 'border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-500/70 dark:bg-amber-950/50 dark:text-amber-300'
+            "
+          >
+            ⏳ Pending Bayar (<span x-text="pendingPaymentTransactions.length"></span>)
+          </button>
+          <button
+            type="button"
+            @click="historyTab = 'synced'; historyStatusFilter = 'all'"
             class="min-h-[42px] rounded-xl px-4 text-xs font-extrabold"
             :class="historyTab === 'synced' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
           >
@@ -1046,24 +1064,38 @@
             @click="openTransactionDetail(tx)"
             role="button"
             tabindex="0"
-            class="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-300 bg-white p-3.5 shadow-sm transition hover:border-blue-500 dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none dark:hover:border-[#93b4f6]"
+            class="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5 shadow-sm transition dark:shadow-none"
+            :class="historyRowClass(tx)"
           >
             <div>
               <div class="flex flex-wrap items-center gap-2">
                 <span
                   class="rounded-md px-2 py-0.5 text-[11px] font-extrabold"
                   :class="{
-                    'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300': tx.category === 'Pelunasan Utang',
-                    'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300': tx.category === 'Penjualan' && tx.remaining_debt > 0,
-                    'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300': tx.category === 'Penjualan' && tx.remaining_debt === 0
+                    'bg-amber-400 text-slate-950': isPendingPaymentTx(tx),
+                    'bg-purple-200 text-purple-900 dark:bg-purple-500/30 dark:text-purple-200': !isPendingPaymentTx(tx) && tx.category === 'Pelunasan Utang',
+                    'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300': !isPendingPaymentTx(tx) && tx.category === 'Penjualan' && tx.remaining_debt > 0,
+                    'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300': !isPendingPaymentTx(tx) && tx.category === 'Penjualan' && tx.remaining_debt === 0
                   }"
                   x-text="
-                    tx.category === 'Pelunasan Utang'
-                      ? 'Pelunasan'
-                      : tx.remaining_debt > 0
-                        ? 'Utang'
-                        : 'Lunas'
+                    isPendingPaymentTx(tx)
+                      ? '⏳ Pending Bayar'
+                      : tx.category === 'Pelunasan Utang'
+                        ? 'Pelunasan'
+                        : tx.remaining_debt > 0
+                          ? 'Utang'
+                          : 'Lunas'
                   "
+                ></span>
+                <span
+                  x-show="tx.category === 'Penjualan'"
+                  class="rounded-md px-2 py-0.5 text-[11px] font-black"
+                  :class="
+                    isEggTx(tx)
+                      ? 'bg-blue-600 text-white dark:bg-blue-500/30 dark:text-blue-200'
+                      : 'bg-emerald-600 text-white dark:bg-emerald-500/30 dark:text-emerald-200'
+                  "
+                  x-text="(isEggTx(tx) ? '🥚 ' : '🟨 ') + tx.item_name"
                 ></span>
                 <span class="text-sm font-black text-slate-900 dark:text-white" x-text="tx.customer_name"></span>
                 <span class="text-xs text-slate-500 dark:text-slate-400" x-text="formatIndonesianFullDate(tx.tx_date)"></span>
@@ -1071,10 +1103,13 @@
               <div class="mt-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
                 <template x-if="tx.category === 'Penjualan'">
                   <span>
-                    <span x-text="tx.item_name"></span> ·
                     <span x-text="tx.qty + ' ' + tx.unit"></span> ·
-                    <span x-text="tx.payment_method"></span>
-                    <span class="text-slate-500 dark:text-slate-400" x-text="' · Dibayar: ' + formatRupiah(tx.paid_amount)"></span>
+                    <span x-text="isPendingPaymentTx(tx) ? 'Menunggu Pembayaran' : tx.payment_method"></span>
+                    <span
+                      x-show="!isPendingPaymentTx(tx)"
+                      class="text-slate-500 dark:text-slate-400"
+                      x-text="' · Dibayar: ' + formatRupiah(tx.paid_amount)"
+                    ></span>
                   </span>
                 </template>
                 <template x-if="tx.category === 'Pelunasan Utang'">
@@ -1083,24 +1118,38 @@
               </div>
             </div>
 
-            <div class="flex items-center gap-3">
+            <div class="flex items-center gap-2 sm:gap-3">
               <div class="text-right">
                 <div
                   class="font-mono text-base font-black text-blue-700 dark:text-[#9db7f5]"
                   x-text="tx.category === 'Penjualan' ? formatRupiah(tx.final_total) : formatRupiah(tx.paid_amount)"
                 ></div>
                 <div
-                  x-show="tx.remaining_debt > 0"
+                  x-show="isPendingPaymentTx(tx)"
+                  class="text-[11px] font-extrabold text-amber-800 dark:text-amber-300"
+                >
+                  Belum dibayar
+                </div>
+                <div
+                  x-show="!isPendingPaymentTx(tx) && tx.remaining_debt > 0"
                   class="font-mono text-xs font-bold text-rose-600 dark:text-[#e57373]"
                   x-text="'Sisa Utang: ' + formatRupiah(tx.remaining_debt)"
                 ></div>
               </div>
 
-              <div x-show="historyTab === 'pending'" class="flex gap-1.5">
+              <div x-show="historyTab === 'pending'" class="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  x-show="isPendingPaymentTx(tx)"
+                  @click.stop="openSettlePaymentModal(tx)"
+                  class="min-h-[40px] rounded-xl bg-amber-400 px-3 text-xs font-black text-slate-950 shadow-sm hover:bg-amber-300"
+                >
+                  💰 Konfirmasi Bayar
+                </button>
                 <button
                   type="button"
                   @click.stop="editPendingTransaction(tx)"
-                  class="min-h-[40px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-800 hover:bg-slate-200 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-100 dark:hover:bg-[#2c3144]"
+                  class="min-h-[40px] rounded-xl border border-slate-300 bg-white/80 px-3 text-xs font-bold text-slate-800 hover:bg-white dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-100 dark:hover:bg-[#2c3144]"
                 >
                   ✏️ Edit
                 </button>
@@ -2223,13 +2272,22 @@
           </div>
         </div>
 
-        <button
-          type="button"
-          @click="saveSale({ keepSameCustomer: false })"
-          class="min-h-[54px] w-full rounded-2xl bg-blue-600 px-4 text-base font-black text-white shadow-lg hover:bg-blue-700 active:scale-[0.99] dark:bg-[#b8ccf8] dark:text-[#172554] dark:hover:bg-[#c8d8fb]"
-        >
-          <span x-text="editingTxId ? '💾 Update Transaksi' : '✅ Simpan Transaksi'"></span>
-        </button>
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-5">
+          <button
+            type="button"
+            @click="saveSale({ keepSameCustomer: false, pendingPayment: true })"
+            class="min-h-[54px] rounded-2xl border-2 border-amber-400 bg-amber-100 px-3 text-sm font-black text-amber-950 shadow-sm hover:bg-amber-200 active:scale-[0.99] dark:border-amber-500/80 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-900/70 sm:col-span-2"
+          >
+            ⏳ Pending Bayar
+          </button>
+          <button
+            type="button"
+            @click="saveSale({ keepSameCustomer: false, pendingPayment: false })"
+            class="min-h-[54px] rounded-2xl bg-blue-600 px-4 text-base font-black text-white shadow-lg hover:bg-blue-700 active:scale-[0.99] dark:bg-[#b8ccf8] dark:text-[#172554] dark:hover:bg-[#c8d8fb] sm:col-span-3"
+          >
+            <span x-text="editingTxId ? '💾 Update Transaksi' : '✅ Simpan Transaksi'"></span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -2253,9 +2311,17 @@
                 :class="
                   selectedTxDetail?.sync_status === 'synced'
                     ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
-                    : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                    : isPendingPaymentTx(selectedTxDetail)
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
                 "
-                x-text="selectedTxDetail?.sync_status === 'synced' ? 'Sudah di Sheets' : 'Pending Upload'"
+                x-text="
+                  selectedTxDetail?.sync_status === 'synced'
+                    ? 'Sudah di Sheets'
+                    : isPendingPaymentTx(selectedTxDetail)
+                      ? '⏳ Pending Bayar'
+                      : 'Pending Upload'
+                "
               ></span>
             </div>
             <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -2294,8 +2360,16 @@
 
           <div class="flex items-center justify-between py-1 text-xs font-bold text-slate-900 dark:text-white">
             <template x-if="selectedTxDetail?.category === 'Penjualan'">
-              <span>
-                <span x-text="selectedTxDetail.item_name"></span> ·
+              <span class="flex items-center gap-1.5">
+                <span
+                  class="rounded px-1.5 py-0.5 text-[10px] font-black"
+                  :class="
+                    isEggTx(selectedTxDetail)
+                      ? 'bg-blue-600 text-white dark:bg-blue-500/30 dark:text-blue-200'
+                      : 'bg-emerald-600 text-white dark:bg-emerald-500/30 dark:text-emerald-200'
+                  "
+                  x-text="selectedTxDetail.item_name"
+                ></span>
                 <span x-text="selectedTxDetail.qty + ' ' + selectedTxDetail.unit"></span>
               </span>
             </template>
@@ -2321,7 +2395,13 @@
               <div class="text-[10px] text-slate-500 dark:text-slate-400">Tunai / Bayar</div>
               <div
                 class="font-bold text-slate-900 dark:text-white"
-                x-text="selectedTxDetail ? formatRupiah(selectedTxDetail.paid_amount) : 'Rp0'"
+                x-text="
+                  isPendingPaymentTx(selectedTxDetail)
+                    ? 'Pending'
+                    : selectedTxDetail
+                      ? formatRupiah(selectedTxDetail.paid_amount)
+                      : 'Rp0'
+                "
               ></div>
             </div>
             <div>
@@ -2333,7 +2413,7 @@
                 class="font-bold"
                 :class="(selectedTxDetail?.remaining_debt || 0) > 0 ? 'text-rose-600 dark:text-[#e57373]' : 'text-emerald-700 dark:text-emerald-400'"
                 x-text="
-                  !selectedTxDetail
+                  !selectedTxDetail || isPendingPaymentTx(selectedTxDetail)
                     ? 'Rp0'
                     : (selectedTxDetail.remaining_debt || 0) > 0
                       ? formatRupiah(selectedTxDetail.remaining_debt)
@@ -2361,26 +2441,39 @@
           </div>
           <div class="text-right">
             <div class="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Metode Pembayaran</div>
-            <div class="mt-0.5 text-sm font-black text-slate-900 dark:text-white" x-text="selectedTxDetail?.payment_method || '-'"></div>
+            <div
+              class="mt-0.5 text-sm font-black text-slate-900 dark:text-white"
+              x-text="isPendingPaymentTx(selectedTxDetail) ? 'Belum Dibayar' : (selectedTxDetail?.payment_method || '-')"
+            ></div>
           </div>
         </div>
 
         <template x-if="selectedTxDetail?.sync_status === 'pending'">
-          <div class="grid grid-cols-2 gap-2.5">
+          <div class="space-y-2.5">
             <button
               type="button"
-              @click="deleteFromTxDetail()"
-              class="min-h-[50px] rounded-2xl border border-rose-300 bg-rose-50 px-4 text-sm font-black text-rose-700 hover:bg-rose-100 active:scale-[0.99] dark:border-rose-700/60 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-900/60"
+              x-show="isPendingPaymentTx(selectedTxDetail)"
+              @click="openSettleFromTxDetail()"
+              class="min-h-[52px] w-full rounded-2xl bg-amber-400 px-4 text-base font-black text-slate-950 shadow-lg hover:bg-amber-300 active:scale-[0.99]"
             >
-              🗑️ Hapus Transaksi
+              💰 Konfirmasi Pembayaran Masuk
             </button>
-            <button
-              type="button"
-              @click="editFromTxDetail()"
-              class="min-h-[50px] rounded-2xl bg-blue-600 px-4 text-sm font-black text-white shadow-lg hover:bg-blue-700 active:scale-[0.99] dark:bg-[#b8ccf8] dark:text-[#172554] dark:hover:bg-[#c8d8fb]"
-            >
-              ✏️ Edit Transaksi
-            </button>
+            <div class="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                @click="deleteFromTxDetail()"
+                class="min-h-[50px] rounded-2xl border border-rose-300 bg-rose-50 px-4 text-sm font-black text-rose-700 hover:bg-rose-100 active:scale-[0.99] dark:border-rose-700/60 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-900/60"
+              >
+                🗑️ Hapus Transaksi
+              </button>
+              <button
+                type="button"
+                @click="editFromTxDetail()"
+                class="min-h-[50px] rounded-2xl bg-blue-600 px-4 text-sm font-black text-white shadow-lg hover:bg-blue-700 active:scale-[0.99] dark:bg-[#b8ccf8] dark:text-[#172554] dark:hover:bg-[#c8d8fb]"
+              >
+                ✏️ Edit Transaksi
+              </button>
+            </div>
           </div>
         </template>
 
@@ -2398,6 +2491,212 @@
             </button>
           </div>
         </template>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL KONFIRMASI PEMBAYARAN (PENDING BAYAR) ==================== -->
+    <div
+      x-show="showSettlePaymentModal"
+      x-cloak
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 dark:bg-black/75"
+    >
+      <div
+        @click.outside="if (!showQrisModal) showSettlePaymentModal = false"
+        class="w-full max-w-lg rounded-3xl border border-amber-400 bg-white p-5 shadow-2xl dark:border-amber-500/70 dark:bg-[#181b26]"
+      >
+        <div class="mb-3 flex items-start justify-between gap-2">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="text-lg font-black text-slate-900 dark:text-white">💰 Konfirmasi Pembayaran</h3>
+              <span class="rounded-md bg-amber-400 px-2 py-0.5 text-[11px] font-black text-slate-950">
+                Pending → Masuk
+              </span>
+            </div>
+            <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Tanggal Input:
+              <strong
+                class="text-slate-800 dark:text-slate-200"
+                x-text="settlePayForm.txDate ? formatIndonesianFullDate(settlePayForm.txDate) : ''"
+              ></strong>
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="showSettlePaymentModal = false"
+            class="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 text-sm font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="mb-3.5 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs dark:border-[#2a2e3e] dark:bg-[#12141c]">
+          <div class="flex items-center justify-between font-bold text-slate-900 dark:text-white">
+            <span>
+              <span x-text="settlePayForm.itemName"></span> ·
+              <span x-text="settlePayForm.qty + ' ' + settlePayForm.unit"></span>
+            </span>
+            <span class="font-mono text-base font-black text-blue-700 dark:text-[#9db7f5]" x-text="formatRupiah(settlePayForm.finalTotal)"></span>
+          </div>
+
+          <div class="mt-2 grid grid-cols-3 gap-2 border-t border-slate-200 pt-2 font-mono dark:border-[#232736]">
+            <div>
+              <div class="text-[10px] text-slate-500 dark:text-slate-400">Dibayar Sekarang</div>
+              <div class="font-bold text-slate-900 dark:text-white" x-text="formatRupiah(settleEnteredPaid)"></div>
+            </div>
+            <div>
+              <div class="text-[10px] text-slate-500 dark:text-slate-400" x-text="settleRemainingDebt > 0 ? 'Sisa Utang' : 'Kembalian'"></div>
+              <div
+                class="font-bold"
+                :class="settleRemainingDebt > 0 ? 'text-rose-600 dark:text-[#e57373]' : 'text-emerald-700 dark:text-emerald-400'"
+                x-text="settleRemainingDebt > 0 ? formatRupiah(settleRemainingDebt) : formatRupiah(settleChangeAmount)"
+              ></div>
+            </div>
+            <div class="text-right">
+              <div class="text-[10px] text-slate-500 dark:text-slate-400">Status Baru</div>
+              <div
+                class="font-sans font-extrabold"
+                :class="settleRemainingDebt > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'"
+                x-text="settleRemainingDebt > 0 ? '⚠️ Sebagian Utang' : '✅ Lunas'"
+              ></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mb-3.5">
+          <div class="mb-1 flex items-center justify-between">
+            <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+              Nominal Dibayar Pelanggan (Rp)
+            </label>
+            <div class="flex gap-1">
+              <button
+                type="button"
+                @click="settlePayForm.paidAmount = settlePayForm.finalTotal"
+                class="rounded-lg bg-emerald-100 px-2 py-0.5 text-[11px] font-extrabold text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300"
+              >
+                Lunas Pas
+              </button>
+              <button
+                type="button"
+                @click="settlePayForm.paidAmount = Math.round(settlePayForm.finalTotal / 2)"
+                class="rounded-lg bg-blue-100 px-2 py-0.5 text-[11px] font-extrabold text-blue-800 dark:bg-[#2a3859] dark:text-[#dbe7ff]"
+              >
+                Bayar 1/2
+              </button>
+              <button
+                type="button"
+                @click="settlePayForm.paidAmount = 0"
+                class="rounded-lg bg-rose-100 px-2 py-0.5 text-[11px] font-extrabold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+              >
+                Utang (0)
+              </button>
+            </div>
+          </div>
+          <input
+            type="number"
+            min="0"
+            inputmode="numeric"
+            x-model.number="settlePayForm.paidAmount"
+            class="min-h-[50px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 font-mono text-xl font-black text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:focus:border-[#93b4f6]"
+          />
+          <p
+            x-show="settleRemainingDebt > 0"
+            class="mt-1 text-[11px] font-semibold text-rose-600 dark:text-[#e57373]"
+          >
+            ⚠️ Pembayaran kurang dari total tagihan: sisa <strong x-text="formatRupiah(settleRemainingDebt)"></strong> akan otomatis dicatat ke Daftar Utang.
+          </p>
+        </div>
+
+        <div class="mb-3.5">
+          <div class="mb-1 flex items-center justify-between">
+            <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+              Nama Pelanggan <span x-show="settleRemainingDebt > 0" class="text-rose-600">(Wajib jika Utang)</span>
+            </label>
+            <button
+              type="button"
+              @click="setSettleAnonymousCustomer()"
+              class="rounded-lg border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-800 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
+            >
+              Tanpa Nama (-)
+            </button>
+          </div>
+          <div class="relative">
+            <input
+              type="text"
+              x-ref="settleCustomerInput"
+              x-model="settlePayForm.customerName"
+              name="tpa_settle_customer"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="words"
+              spellcheck="false"
+              @focus="showSettleCustomerSuggestions = true"
+              @input="showSettleCustomerSuggestions = true"
+              @keydown.escape.stop="showSettleCustomerSuggestions = false"
+              placeholder="Nama pelanggan (wajib jika masih ada sisa utang)"
+              class="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-bold text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:placeholder:text-slate-500 dark:focus:border-[#93b4f6]"
+            />
+            <div
+              x-show="showSettleCustomerSuggestions && settleCustomerSuggestions.length > 0"
+              x-cloak
+              @click.outside="showSettleCustomerSuggestions = false"
+              class="absolute left-0 right-0 top-full z-30 mt-1 max-h-44 overflow-y-auto rounded-xl border border-slate-300 bg-white shadow-2xl dark:border-[#363c52] dark:bg-[#1a1d2a]"
+            >
+              <template x-for="sug in settleCustomerSuggestions" :key="'settle-' + sug.name + sug.aliasHint">
+                <button
+                  type="button"
+                  @click="pickSettleCustomerSuggestion(sug)"
+                  class="flex min-h-[42px] w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-left hover:bg-blue-50 dark:border-[#252938] dark:hover:bg-[#252b40]"
+                >
+                  <div>
+                    <div class="text-sm font-extrabold text-slate-900 dark:text-white" x-text="sug.name"></div>
+                    <div x-show="sug.aliasHint" class="text-[11px] font-semibold text-blue-700 dark:text-[#9db7f5]" x-text="sug.aliasHint"></div>
+                  </div>
+                  <span x-show="sug.note" class="max-w-[40%] truncate text-[11px] text-slate-500 dark:text-slate-400" x-text="sug.note"></span>
+                </button>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <div class="mb-4">
+          <div class="mb-1.5 flex items-center justify-between">
+            <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+              Metode Pembayaran
+            </label>
+            <button
+              type="button"
+              x-show="settlePayForm.paymentMethod === 'QRIS'"
+              x-cloak
+              @click="openQrisModal(settleEnteredPaid > 0 ? settleEnteredPaid : settlePayForm.finalTotal)"
+              class="rounded-lg bg-blue-100 px-2.5 py-0.5 text-[11px] font-extrabold text-blue-800 dark:bg-[#2a3859] dark:text-[#dbe7ff]"
+            >
+              🔍 Tampilkan QRIS
+            </button>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <template x-for="m in paymentMethods" :key="'settle-m-' + m">
+              <button
+                type="button"
+                @click="settlePayForm.paymentMethod = m; if (m === 'QRIS') openQrisModal(settleEnteredPaid > 0 ? settleEnteredPaid : settlePayForm.finalTotal);"
+                class="min-h-[44px] rounded-xl border text-xs font-extrabold transition"
+                :class="
+                  settlePayForm.paymentMethod === m
+                    ? 'border-blue-600 bg-blue-600 text-white dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]'
+                    : 'border-slate-300 bg-slate-50 text-slate-700 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-300'
+                "
+                x-text="m === 'Tunai' ? 'Tunai (Cash)' : m === 'Transfer' ? 'Transfer Bank' : 'QRIS'"
+              ></button>
+            </template>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          @click="confirmSettlePayment()"
+          class="min-h-[54px] w-full rounded-2xl bg-emerald-600 px-4 text-base font-black text-white shadow-lg hover:bg-emerald-700 active:scale-[0.99] dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+        >
+          ✅ Konfirmasi Pembayaran Masuk
+        </button>
       </div>
     </div>
 
