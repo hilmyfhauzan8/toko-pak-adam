@@ -57,7 +57,8 @@ const DEFAULT_SETTINGS = {
   lastMasterSyncAt: null,
   stickyDate: getTodayDateString(),
   stickyDateLocked: true,
-  theme: "dark"
+  theme: "dark",
+  pelangganViewMode: "list"
 };
 
 /**
@@ -314,6 +315,10 @@ export async function markTransactionsSynced(clientTxIds, syncedAt = new Date().
     }
   });
   return count;
+}
+
+export async function clearPendingTransactions() {
+  return db.transactions.where("sync_status").equals("pending").delete();
 }
 
 export async function clearSyncedTransactions() {

@@ -83,7 +83,7 @@ Repositori ini sudah dilengkapi workflow otomatis di [`.github/workflows/deploy.
 
 ## 5. Struktur Proyek
 
-- `index.html` & `src/main.js` — Antarmuka dark-mode bergaya numpad tablet landscape (`Jualan`, `Riwayat`, `Daftar Hutang`, `Harga`, modal `Konfirmasi Transaksi`, `Alpine.js` + `Tailwind CSS` lokal).
+- `index.html` & `src/main.js` — Antarmuka light/dark mode bergaya numpad tablet landscape (`Kasir`, `Riwayat`, `Daftar Utang`, `Harga`, `Pelanggan`, modal `Konfirmasi Transaksi`, `Alpine.js` + `Tailwind CSS` lokal).
 - `src/lib/pricing.js` — Master 9 SKU default, rumus harga Telur (Butir & Rak) / Tahu, override harga, dan pembuat payload JSON transaksi.
 - `src/lib/db.js` — Penyimpanan lokal IndexedDB (Dexie.js), backup & restore JSON.
 - `src/lib/sync.js` — Layanan sinkronisasi anti-CORS (`text/plain;charset=utf-8`), batch uploader max 50 item, siap diarahkan ke REST API (mis. Laravel + MySQL) di masa depan.

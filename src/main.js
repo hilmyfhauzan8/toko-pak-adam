@@ -36,6 +36,7 @@ import {
   deleteTransaction,
   getAllTransactions,
   markTransactionsSynced,
+  clearPendingTransactions,
   clearSyncedTransactions,
   getSettings,
   saveSettings,
@@ -76,6 +77,8 @@ function kasirApp() {
     showBackupModal: false,
     showNewCustomerModal: false,
     showCustomerDetailModal: false,
+    showTxDetailModal: false,
+    selectedTxDetail: null,
     showSecretKey: false,
     confirmDialog: {
       open: false,
@@ -128,6 +131,7 @@ function kasirApp() {
     pelangganSearch: "",
     pelangganFilter: "all", // "all" | "bonus" | "debt" | "vip" | "thr"
     pelangganSort: "omzet", // "omzet" | "laba" | "closest_bonus" | "inactive" | "name"
+    pelangganViewMode: "list", // "list" | "card"
     newCustomerForm: {
       nama: "",
       aliasNote: "",
@@ -201,6 +205,8 @@ function kasirApp() {
       this.lastMasterSyncAt = settings.lastMasterSyncAt || null;
       this.stickyDate = settings.stickyDate || getTodayDateString();
       this.stickyDateLocked = settings.stickyDateLocked !== false;
+      this.pelangganViewMode =
+        settings.pelangganViewMode === "card" ? "card" : "list";
       this.applyTheme(settings.theme === "light" ? "light" : "dark");
 
       this.isReady = true;
@@ -1134,6 +1140,12 @@ function kasirApp() {
         }
         return;
       }
+      if (this.showTxDetailModal) {
+        if (e.key === "Escape") {
+          this.showTxDetailModal = false;
+        }
+        return;
+      }
       if (this.activeScreen !== "kasir") {
         if (e.key === "Escape") {
           this.showSettingsModal = false;
@@ -1466,6 +1478,50 @@ function kasirApp() {
           await deleteTransaction(tx.client_tx_id);
           await this.loadAllFromDb();
           this.showToast("Transaksi dihapus dari antrean lokal.", "info");
+        }
+      });
+    },
+
+    async setPelangganViewMode(mode) {
+      this.pelangganViewMode = mode === "card" ? "card" : "list";
+      await saveSettings({ pelangganViewMode: this.pelangganViewMode });
+    },
+
+    openTransactionDetail(tx) {
+      if (!tx) return;
+      this.selectedTxDetail = tx;
+      this.showTxDetailModal = true;
+    },
+
+    editFromTxDetail() {
+      const tx = this.selectedTxDetail;
+      if (!tx || tx.sync_status !== "pending") return;
+      this.showTxDetailModal = false;
+      this.editPendingTransaction(tx);
+    },
+
+    deleteFromTxDetail() {
+      const tx = this.selectedTxDetail;
+      if (!tx || tx.sync_status !== "pending") return;
+      this.showTxDetailModal = false;
+      this.removePendingTransaction(tx);
+    },
+
+    clearAllPendingHistory() {
+      const count = this.pendingTransactions.length;
+      if (count === 0) return;
+      this.openConfirmDialog({
+        title: "Hapus Semua Transaksi Pending?",
+        message: `Hapus seluruh ${count} transaksi antrean lokal yang belum di-upload? Tindakan ini tidak bisa dibatalkan.`,
+        confirmLabel: `Ya, Hapus Semua (${count})`,
+        danger: true,
+        onConfirm: async () => {
+          if (this.editingTxId !== null) {
+            this.cancelEdit();
+          }
+          await clearPendingTransactions();
+          await this.loadAllFromDb();
+          this.showToast(`Seluruh ${count} transaksi pending dihapus.`, "info");
         }
       });
     },
