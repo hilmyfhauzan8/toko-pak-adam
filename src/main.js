@@ -10,7 +10,8 @@ import {
   formatEggConversion,
   getTodayDateString,
   shiftDateString,
-  formatDisplayDate
+  formatDisplayDate,
+  formatIndonesianFullDate
 } from "./lib/pricing.js";
 import {
   initDatabase,
@@ -50,9 +51,11 @@ function kasirApp() {
     // Status sistem & jaringan
     isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
     isReady: false,
+    isFullscreen: false,
 
     // Navigasi layar (sesuai struktur APK: Kasir, Riwayat, Hutang, Stok & Harga)
     activeScreen: "kasir", // "kasir" | "riwayat" | "hutang" | "stok"
+    showMenuDrawer: false,
     showOtherProductsModal: false,
     showConfirmModal: false,
     showSettingsModal: false,
@@ -136,6 +139,9 @@ function kasirApp() {
       });
       window.addEventListener("offline", () => {
         this.isOnline = false;
+      });
+      document.addEventListener("fullscreenchange", () => {
+        this.isFullscreen = Boolean(document.fullscreenElement);
       });
 
       window.addEventListener("keydown", (e) => this.handleGlobalKeydown(e));
@@ -351,7 +357,31 @@ function kasirApp() {
       );
     },
 
-    // --- Sticky Date Actions ---
+    // --- Sticky Date & Fullscreen Actions ---
+    async toggleFullscreen() {
+      try {
+        if (!document.fullscreenElement) {
+          const el = document.documentElement;
+          if (el.requestFullscreen) {
+            await el.requestFullscreen();
+          } else if (el.webkitRequestFullscreen) {
+            await el.webkitRequestFullscreen();
+          }
+        } else {
+          if (document.exitFullscreen) {
+            await document.exitFullscreen();
+          } else if (document.webkitExitFullscreen) {
+            await document.webkitExitFullscreen();
+          }
+        }
+      } catch {
+        this.showToast(
+          "Mode layar penuh tidak didukung atau diblokir browser.",
+          "warning"
+        );
+      }
+    },
+
     async setStickyDate(newDate) {
       this.stickyDate = newDate || getTodayDateString();
       await saveSettings({ stickyDate: this.stickyDate });
@@ -1039,6 +1069,7 @@ function kasirApp() {
     // --- Helpers ---
     formatRupiah,
     formatDisplayDate,
+    formatIndonesianFullDate,
     paymentMethods: PAYMENT_METHODS,
 
     showToast(message, type = "info") {

@@ -20,7 +20,8 @@
   <body
     x-data="kasirApp()"
     x-init="init()"
-    class="min-h-screen bg-[#11131a] text-slate-100 select-none flex flex-col"
+    class="bg-[#11131a] text-slate-100 select-none flex flex-col min-h-screen"
+    :class="activeScreen === 'kasir' ? 'lg:h-dvh lg:overflow-hidden' : ''"
   >
     <!-- Toast Notifikasi -->
     <div
@@ -37,45 +38,39 @@
       x-text="toast.message"
     ></div>
 
-    <!-- Header Tipis Navigasi & Update -->
-    <header class="sticky top-0 z-30 border-b border-[#252836] bg-[#161822] px-3 py-2">
+    <!-- Header Tipis & Minimalis -->
+    <header class="sticky top-0 z-30 shrink-0 border-b border-[#252836] bg-[#161822] px-3 py-1.5">
       <div class="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2">
-        <!-- Brand + Offline Status -->
-        <div class="flex items-center gap-2.5">
-          <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-[#324a7d] text-sm font-black text-[#dbe7ff]">
+        <!-- Brand + Status Online/Offline -->
+        <div class="flex items-center gap-2">
+          <div class="flex h-8 w-8 items-center justify-center rounded-xl bg-[#324a7d] text-xs font-black text-[#dbe7ff]">
             PA
           </div>
-          <div class="leading-tight">
-            <div class="flex items-center gap-2">
-              <span class="text-sm font-extrabold tracking-tight text-white">Toko Pak Adam</span>
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-extrabold tracking-tight text-white">Toko Pak Adam</span>
+            <span
+              class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold"
+              :class="
+                isOnline
+                  ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/70'
+                  : 'bg-amber-950/80 text-amber-300 border border-amber-700/70'
+              "
+            >
               <span
-                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold"
-                :class="
-                  isOnline
-                    ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/70'
-                    : 'bg-amber-950/80 text-amber-300 border border-amber-700/70'
-                "
-              >
-                <span
-                  class="h-1.5 w-1.5 rounded-full"
-                  :class="isOnline ? 'bg-emerald-400' : 'bg-amber-400'"
-                ></span>
-                <span x-text="isOnline ? 'Online' : 'Offline'"></span>
-              </span>
-            </div>
-            <div class="text-[10px] font-medium text-slate-400">
-              <span x-show="editingTxId !== null" class="text-sky-300 font-bold">✏️ Mode Edit Transaksi · </span>
-              <span x-text="formatDisplayDate(stickyDate)"></span>
-            </div>
+                class="h-1.5 w-1.5 rounded-full"
+                :class="isOnline ? 'bg-emerald-400' : 'bg-amber-400'"
+              ></span>
+              <span x-text="isOnline ? 'Online' : 'Offline'"></span>
+            </span>
           </div>
         </div>
 
-        <!-- Tabs Navigasi (Sesuai APK: Kasir, Riwayat, Hutang, Stok & Harga) -->
-        <nav class="flex items-center gap-1 rounded-xl border border-[#2a2e3e] bg-[#11131a] p-1">
+        <!-- Tabs Navigasi -->
+        <nav class="flex items-center gap-1 rounded-xl border border-[#2a2e3e] bg-[#11131a] p-0.5">
           <button
             type="button"
             @click="activeScreen = 'kasir'"
-            class="min-h-[38px] rounded-lg px-3.5 text-xs font-extrabold transition"
+            class="min-h-[34px] rounded-lg px-3 text-xs font-extrabold transition"
             :class="activeScreen === 'kasir' ? 'bg-[#b8ccf8] text-[#172554]' : 'text-slate-300 hover:bg-[#1e2230]'"
           >
             Kasir
@@ -83,128 +78,218 @@
           <button
             type="button"
             @click="activeScreen = 'riwayat'"
-            class="flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-extrabold transition"
+            class="flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-extrabold transition"
             :class="activeScreen === 'riwayat' ? 'bg-[#b8ccf8] text-[#172554]' : 'text-slate-300 hover:bg-[#1e2230]'"
           >
             <span>Riwayat</span>
             <span
               x-show="pendingTransactions.length > 0"
-              class="rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-black text-slate-950"
+              class="rounded-full bg-amber-500 px-1.5 text-[10px] font-black text-slate-950"
               x-text="pendingTransactions.length"
             ></span>
           </button>
           <button
             type="button"
             @click="activeScreen = 'hutang'"
-            class="flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-extrabold transition"
+            class="flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-extrabold transition"
             :class="activeScreen === 'hutang' ? 'bg-[#b8ccf8] text-[#172554]' : 'text-slate-300 hover:bg-[#1e2230]'"
           >
             <span>Daftar Hutang</span>
             <span
               x-show="aggregatedDebts.length > 0"
-              class="rounded-full bg-rose-500/90 px-1.5 py-0.2 text-[10px] font-black text-white"
+              class="rounded-full bg-rose-500/90 px-1.5 text-[10px] font-black text-white"
               x-text="aggregatedDebts.length"
             ></span>
           </button>
           <button
             type="button"
             @click="activeScreen = 'stok'"
-            class="min-h-[38px] rounded-lg px-3 text-xs font-extrabold transition"
+            class="min-h-[34px] rounded-lg px-3 text-xs font-extrabold transition"
             :class="activeScreen === 'stok' ? 'bg-[#b8ccf8] text-[#172554]' : 'text-slate-300 hover:bg-[#1e2230]'"
           >
             Harga
           </button>
         </nav>
 
-        <!-- Sticky Date + Tombol Update & Pengaturan -->
-        <div class="flex flex-wrap items-center gap-1.5">
-          <!-- Sticky Date Compact -->
-          <div class="flex items-center gap-1 rounded-xl border border-[#2a2e3e] bg-[#11131a] p-1">
+        <!-- Kanan: Tanggal Indonesia + Tombol Layar Penuh + Menu Garis 3 -->
+        <div class="flex items-center gap-1.5">
+          <!-- Tanggal Bahasa Indonesia + Tombol Kunci -->
+          <div class="flex items-center gap-1 rounded-xl border border-[#2a2e3e] bg-[#11131a] p-0.5">
             <button
               type="button"
               @click="toggleStickyLock()"
-              class="min-h-[36px] rounded-lg px-2 text-xs font-bold"
-              :class="stickyDateLocked ? 'bg-[#2a3859] text-[#b8ccf8]' : 'text-slate-400'"
-              title="Kunci tanggal transaksi"
+              class="min-h-[34px] rounded-lg px-2 text-xs font-bold transition"
+              :class="stickyDateLocked ? 'bg-[#2a3859] text-[#b8ccf8]' : 'text-slate-400 hover:bg-[#1c202c]'"
+              :title="stickyDateLocked ? 'Tanggal Terkunci (tetap di tanggal ini setelah simpan)' : 'Tanggal Auto (kembali ke Hari Ini setelah simpan)'"
             >
               <span x-text="stickyDateLocked ? '🔒' : '🔓'"></span>
             </button>
             <button
               type="button"
               @click="shiftStickyDate(-1)"
-              class="min-h-[36px] rounded-lg px-2 text-xs font-bold text-slate-300 hover:bg-[#1f2332]"
+              class="min-h-[34px] rounded-lg px-2 text-xs font-bold text-slate-300 hover:bg-[#1f2332]"
             >
               -1h
             </button>
-            <input
-              type="date"
-              x-model="stickyDate"
-              @change="setStickyDate(stickyDate)"
-              class="min-h-[36px] rounded-lg bg-[#1b1e29] px-2 text-xs font-bold text-slate-100 focus:outline-none"
-            />
+
+            <!-- Tampilan Tanggal Format Indonesia ("Selasa, 15/12/2026") dengan overlay date picker -->
+            <div class="relative flex min-h-[34px] items-center rounded-lg bg-[#1b1e29] px-2.5 text-xs font-bold text-slate-100 hover:bg-[#232736]">
+              <span class="pointer-events-none whitespace-nowrap" x-text="formatIndonesianFullDate(stickyDate)"></span>
+              <span class="pointer-events-none ml-1.5 text-[11px] text-slate-400">📅</span>
+              <input
+                type="date"
+                x-model="stickyDate"
+                @change="setStickyDate(stickyDate)"
+                aria-label="Pilih tanggal transaksi"
+                class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            </div>
+
             <button
               type="button"
               @click="shiftStickyDate(1)"
-              class="min-h-[36px] rounded-lg px-2 text-xs font-bold text-slate-300 hover:bg-[#1f2332]"
+              class="min-h-[34px] rounded-lg px-2 text-xs font-bold text-slate-300 hover:bg-[#1f2332]"
             >
               +1h
             </button>
           </div>
 
-          <!-- Tombol UPDATE (Upload ke Google Sheets) -->
+          <!-- Tombol Layar Penuh (Fullscreen) -->
           <button
             type="button"
-            @click="uploadPendingToSheets()"
-            :disabled="isUploading"
-            class="flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-black shadow transition active:scale-95 disabled:opacity-60"
+            @click="toggleFullscreen()"
+            class="flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 text-xs font-extrabold transition"
             :class="
-              pendingTransactions.length > 0
-                ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                : 'border border-[#2e3345] bg-[#1c202c] text-slate-300 hover:bg-[#252a39]'
+              isFullscreen
+                ? 'border-[#93b4f6] bg-[#2a3859] text-[#dbe7ff]'
+                : 'border-[#2e3345] bg-[#1c202c] text-slate-200 hover:bg-[#252a39]'
             "
+            :title="isFullscreen ? 'Keluar Layar Penuh' : 'Masuk Mode Layar Penuh'"
           >
-            <span>☁️</span>
-            <span
-              x-text="
-                isUploading
-                  ? 'Upload ' + uploadProgress.percent + '%'
-                  : 'Update (' + pendingTransactions.length + ')'
-              "
-            ></span>
+            <svg x-show="!isFullscreen" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/>
+            </svg>
+            <svg x-show="isFullscreen" x-cloak class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 4v4a1 1 0 0 1-1 1H4M20 9h-4a1 1 0 0 1-1-1V4M4 15h4a1 1 0 0 1 1 1v4M15 20v-4a1 1 0 0 1 1-1h4"/>
+            </svg>
+            <span class="hidden xl:inline" x-text="isFullscreen ? 'Keluar' : 'Layar Penuh'"></span>
           </button>
 
-          <button
-            type="button"
-            @click="syncMaster()"
-            :disabled="isSyncingMaster"
-            class="min-h-[40px] rounded-xl border border-[#2e3345] bg-[#1c202c] px-2.5 text-xs font-bold text-slate-200 hover:bg-[#252a39] disabled:opacity-50"
-            title="Tarik data harga, pelanggan, kamus alias, & utang dari Sheets"
-          >
-            <span x-text="isSyncingMaster ? '⏳' : '🔄 Master'"></span>
-          </button>
+          <!-- Tombol Menu Garis Bersusun 3 (Berisi Update, Tarik Master, Backup JSON, Pengaturan) -->
+          <div class="relative">
+            <button
+              type="button"
+              @click="showMenuDrawer = !showMenuDrawer"
+              aria-label="Menu Lainnya"
+              class="relative flex min-h-[38px] min-w-[42px] items-center justify-center rounded-xl border border-[#2e3345] bg-[#1c202c] px-2.5 text-slate-100 hover:bg-[#252a39]"
+            >
+              <!-- Ikon 3 Garis Bersusun -->
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                <path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/>
+              </svg>
+              <!-- Badge jumlah transaksi pending siap Update -->
+              <span
+                x-show="pendingTransactions.length > 0"
+                x-cloak
+                class="absolute -right-1.5 -top-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-black text-slate-950 shadow"
+                x-text="pendingTransactions.length"
+              ></span>
+            </button>
 
-          <button
-            type="button"
-            @click="showBackupModal = true"
-            class="min-h-[40px] rounded-xl border border-[#2e3345] bg-[#1c202c] px-2.5 text-xs font-bold text-slate-200 hover:bg-[#252a39]"
-            title="Backup & Restore JSON"
-          >
-            💾
-          </button>
+            <!-- Dropdown Menu Minimalis -->
+            <div
+              x-show="showMenuDrawer"
+              x-cloak
+              @click.outside="showMenuDrawer = false"
+              x-transition
+              class="absolute right-0 top-full z-40 mt-2 w-80 rounded-2xl border border-[#2f3548] bg-[#181b26] p-2.5 shadow-2xl"
+            >
+              <div class="mb-2 px-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                Menu Sinkronisasi &amp; Data
+              </div>
 
-          <button
-            type="button"
-            @click="showSettingsModal = true"
-            class="min-h-[40px] rounded-xl border border-[#2e3345] bg-[#1c202c] px-2.5 text-xs font-bold text-slate-200 hover:bg-[#252a39]"
-            title="Pengaturan Apps Script URL & Secret Key"
-          >
-            ⚙️
-          </button>
+              <div class="space-y-1.5">
+                <!-- 1. Update ke Sheets -->
+                <button
+                  type="button"
+                  @click="showMenuDrawer = false; uploadPendingToSheets()"
+                  :disabled="isUploading"
+                  class="flex w-full items-start gap-3 rounded-xl p-2.5 text-left transition"
+                  :class="
+                    pendingTransactions.length > 0
+                      ? 'bg-emerald-500/15 border border-emerald-500/50 hover:bg-emerald-500/25'
+                      : 'bg-[#12141c] border border-[#262a3a] hover:bg-[#1f2332]'
+                  "
+                >
+                  <span class="mt-0.5 text-base">☁️</span>
+                  <div class="flex-1">
+                    <div class="flex items-center justify-between">
+                      <span class="text-xs font-black text-white">Update ke Sheets</span>
+                      <span
+                        class="rounded-full px-2 py-0.5 text-[10px] font-black"
+                        :class="pendingTransactions.length > 0 ? 'bg-emerald-500 text-slate-950' : 'bg-[#252a3a] text-slate-300'"
+                        x-text="pendingTransactions.length + ' pending'"
+                      ></span>
+                    </div>
+                    <p class="mt-0.5 text-[11px] text-slate-400">
+                      Upload semua transaksi offline yang belum terkirim ke Google Sheets.
+                    </p>
+                  </div>
+                </button>
+
+                <!-- 2. Tarik Master -->
+                <button
+                  type="button"
+                  @click="showMenuDrawer = false; syncMaster()"
+                  :disabled="isSyncingMaster"
+                  class="flex w-full items-start gap-3 rounded-xl border border-[#262a3a] bg-[#12141c] p-2.5 text-left transition hover:bg-[#1f2332]"
+                >
+                  <span class="mt-0.5 text-base">🔄</span>
+                  <div class="flex-1">
+                    <div class="text-xs font-black text-white" x-text="isSyncingMaster ? 'Sedang Menarik Master...' : 'Tarik Master Terbaru'"></div>
+                    <p class="mt-0.5 text-[11px] text-slate-400">
+                      Ambil harga barang, daftar pelanggan, kamus alias &amp; data utang dari Sheets.
+                    </p>
+                  </div>
+                </button>
+
+                <!-- 3. Backup / Restore JSON -->
+                <button
+                  type="button"
+                  @click="showMenuDrawer = false; showBackupModal = true"
+                  class="flex w-full items-start gap-3 rounded-xl border border-[#262a3a] bg-[#12141c] p-2.5 text-left transition hover:bg-[#1f2332]"
+                >
+                  <span class="mt-0.5 text-base">💾</span>
+                  <div class="flex-1">
+                    <div class="text-xs font-black text-white">Backup / Restore JSON</div>
+                    <p class="mt-0.5 text-[11px] text-slate-400">
+                      Simpan cadangan file ke tablet atau pulihkan data dari file backup.
+                    </p>
+                  </div>
+                </button>
+
+                <!-- 4. Pengaturan Koneksi -->
+                <button
+                  type="button"
+                  @click="showMenuDrawer = false; showSettingsModal = true"
+                  class="flex w-full items-start gap-3 rounded-xl border border-[#262a3a] bg-[#12141c] p-2.5 text-left transition hover:bg-[#1f2332]"
+                >
+                  <span class="mt-0.5 text-base">⚙️</span>
+                  <div class="flex-1">
+                    <div class="text-xs font-black text-white">Pengaturan Koneksi</div>
+                    <p class="mt-0.5 text-[11px] text-slate-400">
+                      Isi URL Web App Apps Script, Secret Key, dan uji koneksi ke Sheets.
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
       <!-- Progress bar saat upload berjalan -->
-      <div x-show="isUploading" x-cloak class="mx-auto mt-2 max-w-[1600px]">
+      <div x-show="isUploading" x-cloak class="mx-auto mt-1.5 max-w-[1600px]">
         <div class="h-2 w-full overflow-hidden rounded-full bg-[#242838]">
           <div
             class="h-full bg-emerald-400 transition-all duration-200"
@@ -214,87 +299,87 @@
       </div>
     </header>
 
-    <!-- ==================== LAYAR 1: KASIR UTAMA (PERSIS SCREENSHOT APK) ==================== -->
+    <!-- ==================== LAYAR 1: KASIR UTAMA (FIT 100% LAYAR TABLET TANPA SCROLL) ==================== -->
     <main
       x-show="activeScreen === 'kasir'"
-      class="mx-auto flex w-full max-w-[1600px] flex-1 flex-col p-3 lg:p-4"
+      class="mx-auto flex w-full max-w-[1600px] flex-1 flex-col p-2.5 lg:min-h-0 lg:overflow-hidden lg:p-3"
     >
       <!-- Banner Edit jika aktif -->
       <div
         x-show="editingTxId !== null"
         x-cloak
-        class="mb-3 flex items-center justify-between rounded-xl border border-sky-400/60 bg-sky-950/60 px-4 py-2 text-xs font-bold text-sky-200"
+        class="mb-2 flex shrink-0 items-center justify-between rounded-xl border border-sky-400/60 bg-sky-950/60 px-3 py-1.5 text-xs font-bold text-sky-200"
       >
         <span>✏️ Sedang mengedit transaksi antrean lokal. Ubah angka lalu tekan ENTER.</span>
         <button
           type="button"
           @click="cancelEdit()"
-          class="rounded-lg bg-sky-400 px-3 py-1 text-xs font-black text-slate-950"
+          class="rounded-lg bg-sky-400 px-2.5 py-1 text-xs font-black text-slate-950"
         >
           Batal Edit
         </button>
       </div>
 
-      <div class="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-12">
-        <!-- KOLOM KIRI (~42% lebar = 5/12 kolom): Produk + Ringkasan Input -->
-        <section class="flex flex-col justify-between gap-2.5 lg:col-span-5">
-          <!-- Baris 1: 4 Kartu Produk (Telur Kecil, Telur Sedang, Telur Besar, LAINNYA Tahu) -->
-          <div class="grid grid-cols-4 gap-2">
+      <div class="grid flex-1 grid-cols-1 gap-3 lg:min-h-0 lg:grid-cols-12">
+        <!-- KOLOM KIRI (~42% lebar = 5/12 kolom): 6 Baris Pas Tinggi Layar -->
+        <section class="grid grid-cols-1 gap-2 lg:col-span-5 lg:h-full lg:min-h-0 lg:grid-rows-6">
+          <!-- Baris 1: 4 Kartu Produk -->
+          <div class="grid min-h-[60px] grid-cols-4 gap-2 lg:h-full lg:min-h-0">
             <button
               type="button"
               @click="selectProduct('Telur (K)')"
-              class="flex min-h-[68px] flex-col items-center justify-center rounded-2xl px-2 py-2 text-center transition active:scale-95"
+              class="flex h-full min-h-0 flex-col items-center justify-center rounded-2xl px-2 py-1 text-center transition active:scale-95"
               :class="
                 selectedProductName === 'Telur (K)'
                   ? 'border-2 border-slate-100 bg-[#1a1d28] shadow-[inset_4px_0_0_0_#f8fafc]'
                   : 'border border-[#2e3242] bg-[#14161f] hover:border-slate-500'
               "
             >
-              <span class="text-[11px] font-medium text-slate-300">Telur</span>
-              <span class="text-sm font-extrabold text-white">Kecil</span>
+              <span class="text-[11px] font-medium leading-tight text-slate-300">Telur</span>
+              <span class="text-sm font-extrabold leading-tight text-white">Kecil</span>
             </button>
 
             <button
               type="button"
               @click="selectProduct('Telur (S)')"
-              class="flex min-h-[68px] flex-col items-center justify-center rounded-2xl px-2 py-2 text-center transition active:scale-95"
+              class="flex h-full min-h-0 flex-col items-center justify-center rounded-2xl px-2 py-1 text-center transition active:scale-95"
               :class="
                 selectedProductName === 'Telur (S)'
                   ? 'border-2 border-slate-100 bg-[#1a1d28] shadow-[inset_4px_0_0_0_#f8fafc]'
                   : 'border border-[#2e3242] bg-[#14161f] hover:border-slate-500'
               "
             >
-              <span class="text-[11px] font-medium text-slate-300">Telur</span>
-              <span class="text-sm font-extrabold text-white">Sedang</span>
+              <span class="text-[11px] font-medium leading-tight text-slate-300">Telur</span>
+              <span class="text-sm font-extrabold leading-tight text-white">Sedang</span>
             </button>
 
             <button
               type="button"
               @click="selectProduct('Telur (B)')"
-              class="flex min-h-[68px] flex-col items-center justify-center rounded-2xl px-2 py-2 text-center transition active:scale-95"
+              class="flex h-full min-h-0 flex-col items-center justify-center rounded-2xl px-2 py-1 text-center transition active:scale-95"
               :class="
                 selectedProductName === 'Telur (B)'
                   ? 'border-2 border-slate-100 bg-[#1a1d28] shadow-[inset_4px_0_0_0_#f8fafc]'
                   : 'border border-[#2e3242] bg-[#14161f] hover:border-slate-500'
               "
             >
-              <span class="text-[11px] font-medium text-slate-300">Telur</span>
-              <span class="text-sm font-extrabold text-white">Besar</span>
+              <span class="text-[11px] font-medium leading-tight text-slate-300">Telur</span>
+              <span class="text-sm font-extrabold leading-tight text-white">Besar</span>
             </button>
 
             <button
               type="button"
               @click="openOtherProductsPicker()"
-              class="flex min-h-[68px] flex-col items-center justify-center rounded-2xl px-2 py-2 text-center transition active:scale-95"
+              class="flex h-full min-h-0 flex-col items-center justify-center rounded-2xl px-2 py-1 text-center transition active:scale-95"
               :class="
                 isOtherProductSelected
                   ? 'border-2 border-slate-100 bg-[#1a1d28] shadow-[inset_4px_0_0_0_#f8fafc]'
                   : 'border border-[#2e3242] bg-[#14161f] hover:border-slate-500'
               "
             >
-              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">LAINNYA</span>
+              <span class="text-[10px] font-bold uppercase leading-tight tracking-wider text-slate-400">LAINNYA</span>
               <span
-                class="mt-0.5 text-sm font-extrabold text-white"
+                class="mt-0.5 text-sm font-extrabold leading-tight text-white"
                 x-text="isOtherProductSelected ? selectedProductName : 'Tahu'"
               ></span>
             </button>
@@ -305,7 +390,7 @@
             @click="setActiveInput('qty')"
             role="button"
             tabindex="0"
-            class="flex min-h-[66px] cursor-pointer items-center justify-between rounded-2xl px-4 py-3 transition"
+            class="flex min-h-[58px] cursor-pointer items-center justify-between rounded-2xl px-4 py-2 transition lg:h-full lg:min-h-0"
             :class="
               activeInput === 'qty'
                 ? 'border-2 border-[#93b4f6] bg-[#191c28]'
@@ -319,46 +404,43 @@
               <div
                 x-show="isSelectedTelur && qty > 0"
                 x-cloak
-                class="mt-0.5 text-[11px] font-bold text-[#93b4f6]"
+                class="text-[11px] font-bold text-[#93b4f6]"
                 x-text="eggConversionText"
               ></div>
             </div>
-            <div class="text-right font-mono text-lg font-black text-white">
+            <div class="text-right font-mono text-lg font-black text-white xl:text-xl">
               <span x-text="qty"></span>
               <span x-text="isSelectedTelur ? ' Butir' : ' Bungkus'"></span>
             </div>
           </div>
 
-          <!-- Baris 3: TOTAL BELANJA (dengan aksen bar kiri + bisa ditap untuk koreksi harga final) -->
+          <!-- Baris 3: TOTAL BELANJA -->
           <div
             @click="setActiveInput('total')"
             role="button"
             tabindex="0"
-            class="relative flex min-h-[70px] cursor-pointer items-center justify-between overflow-hidden rounded-2xl px-4 py-3 transition"
+            class="relative flex min-h-[58px] cursor-pointer items-center justify-between overflow-hidden rounded-2xl px-4 py-2 transition lg:h-full lg:min-h-0"
             :class="
               activeInput === 'total'
                 ? 'border-2 border-[#93b4f6] bg-[#1d2130]'
                 : 'border border-[#292d3d] bg-[#1a1d28] hover:border-slate-500'
             "
           >
-            <!-- Vertical left accent bar seperti di screenshot -->
             <span class="absolute bottom-2 left-0 top-2 w-1.5 rounded-r-full bg-[#a5c0f9]"></span>
 
-            <div class="pl-2">
-              <div class="text-xs font-bold tracking-wide text-slate-300">
-                TOTAL BELANJA
-                <span
-                  x-show="isPriceOverridden"
-                  x-cloak
-                  class="ml-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-300"
-                >
-                  DIEDIT
-                </span>
-              </div>
+            <div class="flex flex-wrap items-center gap-2 pl-2">
+              <span class="text-xs font-bold tracking-wide text-slate-300">TOTAL BELANJA</span>
+              <span
+                x-show="isPriceOverridden"
+                x-cloak
+                class="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-300"
+              >
+                DIEDIT
+              </span>
               <div
                 x-show="activeInput === 'total' || isPriceOverridden"
                 x-cloak
-                class="mt-1 flex items-center gap-1.5"
+                class="flex items-center gap-1"
                 @click.stop
               >
                 <button
@@ -388,7 +470,7 @@
 
             <div class="text-right">
               <div
-                class="font-mono text-xl font-black text-[#9db7f5]"
+                class="font-mono text-xl font-black text-[#9db7f5] xl:text-2xl"
                 x-text="formatRupiah(pricing.finalTotal)"
               ></div>
               <div
@@ -400,33 +482,31 @@
             </div>
           </div>
 
-          <!-- Baris 4: TUNAI (klik untuk ketik nominal tunai atau tap pill cepat) -->
+          <!-- Baris 4: TUNAI -->
           <div
             @click="setActiveInput('cash')"
             role="button"
             tabindex="0"
-            class="flex min-h-[66px] cursor-pointer items-center justify-between rounded-2xl px-4 py-3 transition"
+            class="flex min-h-[58px] cursor-pointer items-center justify-between rounded-2xl px-4 py-2 transition lg:h-full lg:min-h-0"
             :class="
               activeInput === 'cash'
                 ? 'border-2 border-[#93b4f6] bg-[#191c28]'
                 : 'border border-[#2e3242] bg-[#14161f] hover:border-slate-500'
             "
           >
-            <div>
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-semibold tracking-wide text-slate-300">TUNAI</span>
-                <span
-                  x-show="!cashTouched && pricing.finalTotal > 0"
-                  x-cloak
-                  class="rounded bg-emerald-900/60 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300"
-                >
-                  AUTO PAS
-                </span>
-              </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-xs font-semibold tracking-wide text-slate-300">TUNAI</span>
+              <span
+                x-show="!cashTouched && pricing.finalTotal > 0"
+                x-cloak
+                class="rounded bg-emerald-900/60 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300"
+              >
+                AUTO PAS
+              </span>
               <div
                 x-show="pricing.finalTotal > 0"
                 x-cloak
-                class="mt-1 flex items-center gap-1.5"
+                class="flex items-center gap-1"
                 @click.stop
               >
                 <button
@@ -447,7 +527,7 @@
             </div>
 
             <div
-              class="font-mono text-lg font-black"
+              class="font-mono text-lg font-black xl:text-xl"
               :class="cashTouched ? 'text-white' : 'text-slate-300'"
               x-text="cashDisplayValue"
             ></div>
@@ -455,7 +535,7 @@
 
           <!-- Baris 5: HUTANG -->
           <div
-            class="flex min-h-[64px] items-center justify-between rounded-2xl border px-4 py-3"
+            class="flex min-h-[56px] items-center justify-between rounded-2xl border px-4 py-2 lg:h-full lg:min-h-0"
             :class="
               debtAmountPreview > 0
                 ? 'border-rose-500/70 bg-rose-950/30'
@@ -464,45 +544,45 @@
           >
             <span class="text-xs font-semibold tracking-wide text-slate-300">HUTANG</span>
             <span
-              class="font-mono text-lg font-black text-[#e57373]"
+              class="font-mono text-lg font-black text-[#e57373] xl:text-xl"
               x-text="formatRupiah(debtAmountPreview)"
             ></span>
           </div>
 
-          <!-- Baris 6: KEMBALIAN (muted plum/mauve seperti screenshot) -->
+          <!-- Baris 6: KEMBALIAN -->
           <div
-            class="flex min-h-[64px] items-center justify-between rounded-2xl bg-[#52374f] px-4 py-3"
+            class="flex min-h-[56px] items-center justify-between rounded-2xl bg-[#52374f] px-4 py-2 lg:h-full lg:min-h-0"
           >
             <span class="text-xs font-bold tracking-wide text-slate-100">KEMBALIAN</span>
             <span
-              class="font-mono text-lg font-black text-white"
+              class="font-mono text-lg font-black text-white xl:text-xl"
               x-text="formatRupiah(changeAmountPreview)"
             ></span>
           </div>
         </section>
 
-        <!-- KOLOM KANAN (~58% lebar = 7/12 kolom): Numpad Raksasa + ENTER -->
-        <section class="flex flex-col justify-between gap-2.5 lg:col-span-7">
-          <div class="grid flex-1 grid-cols-4 gap-2.5">
+        <!-- KOLOM KANAN (~58% lebar = 7/12 kolom): Numpad + ENTER Pas Tinggi Layar -->
+        <section class="flex flex-col gap-2 lg:col-span-7 lg:h-full lg:min-h-0">
+          <div class="grid flex-1 grid-cols-4 grid-rows-4 gap-2 lg:min-h-0">
             <!-- Row 1: 7 8 9 Backspace -->
             <button
               type="button"
               @click="pressDigit('7')"
-              class="min-h-[72px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95"
+              class="min-h-[58px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95 lg:h-full lg:min-h-0"
             >
               7
             </button>
             <button
               type="button"
               @click="pressDigit('8')"
-              class="min-h-[72px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95"
+              class="min-h-[58px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95 lg:h-full lg:min-h-0"
             >
               8
             </button>
             <button
               type="button"
               @click="pressDigit('9')"
-              class="min-h-[72px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95"
+              class="min-h-[58px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95 lg:h-full lg:min-h-0"
             >
               9
             </button>
@@ -510,7 +590,7 @@
               type="button"
               @click="pressBackspace()"
               aria-label="Hapus satu digit"
-              class="flex min-h-[72px] items-center justify-center rounded-2xl bg-[#475166] text-white transition hover:bg-[#535e75] active:scale-95"
+              class="flex min-h-[58px] items-center justify-center rounded-2xl bg-[#475166] text-white transition hover:bg-[#535e75] active:scale-95 lg:h-full lg:min-h-0"
             >
               <svg class="h-7 w-7" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M22 3H7c-.69 0-1.23.35-1.59.88L0 12l5.41 8.11c.36.53.9.89 1.59.89h15c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-3 12.59L17.59 17 14 13.41 10.41 17 9 15.59 12.59 12 9 8.41 10.41 7 14 10.59 17.59 7 19 8.41 15.41 12 19 15.59z"/>
@@ -521,28 +601,28 @@
             <button
               type="button"
               @click="pressDigit('4')"
-              class="min-h-[72px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95"
+              class="min-h-[58px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95 lg:h-full lg:min-h-0"
             >
               4
             </button>
             <button
               type="button"
               @click="pressDigit('5')"
-              class="min-h-[72px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95"
+              class="min-h-[58px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95 lg:h-full lg:min-h-0"
             >
               5
             </button>
             <button
               type="button"
               @click="pressDigit('6')"
-              class="min-h-[72px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95"
+              class="min-h-[58px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95 lg:h-full lg:min-h-0"
             >
               6
             </button>
             <button
               type="button"
               @click="pressCE()"
-              class="min-h-[72px] rounded-2xl bg-[#992622] text-xl font-black text-white transition hover:bg-[#ad2b27] active:scale-95"
+              class="min-h-[58px] rounded-2xl bg-[#992622] text-xl font-black text-white transition hover:bg-[#ad2b27] active:scale-95 lg:h-full lg:min-h-0"
             >
               CE
             </button>
@@ -551,28 +631,28 @@
             <button
               type="button"
               @click="pressDigit('1')"
-              class="min-h-[72px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95"
+              class="min-h-[58px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95 lg:h-full lg:min-h-0"
             >
               1
             </button>
             <button
               type="button"
               @click="pressDigit('2')"
-              class="min-h-[72px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95"
+              class="min-h-[58px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95 lg:h-full lg:min-h-0"
             >
               2
             </button>
             <button
               type="button"
               @click="pressDigit('3')"
-              class="min-h-[72px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95"
+              class="min-h-[58px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95 lg:h-full lg:min-h-0"
             >
               3
             </button>
             <button
               type="button"
               @click="pressSideTop()"
-              class="min-h-[72px] rounded-2xl bg-[#324a7d] px-2 text-sm font-black text-white transition hover:bg-[#3b5690] active:scale-95"
+              class="min-h-[58px] rounded-2xl bg-[#324a7d] px-2 text-sm font-black text-white transition hover:bg-[#3b5690] active:scale-95 lg:h-full lg:min-h-0"
               x-text="sideTopLabel"
             ></button>
 
@@ -580,28 +660,28 @@
             <button
               type="button"
               @click="pressDigit('00')"
-              class="min-h-[72px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95"
+              class="min-h-[58px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95 lg:h-full lg:min-h-0"
             >
               00
             </button>
             <button
               type="button"
               @click="pressDigit('0')"
-              class="min-h-[72px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95"
+              class="min-h-[58px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95 lg:h-full lg:min-h-0"
             >
               0
             </button>
             <button
               type="button"
               @click="pressDigit('000')"
-              class="min-h-[72px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95"
+              class="min-h-[58px] rounded-2xl border border-[#2d3142] bg-[#1d202b] text-2xl font-extrabold text-white transition hover:bg-[#252938] active:scale-95 lg:h-full lg:min-h-0"
             >
               000
             </button>
             <button
               type="button"
               @click="pressSideBottom()"
-              class="flex min-h-[72px] flex-col items-center justify-center rounded-2xl bg-[#324a7d] px-2 text-white transition hover:bg-[#3b5690] active:scale-95"
+              class="flex min-h-[58px] flex-col items-center justify-center rounded-2xl bg-[#324a7d] px-2 text-white transition hover:bg-[#3b5690] active:scale-95 lg:h-full lg:min-h-0"
             >
               <span
                 x-show="activeInput === 'qty' && isSelectedTelur"
@@ -611,11 +691,11 @@
             </button>
           </div>
 
-          <!-- Row 5: Tombol ENTER Raksasa -->
+          <!-- Row 5: Tombol ENTER Raksasa (Selalu terlihat tanpa scroll) -->
           <button
             type="button"
             @click="pressEnter()"
-            class="flex min-h-[68px] w-full items-center justify-center gap-2.5 rounded-2xl bg-[#b8ccf8] text-2xl font-black tracking-wide text-[#172554] shadow-lg transition hover:bg-[#c8d8fb] active:scale-[0.99]"
+            class="flex min-h-[58px] w-full shrink-0 items-center justify-center gap-2.5 rounded-2xl bg-[#b8ccf8] text-xl font-black tracking-wide text-[#172554] shadow-lg transition hover:bg-[#c8d8fb] active:scale-[0.99] lg:h-[17%] lg:min-h-[54px] lg:max-h-[80px] lg:text-2xl"
           >
             <span class="text-xl font-black">↵</span>
             <span>ENTER</span>
@@ -634,7 +714,7 @@
       <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <div class="rounded-2xl border border-[#2a2e3e] bg-[#171a24] p-3.5">
           <div class="text-[11px] font-bold uppercase text-slate-400">
-            Total Penjualan (<span x-text="formatDisplayDate(stickyDate)"></span>)
+            Total Penjualan (<span x-text="formatIndonesianFullDate(stickyDate)"></span>)
           </div>
           <div class="mt-1 font-mono text-lg font-black text-[#9db7f5]" x-text="formatRupiah(dailySummary.omzet)"></div>
         </div>
@@ -699,9 +779,8 @@
             @click="historyFilter = 'date'"
             class="min-h-[38px] rounded-xl px-3 text-xs font-bold"
             :class="historyFilter === 'date' ? 'bg-[#324a7d] text-white' : 'bg-[#11131a] text-slate-400'"
-          >
-            Tanggal <span x-text="formatDisplayDate(stickyDate)"></span>
-          </button>
+            x-text="formatIndonesianFullDate(stickyDate)"
+          ></button>
           <button
             type="button"
             @click="historyFilter = 'all'"
@@ -758,7 +837,7 @@
                   "
                 ></span>
                 <span class="text-sm font-black text-white" x-text="tx.customer_name"></span>
-                <span class="text-xs text-slate-400" x-text="formatDisplayDate(tx.tx_date)"></span>
+                <span class="text-xs text-slate-400" x-text="formatIndonesianFullDate(tx.tx_date)"></span>
               </div>
               <div class="mt-1 text-xs font-semibold text-slate-300">
                 <template x-if="tx.category === 'Penjualan'">
@@ -850,7 +929,7 @@
           <div class="max-h-[480px] space-y-2 overflow-y-auto pr-1">
             <template x-if="aggregatedDebts.length === 0">
               <div class="rounded-2xl border border-dashed border-[#2e3242] bg-[#14161f] p-6 text-center text-xs font-semibold text-slate-400">
-                Tidak ada daftar hutang cocok. Tekan <strong>🔄 Master</strong> saat online atau ketik nama pelanggan lalu klik <strong>Pakai Nama Ini</strong>.
+                Tidak ada daftar hutang cocok. Buka menu <strong>☰ → Tarik Master</strong> saat online atau ketik nama pelanggan lalu klik <strong>Pakai Nama Ini</strong>.
               </div>
             </template>
 
@@ -940,7 +1019,7 @@
                       type="button"
                       x-show="selectedDebtEntry"
                       @click="setDebtPayFull()"
-                      class="rounded-lg bg-emerald-950/80 px-2.5 py-1 text-xs font-extrabold text-emerald-300 border border-emerald-700/60"
+                      class="rounded-lg border border-emerald-700/60 bg-emerald-950/80 px-2.5 py-1 text-xs font-extrabold text-emerald-300"
                     >
                       Lunas Semua
                     </button>
@@ -981,7 +1060,7 @@
         <div>
           <h2 class="text-base font-black text-white">Referensi Harga &amp; 9 SKU Aktif</h2>
           <p class="text-xs text-slate-400">
-            Data lokal offline dari <code>Referensi_Harga!B3:F11</code>. Tekan <strong>🔄 Master</strong> saat online untuk pembaruan harga terbaru.
+            Data lokal offline dari <code>Referensi_Harga!B3:F11</code>. Tekan <strong>Tarik Master</strong> saat online untuk pembaruan harga terbaru.
           </p>
         </div>
         <button
@@ -1024,7 +1103,7 @@
       </div>
     </main>
 
-    <!-- ==================== MODAL PILIH PRODUK LAINNYA (Tahu + Telur SK/P) ==================== -->
+    <!-- ==================== MODAL PILIH PRODUK LAINNYA ==================== -->
     <div
       x-show="showOtherProductsModal"
       x-cloak
@@ -1078,7 +1157,7 @@
       </div>
     </div>
 
-    <!-- ==================== MODAL KONFIRMASI TRANSAKSI (SAAT TEKAN ENTER) ==================== -->
+    <!-- ==================== MODAL KONFIRMASI TRANSAKSI ==================== -->
     <div
       x-show="showConfirmModal"
       x-cloak
@@ -1092,7 +1171,7 @@
           <div>
             <h3 class="text-lg font-black text-white">Konfirmasi Transaksi</h3>
             <p class="text-xs text-slate-400">
-              Tanggal Input: <strong class="text-slate-200" x-text="formatDisplayDate(stickyDate)"></strong>
+              Tanggal Input: <strong class="text-slate-200" x-text="formatIndonesianFullDate(stickyDate)"></strong>
             </p>
           </div>
           <button
@@ -1186,7 +1265,7 @@
           </div>
           <div class="mt-1.5 flex items-center justify-between text-[11px]">
             <template x-if="matchedAliasHint">
-              <span class="text-[#9db7f5] font-semibold">
+              <span class="font-semibold text-[#9db7f5]">
                 🔄 <span x-text="matchedAliasHint.lama"></span> → <strong x-text="matchedAliasHint.resmi"></strong>
               </span>
             </template>

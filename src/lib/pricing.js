@@ -317,3 +317,21 @@ export function formatDisplayDate(dateStr) {
   const [y, m, d] = normalized.split("-");
   return `${d}/${m}/${y}`;
 }
+
+const INDONESIAN_DAYS = [
+  "Minggu",
+  "Senin",
+  "Selasa",
+  "Rabu",
+  "Kamis",
+  "Jumat",
+  "Sabtu"
+];
+
+export function formatIndonesianFullDate(dateStr) {
+  const normalized = normalizeDateString(dateStr);
+  const [y, m, d] = normalized.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  const dayName = INDONESIAN_DAYS[dt.getDay()] || "";
+  return `${dayName}, ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`;
+}

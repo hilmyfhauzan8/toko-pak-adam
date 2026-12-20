@@ -4,7 +4,8 @@ import {
   calculatePricing,
   buildSaleTransaction,
   buildDebtPaymentTransaction,
-  formatEggConversion
+  formatEggConversion,
+  formatIndonesianFullDate
 } from "../src/lib/pricing.js";
 import {
   searchCustomerSuggestions,
@@ -57,6 +58,11 @@ describe("Logika Harga & Laba Bersih Toko Pak Adam", () => {
     expect(res.suggestedTotal).toBe(10000);
     expect(res.modalTotal).toBe(0);
     expect(res.netProfit).toBe(10000);
+  });
+
+  it("Format tanggal Indonesia menampilkan hari dan dd/mm/yyyy", () => {
+    expect(formatIndonesianFullDate("2026-12-15")).toBe("Selasa, 15/12/2026");
+    expect(formatIndonesianFullDate("2026-12-20")).toBe("Minggu, 20/12/2026");
   });
 });
 
