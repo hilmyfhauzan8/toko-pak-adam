@@ -35,6 +35,8 @@ const PWA_CONFIG = {
   REF_SHEET: "Referensi_Harga",
   LOYAL_SHEET: "Monitoring_Loyalitas",
   UTANG_SHEET: "Utang",
+  STOK_TELUR_SHEET: "Stok_Telur",
+  STOK_TAHU_SHEET: "Stok_Tahu",
   START_ROW: 3,
   LOCK_TIMEOUT_MS: 15000
 };
@@ -128,6 +130,10 @@ function pwaHandleRequest_(payload) {
 
   if (action === "batch_upload") {
     return pwaJsonResponse_(pwaBatchUpload_(ss, payload.transactions));
+  }
+
+  if (action === "batch_upload_stock") {
+    return pwaJsonResponse_(pwaBatchUploadStock_(ss, payload.stockLogs));
   }
 
   if (action === "inspect_sheet") {
@@ -330,6 +336,60 @@ function pwaSyncMaster_(ss) {
     }
   }
 
+  // 4. Ringkasan & Log Terbaru Stok_Telur (H3:M7 & B3:F) + Stok_Tahu (H3:L6 & B3:F)
+  const stocks = [];
+  const stockLogs = [];
+
+  const shTelur = ss.getSheetByName(PWA_CONFIG.STOK_TELUR_SHEET);
+  if (shTelur) {
+    const sumTelur = shTelur.getRange("H3:M7").getValues();
+    for (let i = 0; i < sumTelur.length; i++) {
+      const sName = String(sumTelur[i][0] || "").trim();
+      if (!sName) continue;
+      const masuk = Number(sumTelur[i][1]) || 0;
+      const keluarNonJual = Number(sumTelur[i][2]) || 0;
+      const terjualKasir = Number(sumTelur[i][3]) || 0;
+      stocks.push({
+        name: sName,
+        jenis: "Telur",
+        unit: "Butir",
+        masuk: masuk,
+        keluarNonJual: keluarNonJual,
+        terjualKasir: terjualKasir,
+        sisa: masuk - keluarNonJual - terjualKasir,
+        order: i + 1
+      });
+    }
+    pwaCollectRecentStockLogs_(shTelur, "Telur", "Butir", tz, stockLogs);
+  }
+
+  const shTahu = ss.getSheetByName(PWA_CONFIG.STOK_TAHU_SHEET);
+  if (shTahu) {
+    const sumTahu = shTahu.getRange("H3:L6").getValues();
+    for (let i = 0; i < sumTahu.length; i++) {
+      const sName = String(sumTahu[i][0] || "").trim();
+      if (!sName) continue;
+      const masuk = Number(sumTahu[i][1]) || 0;
+      const keluarNonJual = Number(sumTahu[i][2]) || 0;
+      const terjualKasir = Number(sumTahu[i][3]) || 0;
+      stocks.push({
+        name: sName,
+        jenis: "Tahu",
+        unit: "Bungkus",
+        masuk: masuk,
+        keluarNonJual: keluarNonJual,
+        terjualKasir: terjualKasir,
+        sisa: masuk - keluarNonJual - terjualKasir,
+        order: 10 + i + 1
+      });
+    }
+    pwaCollectRecentStockLogs_(shTahu, "Tahu", "Bungkus", tz, stockLogs);
+  }
+
+  stockLogs.sort(function (a, b) {
+    return String(b.stock_date || "").localeCompare(String(a.stock_date || ""));
+  });
+
   return {
     ok: true,
     syncedAt: new Date().toISOString(),
@@ -338,8 +398,34 @@ function pwaSyncMaster_(ss) {
     customerProfiles: customerProfiles,
     topThr: topThr,
     aliases: aliases,
-    debts: debts
+    debts: debts,
+    stocks: stocks,
+    stockLogs: stockLogs.slice(0, 120)
   };
+}
+
+function pwaCollectRecentStockLogs_(sheet, jenis, unit, tz, outList) {
+  // Baca hingga 1000 baris log stok (hindari getLastRow() karena rumus kolom A sampai baris 20.002)
+  const bfRows = sheet.getRange("B3:F1002").getValues();
+  const oRows = sheet.getRange("O3:O1002").getValues();
+  for (let i = 0; i < bfRows.length; i++) {
+    const itemName = String(bfRows[i][1] || "").trim();
+    const qty = Number(bfRows[i][2]) || 0;
+    if (!itemName && qty === 0) continue;
+    if (!itemName || qty <= 0) continue;
+    const status = String(bfRows[i][3] || "Masuk").trim() === "Keluar" ? "Keluar" : "Masuk";
+    const clientStockId = String(oRows[i][0] || "").trim();
+    outList.push({
+      client_stock_id: clientStockId || ("sheet-" + jenis.toLowerCase() + "-r" + (i + 3)),
+      stock_date: pwaFormatIsoDate_(bfRows[i][0], tz),
+      item_name: itemName,
+      jenis: jenis,
+      qty: Math.round(qty),
+      unit: unit,
+      status: status,
+      note: String(bfRows[i][4] || "").trim()
+    });
+  }
 }
 
 /**
@@ -523,6 +609,176 @@ function pwaBatchUpload_(ss, transactions) {
     };
   } finally {
     lock.releaseLock();
+  }
+}
+
+/**
+ * Tulis batch log stok ke tab Stok_Telur dan Stok_Tahu secara idempoten (anti-duplikat).
+ * KRITIS:
+ * - Hanya tulis ke kolom B:F (Tanggal, Nama Barang, Qty, Status, Keterangan) & kolom O (Client_Stock_ID).
+ * - JANGAN menyentuh kolom A (rumus =IF(...,"",ROW()-2)), G, maupun area ringkasan H:M / H:L.
+ */
+function pwaBatchUploadStock_(ss, stockLogs) {
+  if (!Array.isArray(stockLogs) || stockLogs.length === 0) {
+    return {
+      ok: true,
+      insertedIds: [],
+      duplicateIds: [],
+      skippedErrors: []
+    };
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(PWA_CONFIG.LOCK_TIMEOUT_MS);
+
+  try {
+    const telurLogs = [];
+    const tahuLogs = [];
+    const skippedErrors = [];
+
+    for (let i = 0; i < stockLogs.length; i++) {
+      const log = stockLogs[i] || {};
+      const itemName = String(log.item_name || "").trim();
+      const lower = itemName.toLowerCase();
+      if (lower.indexOf("tahu") !== -1) {
+        tahuLogs.push({ index: i, log: log });
+      } else if (lower.indexOf("telur") !== -1) {
+        telurLogs.push({ index: i, log: log });
+      } else {
+        skippedErrors.push({
+          client_stock_id: log.client_stock_id || "",
+          reason: "item_name bukan Telur/Tahu"
+        });
+      }
+    }
+
+    const insertedIds = [];
+    const duplicateIds = [];
+
+    if (telurLogs.length > 0) {
+      const shTelur = ss.getSheetByName(PWA_CONFIG.STOK_TELUR_SHEET);
+      if (!shTelur) {
+        return {
+          ok: false,
+          error: 'Tab "' + PWA_CONFIG.STOK_TELUR_SHEET + '" tidak ditemukan.'
+        };
+      }
+      pwaWriteStockLogsToSheet_(
+        shTelur,
+        telurLogs,
+        insertedIds,
+        duplicateIds,
+        skippedErrors
+      );
+    }
+
+    if (tahuLogs.length > 0) {
+      const shTahu = ss.getSheetByName(PWA_CONFIG.STOK_TAHU_SHEET);
+      if (!shTahu) {
+        return {
+          ok: false,
+          error: 'Tab "' + PWA_CONFIG.STOK_TAHU_SHEET + '" tidak ditemukan.'
+        };
+      }
+      pwaWriteStockLogsToSheet_(
+        shTahu,
+        tahuLogs,
+        insertedIds,
+        duplicateIds,
+        skippedErrors
+      );
+    }
+
+    if (insertedIds.length > 0) {
+      SpreadsheetApp.flush();
+    }
+
+    return {
+      ok: true,
+      insertedIds: insertedIds,
+      duplicateIds: duplicateIds,
+      skippedErrors: skippedErrors
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function pwaWriteStockLogsToSheet_(
+  sheet,
+  wrappedLogs,
+  insertedIds,
+  duplicateIds,
+  skippedErrors
+) {
+  const startRow = PWA_CONFIG.START_ROW;
+
+  const headerO2 = String(sheet.getRange("O2").getValue() || "").trim();
+  if (headerO2 === "") {
+    sheet.getRange("O2").setValue("Client_Stock_ID");
+  }
+
+  const sheetMaxRow = Math.max(sheet.getLastRow(), startRow);
+  const scanLen = sheetMaxRow - startRow + 1;
+  const colBE = sheet.getRange(startRow, 2, scanLen, 4).getValues();
+  const colO = sheet.getRange(startRow, 15, scanLen, 1).getValues();
+
+  let lastFilledRow = startRow - 1;
+  const existingIds = {};
+  for (let i = 0; i < scanLen; i++) {
+    const hasData =
+      String(colBE[i][0] || "").trim() !== "" ||
+      String(colBE[i][1] || "").trim() !== "" ||
+      String(colBE[i][2] || "").trim() !== "" ||
+      String(colBE[i][3] || "").trim() !== "";
+    if (hasData) {
+      lastFilledRow = startRow + i;
+    }
+    const existingId = String(colO[i][0] || "").trim();
+    if (existingId !== "") {
+      existingIds[existingId] = true;
+    }
+  }
+
+  const rowsBF = [];
+  const rowsO = [];
+
+  for (let k = 0; k < wrappedLogs.length; k++) {
+    const entry = wrappedLogs[k];
+    const log = entry.log || {};
+    const stockId = String(log.client_stock_id || "").trim();
+    if (!stockId) {
+      skippedErrors.push({ index: entry.index, reason: "client_stock_id kosong" });
+      continue;
+    }
+
+    if (existingIds[stockId]) {
+      duplicateIds.push(stockId);
+      continue;
+    }
+
+    const itemName = String(log.item_name || "").trim();
+    const qty = Math.max(0, Math.round(Number(log.qty) || 0));
+    if (!itemName || qty <= 0) {
+      skippedErrors.push({ client_stock_id: stockId, reason: "qty atau item tidak valid" });
+      continue;
+    }
+
+    const txDateObj = pwaParseIsoDate_(log.stock_date);
+    const status = String(log.status || "").trim() === "Keluar" ? "Keluar" : "Masuk";
+    const note = String(log.note || "").trim();
+
+    rowsBF.push([txDateObj, itemName, qty, status, note]);
+    rowsO.push([stockId]);
+
+    existingIds[stockId] = true;
+    insertedIds.push(stockId);
+  }
+
+  if (rowsBF.length > 0) {
+    const writeStartRow = lastFilledRow + 1;
+    sheet.getRange(writeStartRow, 2, rowsBF.length, 5).setValues(rowsBF);
+    sheet.getRange(writeStartRow, 15, rowsO.length, 1).setValues(rowsO);
   }
 }
 

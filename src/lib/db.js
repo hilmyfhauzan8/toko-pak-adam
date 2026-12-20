@@ -51,6 +51,22 @@ db.version(3)
       });
   });
 
+db.version(4).stores({
+  transactions:
+    "client_tx_id, sync_status, tx_date, category, customer_name, created_at",
+  products: "name, jenis, order",
+  customers: "name",
+  customerProfiles: "nama, statusLoyalitas, totalOmzet",
+  topThr: "rank, nama",
+  localCustomers: "id, nama",
+  aliases: "++id, lama, resmi",
+  debts: "++id, nama, jenis",
+  stocks: "name, jenis, order",
+  stockLogs:
+    "client_stock_id, sync_status, stock_date, item_name, status, created_at",
+  settings: "key"
+});
+
 const DEFAULT_SETTINGS = {
   appsScriptUrl: "",
   syncKey: "",
@@ -250,6 +266,121 @@ export async function replaceDebts(debts) {
   });
 }
 
+export async function getStocks() {
+  const rows = await db.stocks.toArray();
+  return rows.sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+}
+
+export async function replaceStocks(stocks) {
+  if (!Array.isArray(stocks)) return;
+  const clean = stocks
+    .map((s, idx) => ({
+      name: String(s.name || "").trim(),
+      jenis: String(s.jenis || (String(s.name || "").toLowerCase().includes("tahu") ? "Tahu" : "Telur")).trim(),
+      unit: String(s.unit || (String(s.name || "").toLowerCase().includes("tahu") ? "Bungkus" : "Butir")).trim(),
+      masuk: Number(s.masuk) || 0,
+      keluarNonJual: Number(s.keluarNonJual) || 0,
+      terjualKasir: Number(s.terjualKasir) || 0,
+      sisa: Number(s.sisa) || 0,
+      order: Number(s.order) || idx + 1
+    }))
+    .filter((s) => s.name);
+
+  await db.transaction("rw", db.stocks, async () => {
+    await db.stocks.clear();
+    if (clean.length > 0) {
+      await db.stocks.bulkPut(clean);
+    }
+  });
+}
+
+export async function getStockLogs() {
+  const rows = await db.stockLogs.toArray();
+  return rows.sort((a, b) =>
+    String(b.created_at || b.stock_date || "").localeCompare(
+      String(a.created_at || a.stock_date || "")
+    )
+  );
+}
+
+export async function addStockLog(entry) {
+  await db.stockLogs.put(entry);
+  return entry;
+}
+
+export async function updateStockLog(clientStockId, updatedEntry) {
+  await db.stockLogs.put({
+    ...updatedEntry,
+    client_stock_id: clientStockId,
+    updated_at: new Date().toISOString()
+  });
+}
+
+export async function deleteStockLog(clientStockId) {
+  await db.stockLogs.delete(clientStockId);
+}
+
+export async function markStockLogsSynced(
+  clientStockIds,
+  syncedAt = new Date().toISOString()
+) {
+  if (!Array.isArray(clientStockIds) || clientStockIds.length === 0) return 0;
+  const idSet = new Set(clientStockIds);
+  let count = 0;
+  await db.transaction("rw", db.stockLogs, async () => {
+    for (const id of idSet) {
+      const existing = await db.stockLogs.get(id);
+      if (existing && existing.sync_status !== "synced") {
+        await db.stockLogs.update(id, {
+          sync_status: "synced",
+          synced_at: syncedAt,
+          updated_at: syncedAt
+        });
+        count++;
+      }
+    }
+  });
+  return count;
+}
+
+export async function replaceSyncedStockLogs(remoteLogs) {
+  if (!Array.isArray(remoteLogs)) return;
+  const nowIso = new Date().toISOString();
+  const clean = remoteLogs
+    .map((l, idx) => ({
+      client_stock_id:
+        String(l.client_stock_id || "").trim() ||
+        `sheet-${String(l.jenis || "stok").toLowerCase()}-${l.stock_date || "d"}-${idx + 1}`,
+      stock_date: String(l.stock_date || "").trim(),
+      item_name: String(l.item_name || "").trim(),
+      jenis:
+        String(l.jenis || "").trim() ||
+        (String(l.item_name || "").toLowerCase().includes("tahu")
+          ? "Tahu"
+          : "Telur"),
+      qty: Math.round(Number(l.qty) || 0),
+      unit:
+        String(l.unit || "").trim() ||
+        (String(l.item_name || "").toLowerCase().includes("tahu")
+          ? "Bungkus"
+          : "Butir"),
+      status: l.status === "Keluar" ? "Keluar" : "Masuk",
+      note: String(l.note || "").trim(),
+      sync_status: "synced",
+      created_at: String(l.created_at || l.stock_date || nowIso),
+      updated_at: nowIso,
+      synced_at: nowIso
+    }))
+    .filter((l) => l.item_name && l.qty > 0);
+
+  await db.transaction("rw", db.stockLogs, async () => {
+    await db.stockLogs.where("sync_status").equals("synced").delete();
+    if (clean.length > 0) {
+      await db.stockLogs.bulkPut(clean);
+    }
+  });
+}
+
 export async function addTransaction(tx) {
   await db.transactions.put(tx);
   return tx;
@@ -353,6 +484,8 @@ export async function exportBackup({ includeSecret = false } = {}) {
     localCustomers,
     aliases,
     debts,
+    stocks,
+    stockLogs,
     settings
   ] = await Promise.all([
     db.transactions.toArray(),
@@ -363,6 +496,8 @@ export async function exportBackup({ includeSecret = false } = {}) {
     db.localCustomers.toArray(),
     db.aliases.toArray(),
     db.debts.toArray(),
+    db.stocks.toArray(),
+    db.stockLogs.toArray(),
     getSettings()
   ]);
 
@@ -373,7 +508,7 @@ export async function exportBackup({ includeSecret = false } = {}) {
 
   return {
     app: "toko_pak_adam_pwa",
-    version: 2,
+    version: 3,
     exported_at: new Date().toISOString(),
     transactions,
     products,
@@ -383,6 +518,8 @@ export async function exportBackup({ includeSecret = false } = {}) {
     localCustomers,
     aliases,
     debts,
+    stocks,
+    stockLogs,
     settings: safeSettings
   };
 }
@@ -446,6 +583,30 @@ export async function importBackup(backupData) {
   }
   if (Array.isArray(backupData.debts) && backupData.debts.length > 0) {
     await replaceDebts(backupData.debts);
+  }
+  if (Array.isArray(backupData.stocks) && backupData.stocks.length > 0) {
+    await replaceStocks(backupData.stocks);
+  }
+  if (Array.isArray(backupData.stockLogs) && backupData.stockLogs.length > 0) {
+    await db.transaction("rw", db.stockLogs, async () => {
+      const existingKeys = new Set(
+        await db.stockLogs.toCollection().primaryKeys()
+      );
+      const toAdd = [];
+      for (const l of backupData.stockLogs) {
+        if (!l || !l.client_stock_id || existingKeys.has(l.client_stock_id)) {
+          continue;
+        }
+        existingKeys.add(l.client_stock_id);
+        toAdd.push({
+          ...l,
+          sync_status: l.sync_status === "synced" ? "synced" : "pending"
+        });
+      }
+      if (toAdd.length > 0) {
+        await db.stockLogs.bulkAdd(toAdd);
+      }
+    });
   }
 
   if (backupData.settings && typeof backupData.settings === "object") {

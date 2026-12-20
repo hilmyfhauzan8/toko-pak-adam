@@ -1,0 +1,217 @@
+import {
+  DEFAULT_PRODUCTS,
+  generateUUID,
+  isEggItemName,
+  isTahuItemName,
+  normalizeDateString
+} from "./pricing.js";
+
+export const STOCK_STATUS_OPTIONS = ["Masuk", "Keluar"];
+
+const SKU_FRIENDLY_LABELS = {
+  "Telur (SK)": "Telur Spesial Kecil",
+  "Telur (K)": "Telur Kecil",
+  "Telur (S)": "Telur Sedang",
+  "Telur (B)": "Telur Besar",
+  "Telur (P)": "Telur Pecah",
+  "Tahu (K)": "Tahu Kecil",
+  "Tahu (B)": "Tahu Besar",
+  "Tahu (KO)": "Tahu Kotak",
+  "Tahu (G)": "Tahu Gilingan"
+};
+
+/**
+ * Konversi jumlah Rak menjadi Butir (1 Rak = 30 Butir).
+ */
+export function convertRakToButir(rakAmount) {
+  const num = Number(rakAmount);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return Math.round(num * 30);
+}
+
+/**
+ * Format sisa stok Telur persis seperti rumus Stok_Telur!M3:
+ * "X Rak Y Butir" jika >= 0, atau "⚠️ Minus Z Butir" jika negatif.
+ */
+export function formatTelurPhysicalStock(totalButir) {
+  const qty = Math.round(Number(totalButir) || 0);
+  if (qty < 0) {
+    return `⚠️ Minus ${Math.abs(qty)} Butir`;
+  }
+  const rak = Math.floor(qty / 30);
+  const butir = qty % 30;
+  return `${rak} Rak ${butir} Butir`;
+}
+
+/**
+ * Format sisa stok Tahu persis seperti rumus Stok_Tahu!L3:
+ * "<N> Bungkus" jika >= 0, atau "⚠️ Minus Z Bks" jika negatif.
+ */
+export function formatTahuPhysicalStock(totalBungkus) {
+  const qty = Math.round(Number(totalBungkus) || 0);
+  if (qty < 0) {
+    return `⚠️ Minus ${Math.abs(qty)} Bks`;
+  }
+  return `${qty} Bungkus`;
+}
+
+/**
+ * Bangun entri mutasi stok (Masuk / Keluar Non-Jual) untuk tab Stok_Telur / Stok_Tahu.
+ * Satuan disimpan dalam Butir untuk Telur dan Bungkus untuk Tahu.
+ */
+export function buildStockLogEntry({
+  clientStockId,
+  stockDate,
+  itemName,
+  qty,
+  status = "Masuk",
+  note = "",
+  nowIso = new Date().toISOString()
+}) {
+  const cleanItem = String(itemName || "").trim();
+  if (!cleanItem || (!isEggItemName(cleanItem) && !isTahuItemName(cleanItem))) {
+    throw new Error("Pilih jenis barang Telur atau Tahu terlebih dahulu.");
+  }
+
+  const cleanQty = Math.round(Number(qty) || 0);
+  if (cleanQty <= 0) {
+    throw new Error("Jumlah stok harus lebih dari 0.");
+  }
+
+  const cleanStatus = status === "Keluar" ? "Keluar" : "Masuk";
+  const isTelur = isEggItemName(cleanItem);
+
+  return {
+    client_stock_id: clientStockId || generateUUID(),
+    stock_date: normalizeDateString(stockDate),
+    item_name: cleanItem,
+    jenis: isTelur ? "Telur" : "Tahu",
+    qty: cleanQty,
+    unit: isTelur ? "Butir" : "Bungkus",
+    status: cleanStatus,
+    note: String(note || "").trim(),
+    sync_status: "pending",
+    created_at: nowIso,
+    updated_at: nowIso,
+    synced_at: null
+  };
+}
+
+/**
+ * Hitung ringkasan stok real-time per SKU dengan menggabungkan:
+ * - Data terakhir dari Google Sheets (Stok_Telur!H3:M7 & Stok_Tahu!H3:L6)
+ * - Overlay mutasi stok lokal yang masih pending upload
+ * - Overlay penjualan lokal di tab Kasir/Riwayat yang masih pending upload
+ */
+export function computeLiveStocks({
+  products = DEFAULT_PRODUCTS,
+  syncedStocks = [],
+  pendingStockLogs = [],
+  pendingTransactions = []
+} = {}) {
+  const baseCatalog =
+    Array.isArray(products) && products.length > 0
+      ? [...products].sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
+      : [...DEFAULT_PRODUCTS];
+
+  const syncedMap = new Map();
+  for (const s of syncedStocks || []) {
+    if (!s || !s.name) continue;
+    syncedMap.set(s.name, s);
+  }
+
+  // Pastikan seluruh SKU yang ada di syncedStocks maupun catalog masuk
+  const orderedNames = [];
+  const seen = new Set();
+  for (const p of baseCatalog) {
+    if (p?.name && !seen.has(p.name)) {
+      seen.add(p.name);
+      orderedNames.push(p.name);
+    }
+  }
+  for (const s of syncedStocks || []) {
+    if (s?.name && !seen.has(s.name)) {
+      seen.add(s.name);
+      orderedNames.push(s.name);
+    }
+  }
+
+  const localMasukMap = new Map();
+  const localKeluarMap = new Map();
+  for (const log of pendingStockLogs || []) {
+    if (!log || log.sync_status !== "pending" || !log.item_name) continue;
+    const qty = Math.max(0, Math.round(Number(log.qty) || 0));
+    if (qty <= 0) continue;
+    if (log.status === "Keluar") {
+      localKeluarMap.set(
+        log.item_name,
+        (localKeluarMap.get(log.item_name) || 0) + qty
+      );
+    } else {
+      localMasukMap.set(
+        log.item_name,
+        (localMasukMap.get(log.item_name) || 0) + qty
+      );
+    }
+  }
+
+  const localTerjualMap = new Map();
+  for (const tx of pendingTransactions || []) {
+    if (
+      !tx ||
+      tx.sync_status !== "pending" ||
+      tx.category !== "Penjualan" ||
+      !tx.item_name
+    ) {
+      continue;
+    }
+    const qty = Math.max(0, Math.round(Number(tx.qty) || 0));
+    if (qty <= 0) continue;
+    localTerjualMap.set(
+      tx.item_name,
+      (localTerjualMap.get(tx.item_name) || 0) + qty
+    );
+  }
+
+  return orderedNames.map((name, index) => {
+    const synced = syncedMap.get(name);
+    const isTelur = isEggItemName(name);
+    const jenis = isTelur ? "Telur" : "Tahu";
+    const unit = isTelur ? "Butir" : "Bungkus";
+
+    const syncedMasuk = Number(synced?.masuk) || 0;
+    const syncedKeluar = Number(synced?.keluarNonJual) || 0;
+    const syncedTerjual = Number(synced?.terjualKasir) || 0;
+
+    const localMasuk = localMasukMap.get(name) || 0;
+    const localKeluar = localKeluarMap.get(name) || 0;
+    const localTerjual = localTerjualMap.get(name) || 0;
+
+    const totalMasuk = syncedMasuk + localMasuk;
+    const totalKeluar = syncedKeluar + localKeluar;
+    const totalTerjual = syncedTerjual + localTerjual;
+    const sisa = totalMasuk - totalKeluar - totalTerjual;
+
+    return {
+      name,
+      friendlyName: SKU_FRIENDLY_LABELS[name] || name,
+      jenis,
+      unit,
+      order: synced?.order ?? index + 1,
+      syncedMasuk,
+      syncedKeluar,
+      syncedTerjual,
+      localMasuk,
+      localKeluar,
+      localTerjual,
+      totalMasuk,
+      totalKeluar,
+      totalTerjual,
+      sisa,
+      physicalDisplay: isTelur
+        ? formatTelurPhysicalStock(sisa)
+        : formatTahuPhysicalStock(sisa),
+      hasLocalOverlay: localMasuk > 0 || localKeluar > 0 || localTerjual > 0
+    };
+  });
+}

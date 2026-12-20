@@ -21,8 +21,17 @@ import {
 } from "../src/lib/customers.js";
 import {
   buildBatchUploadPayload,
-  uploadPendingBatches
+  uploadPendingBatches,
+  buildBatchUploadStockPayload,
+  uploadPendingStockBatches
 } from "../src/lib/sync.js";
+import {
+  convertRakToButir,
+  formatTelurPhysicalStock,
+  formatTahuPhysicalStock,
+  buildStockLogEntry,
+  computeLiveStocks
+} from "../src/lib/stock.js";
 
 function findSku(name) {
   return DEFAULT_PRODUCTS.find((p) => p.name === name);
@@ -502,5 +511,120 @@ describe("Pending Pembayaran & Pembeda Telur / Tahu", () => {
         customerName: "-"
       })
     ).toThrow(/nama pelanggan/i);
+  });
+});
+
+describe("Stok Telur & Tahu (Stok_Telur & Stok_Tahu)", () => {
+  it("Konversi Rak ke Butir dan format fisik Telur & Tahu cocok dengan rumus Sheets", () => {
+    expect(convertRakToButir(10)).toBe(300);
+    expect(convertRakToButir(2.5)).toBe(75);
+    expect(formatTelurPhysicalStock(200)).toBe("6 Rak 20 Butir");
+    expect(formatTelurPhysicalStock(-305)).toBe("⚠️ Minus 305 Butir");
+    expect(formatTahuPhysicalStock(64)).toBe("64 Bungkus");
+    expect(formatTahuPhysicalStock(-95)).toBe("⚠️ Minus 95 Bks");
+  });
+
+  it("computeLiveStocks menggabungkan Sheets, mutasi stok pending, dan penjualan pending lokal", () => {
+    const syncedStocks = [
+      { name: "Telur (SK)", jenis: "Telur", unit: "Butir", masuk: 200, keluarNonJual: 0, terjualKasir: 0, sisa: 200, order: 1 },
+      { name: "Tahu (K)", jenis: "Tahu", unit: "Bungkus", masuk: 125, keluarNonJual: 0, terjualKasir: 61, sisa: 64, order: 6 }
+    ];
+    const pendingStockLogs = [
+      buildStockLogEntry({
+        clientStockId: "stk-1",
+        stockDate: "2026-12-21",
+        itemName: "Telur (SK)",
+        qty: 300,
+        status: "Masuk",
+        note: "10 Rak pagi"
+      }),
+      buildStockLogEntry({
+        clientStockId: "stk-2",
+        stockDate: "2026-12-21",
+        itemName: "Telur (SK)",
+        qty: 10,
+        status: "Keluar",
+        note: "Pecah"
+      })
+    ];
+    const pendingTransactions = [
+      buildSaleTransaction({
+        clientTxId: "sale-1",
+        txDate: "2026-12-21",
+        customerName: "-",
+        product: findSku("Telur (SK)"),
+        qty: 45
+      }),
+      buildSaleTransaction({
+        clientTxId: "sale-2",
+        txDate: "2026-12-21",
+        customerName: "-",
+        product: findSku("Tahu (K)"),
+        qty: 10
+      })
+    ];
+
+    const live = computeLiveStocks({
+      products: DEFAULT_PRODUCTS,
+      syncedStocks,
+      pendingStockLogs,
+      pendingTransactions
+    });
+
+    expect(live).toHaveLength(9);
+
+    const telurSk = live.find((s) => s.name === "Telur (SK)");
+    expect(telurSk.totalMasuk).toBe(500); // 200 + 300
+    expect(telurSk.totalKeluar).toBe(10);
+    expect(telurSk.totalTerjual).toBe(45);
+    expect(telurSk.sisa).toBe(445); // 500 - 10 - 45 = 445 -> 14 Rak 25 Butir
+    expect(telurSk.physicalDisplay).toBe("14 Rak 25 Butir");
+
+    const tahuK = live.find((s) => s.name === "Tahu (K)");
+    expect(tahuK.totalTerjual).toBe(71); // 61 + 10
+    expect(tahuK.sisa).toBe(54); // 125 - 71
+    expect(tahuK.physicalDisplay).toBe("54 Bungkus");
+  });
+
+  it("uploadPendingStockBatches memakai action batch_upload_stock & anti-CORS text/plain", async () => {
+    const log = buildStockLogEntry({
+      clientStockId: "stk-up-1",
+      stockDate: "2026-12-21",
+      itemName: "Tahu (B)",
+      qty: 50,
+      status: "Masuk",
+      note: "Restok"
+    });
+
+    const payload = buildBatchUploadStockPayload([log], "sec1");
+    expect(payload.action).toBe("batch_upload_stock");
+    expect(payload.stockLogs[0].item_name).toBe("Tahu (B)");
+
+    const confirmed = [];
+    const mockFetch = vi.fn(async (_url, opts) => {
+      expect(opts.headers["Content-Type"]).toBe("text/plain;charset=utf-8");
+      const parsed = JSON.parse(opts.body);
+      return {
+        ok: true,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            insertedIds: parsed.stockLogs.map((l) => l.client_stock_id),
+            duplicateIds: [],
+            skippedErrors: []
+          })
+      };
+    });
+
+    const res = await uploadPendingStockBatches({
+      url: "https://example.com/exec",
+      syncKey: "sec1",
+      pendingStockLogs: [log],
+      onBatchConfirmed: async (ids) => confirmed.push(...ids),
+      fetchImpl: mockFetch
+    });
+
+    expect(res.totalInserted).toBe(1);
+    expect(confirmed).toEqual(["stk-up-1"]);
   });
 });

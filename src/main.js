@@ -34,6 +34,14 @@ import {
   replaceAliases,
   getDebts,
   replaceDebts,
+  getStocks,
+  replaceStocks,
+  getStockLogs,
+  addStockLog,
+  updateStockLog,
+  deleteStockLog,
+  markStockLogsSynced,
+  replaceSyncedStockLogs,
   addTransaction,
   updateTransaction,
   deleteTransaction,
@@ -49,8 +57,15 @@ import {
 import {
   pingEndpoint,
   pullMasterData,
-  uploadPendingBatches
+  uploadPendingBatches,
+  uploadPendingStockBatches
 } from "./lib/sync.js";
+import {
+  convertRakToButir,
+  formatTelurPhysicalStock,
+  buildStockLogEntry,
+  computeLiveStocks
+} from "./lib/stock.js";
 import {
   searchCustomerSuggestions,
   aggregateCustomerDebts,
@@ -112,6 +127,8 @@ function kasirApp() {
 
     // Data Master (IndexedDB)
     products: [...DEFAULT_PRODUCTS],
+    stocks: [],
+    stockLogs: [],
     customers: [],
     customerProfiles: [],
     topThr: [],
@@ -172,6 +189,20 @@ function kasirApp() {
     selectedDebtCustomer: "",
     debtPayAmount: 0,
     debtPaymentMethod: "Tunai",
+
+    // State Layar Stok Telur & Tahu
+    stockLogTab: "pending", // "pending" | "synced"
+    stockTypeFilter: "all", // "all" | "Telur" | "Tahu"
+    showStockModal: false,
+    editingStockId: null,
+    stockForm: {
+      itemName: "Telur (K)",
+      status: "Masuk",
+      inputUnit: "rak", // "rak" | "butir" | "bungkus"
+      qtyInput: 0,
+      stockDate: getTodayDateString(),
+      note: ""
+    },
 
     // Pengaturan & Sync State
     settingsForm: {
@@ -239,6 +270,8 @@ function kasirApp() {
         localCustomers,
         aliases,
         debts,
+        stocks,
+        stockLogs,
         transactions
       ] = await Promise.all([
         getProducts(),
@@ -248,6 +281,8 @@ function kasirApp() {
         getLocalCustomers(),
         getAliases(),
         getDebts(),
+        getStocks(),
+        getStockLogs(),
         getAllTransactions()
       ]);
       this.products = products.length > 0 ? products : [...DEFAULT_PRODUCTS];
@@ -257,6 +292,8 @@ function kasirApp() {
       this.localCustomers = localCustomers;
       this.aliases = aliases;
       this.debts = debts;
+      this.stocks = stocks;
+      this.stockLogs = stockLogs;
       this.allTransactions = transactions;
     },
 
@@ -542,6 +579,79 @@ function kasirApp() {
     get readyToUploadTransactions() {
       return this.pendingTransactionsChronological.filter(
         (t) => t.payment_status !== "pending_payment"
+      );
+    },
+
+    get pendingStockLogs() {
+      return this.stockLogs
+        .filter((l) => l.sync_status === "pending")
+        .sort((a, b) =>
+          String(b.created_at || "").localeCompare(String(a.created_at || ""))
+        );
+    },
+
+    get pendingStockLogsChronological() {
+      return this.stockLogs
+        .filter((l) => l.sync_status === "pending")
+        .sort((a, b) =>
+          String(a.created_at || "").localeCompare(String(b.created_at || ""))
+        );
+    },
+
+    get syncedStockLogs() {
+      return this.stockLogs
+        .filter((l) => l.sync_status === "synced")
+        .sort((a, b) =>
+          String(b.stock_date || b.created_at || "").localeCompare(
+            String(a.stock_date || a.created_at || "")
+          )
+        );
+    },
+
+    get filteredStockLogs() {
+      const base =
+        this.stockLogTab === "pending"
+          ? this.pendingStockLogs
+          : this.syncedStockLogs;
+      if (this.stockTypeFilter === "all") return base;
+      return base.filter((l) => l.jenis === this.stockTypeFilter);
+    },
+
+    get liveStocks() {
+      return computeLiveStocks({
+        products: this.products,
+        syncedStocks: this.stocks,
+        pendingStockLogs: this.pendingStockLogs,
+        pendingTransactions: this.pendingTransactions
+      });
+    },
+
+    get liveTelurStocks() {
+      return this.liveStocks.filter((s) => s.jenis === "Telur");
+    },
+
+    get liveTahuStocks() {
+      return this.liveStocks.filter((s) => s.jenis === "Tahu");
+    },
+
+    get stockFormItemIsTelur() {
+      return isEggItemName(this.stockForm.itemName);
+    },
+
+    get stockFormComputedQty() {
+      if (this.stockFormItemIsTelur && this.stockForm.inputUnit === "rak") {
+        return convertRakToButir(this.stockForm.qtyInput);
+      }
+      return Math.max(0, Math.round(Number(this.stockForm.qtyInput) || 0));
+    },
+
+    get stockFormEggConversionLabel() {
+      return formatTelurPhysicalStock(this.stockFormComputedQty);
+    },
+
+    get totalPendingUploadCount() {
+      return (
+        this.readyToUploadTransactions.length + this.pendingStockLogs.length
       );
     },
 
@@ -1235,6 +1345,12 @@ function kasirApp() {
         }
         return;
       }
+      if (this.showStockModal) {
+        if (e.key === "Escape") {
+          this.showStockModal = false;
+        }
+        return;
+      }
       if (this.activeScreen !== "kasir") {
         if (e.key === "Escape") {
           this.showSettingsModal = false;
@@ -1757,6 +1873,129 @@ function kasirApp() {
       });
     },
 
+    // --- Stock Management Actions (Stok_Telur & Stok_Tahu) ---
+    openStockModal(itemName = "Telur (K)", status = "Masuk") {
+      const isTelur = isEggItemName(itemName);
+      this.editingStockId = null;
+      this.stockForm = {
+        itemName: itemName || "Telur (K)",
+        status: status === "Keluar" ? "Keluar" : "Masuk",
+        inputUnit: isTelur ? (status === "Keluar" ? "butir" : "rak") : "bungkus",
+        qtyInput: 0,
+        stockDate: this.stickyDate || getTodayDateString(),
+        note: ""
+      };
+      this.showStockModal = true;
+    },
+
+    selectStockFormItem(name) {
+      this.stockForm.itemName = name;
+      const isTelur = isEggItemName(name);
+      if (isTelur) {
+        if (this.stockForm.inputUnit === "bungkus") {
+          this.stockForm.inputUnit =
+            this.stockForm.status === "Keluar" ? "butir" : "rak";
+        }
+      } else {
+        this.stockForm.inputUnit = "bungkus";
+      }
+    },
+
+    setStockFormUnit(unit) {
+      if (!this.stockFormItemIsTelur) {
+        this.stockForm.inputUnit = "bungkus";
+        return;
+      }
+      const prev = this.stockForm.inputUnit;
+      if (prev === unit) return;
+      const curVal = Number(this.stockForm.qtyInput) || 0;
+      if (prev === "rak" && unit === "butir" && curVal > 0) {
+        this.stockForm.qtyInput = convertRakToButir(curVal);
+      } else if (prev === "butir" && unit === "rak" && curVal > 0) {
+        this.stockForm.qtyInput = Math.round((curVal / 30) * 100) / 100;
+      }
+      this.stockForm.inputUnit = unit;
+    },
+
+    addStockQuickQty(delta) {
+      const cur = Number(this.stockForm.qtyInput) || 0;
+      this.stockForm.qtyInput = Math.max(0, Math.round((cur + delta) * 100) / 100);
+    },
+
+    shiftStockDate(delta) {
+      this.stockForm.stockDate = shiftDateString(
+        this.stockForm.stockDate || this.stickyDate,
+        delta
+      );
+    },
+
+    setStockDateToday() {
+      this.stockForm.stockDate = getTodayDateString();
+    },
+
+    editPendingStockLog(log) {
+      if (!log || log.sync_status !== "pending") return;
+      this.editingStockId = log.client_stock_id;
+      const isTelur = isEggItemName(log.item_name);
+      this.stockForm = {
+        itemName: log.item_name,
+        status: log.status === "Keluar" ? "Keluar" : "Masuk",
+        inputUnit: isTelur ? "butir" : "bungkus",
+        qtyInput: Number(log.qty) || 0,
+        stockDate: log.stock_date || this.stickyDate,
+        note: log.note || ""
+      };
+      this.showStockModal = true;
+    },
+
+    async saveStockLogEntry() {
+      try {
+        const entry = buildStockLogEntry({
+          clientStockId: this.editingStockId || undefined,
+          stockDate: this.stockForm.stockDate || this.stickyDate,
+          itemName: this.stockForm.itemName,
+          qty: this.stockFormComputedQty,
+          status: this.stockForm.status,
+          note: this.stockForm.note
+        });
+
+        if (this.editingStockId) {
+          await updateStockLog(entry.client_stock_id, entry);
+          this.showToast(
+            `Mutasi stok diperbarui: ${entry.item_name} ${entry.status} ${entry.qty} ${entry.unit}.`,
+            "success"
+          );
+        } else {
+          await addStockLog(entry);
+          this.showToast(
+            `Stok ${entry.status} dicatat: ${entry.item_name} (${entry.qty} ${entry.unit}).`,
+            "success"
+          );
+        }
+
+        await this.loadAllFromDb();
+        this.showStockModal = false;
+        this.editingStockId = null;
+      } catch (err) {
+        this.showToast(err.message || "Gagal menyimpan mutasi stok.", "error");
+      }
+    },
+
+    removePendingStockLog(log) {
+      if (!log) return;
+      this.openConfirmDialog({
+        title: "Hapus Catatan Stok Pending?",
+        message: `Hapus catatan stok ${log.status} ${log.item_name} (${log.qty} ${log.unit}) dari antrean lokal?`,
+        confirmLabel: "Ya, Hapus",
+        danger: true,
+        onConfirm: async () => {
+          await deleteStockLog(log.client_stock_id);
+          await this.loadAllFromDb();
+          this.showToast("Catatan stok pending dihapus.", "info");
+        }
+      });
+    },
+
     // --- Sync & Upload Actions ---
     async saveSettingsModal() {
       const cleanedUrl = String(this.settingsForm.appsScriptUrl || "").trim();
@@ -1828,6 +2067,12 @@ function kasirApp() {
         if (Array.isArray(res.debts)) {
           await replaceDebts(res.debts);
         }
+        if (Array.isArray(res.stocks)) {
+          await replaceStocks(res.stocks);
+        }
+        if (Array.isArray(res.stockLogs)) {
+          await replaceSyncedStockLogs(res.stockLogs);
+        }
 
         const syncedAt = new Date().toISOString();
         await saveSettings({ lastMasterSyncAt: syncedAt });
@@ -1835,7 +2080,7 @@ function kasirApp() {
         await this.loadAllFromDb();
 
         this.showToast(
-          `Master diperbarui: ${res.products?.length || 0} SKU, ${res.customerProfiles?.length ?? res.customers?.length ?? 0} pelanggan, ${res.aliases?.length || 0} alias, ${res.debts?.length || 0} utang.`,
+          `Master diperbarui: ${res.products?.length || 0} SKU, ${res.customerProfiles?.length ?? res.customers?.length ?? 0} pelanggan, ${res.aliases?.length || 0} alias, ${res.debts?.length || 0} utang, ${res.stocks?.length || 0} stok.`,
           "success"
         );
       } catch (err) {
@@ -1846,10 +2091,12 @@ function kasirApp() {
     },
 
     async uploadPendingToSheets() {
-      const pending = this.readyToUploadTransactions;
+      const pendingTx = this.readyToUploadTransactions;
+      const pendingStock = this.pendingStockLogsChronological;
       const heldPaymentCount = this.pendingPaymentTransactions.length;
+      const totalItemsToUpload = pendingTx.length + pendingStock.length;
 
-      if (pending.length === 0) {
+      if (totalItemsToUpload === 0) {
         if (heldPaymentCount > 0) {
           this.showToast(
             `Ada ${heldPaymentCount} transaksi Pending Pembayaran. Konfirmasi pembayaran dulu di tab Riwayat sebelum Update ke Sheets.`,
@@ -1857,7 +2104,7 @@ function kasirApp() {
           );
           return;
         }
-        this.showToast("Tidak ada transaksi pending untuk di-upload.", "info");
+        this.showToast("Tidak ada transaksi maupun catatan stok pending untuk di-upload.", "info");
         return;
       }
 
@@ -1877,45 +2124,109 @@ function kasirApp() {
       this.isUploading = true;
       this.uploadProgress = {
         batchNumber: 1,
-        totalBatches: Math.ceil(pending.length / 50),
+        totalBatches: Math.max(1, Math.ceil(totalItemsToUpload / 50)),
         processedCount: 0,
-        totalCount: pending.length,
+        totalCount: totalItemsToUpload,
         percent: 0
       };
 
       try {
-        const result = await uploadPendingBatches({
-          url: this.settingsForm.appsScriptUrl,
-          syncKey: this.settingsForm.syncKey,
-          pendingTransactions: pending,
-          onBatchProgress: (progress) => {
-            this.uploadProgress = progress;
-          },
-          onBatchConfirmed: async (confirmedIds) => {
-            await markTransactionsSynced(confirmedIds);
-            await this.loadAllFromDb();
-          }
-        });
+        let txResult = {
+          totalPending: 0,
+          totalConfirmed: 0,
+          totalInserted: 0,
+          totalDuplicates: 0,
+          skippedErrors: [],
+          stoppedEarly: false,
+          errorMessage: null
+        };
+        let stockResult = {
+          totalPending: 0,
+          totalConfirmed: 0,
+          totalInserted: 0,
+          totalDuplicates: 0,
+          skippedErrors: [],
+          stoppedEarly: false,
+          errorMessage: null
+        };
 
-        if (result.stoppedEarly) {
+        if (pendingTx.length > 0) {
+          txResult = await uploadPendingBatches({
+            url: this.settingsForm.appsScriptUrl,
+            syncKey: this.settingsForm.syncKey,
+            pendingTransactions: pendingTx,
+            onBatchProgress: (progress) => {
+              const overallDone = progress.processedCount;
+              this.uploadProgress = {
+                ...progress,
+                totalCount: totalItemsToUpload,
+                processedCount: overallDone,
+                percent: Math.round((overallDone / totalItemsToUpload) * 100)
+              };
+            },
+            onBatchConfirmed: async (confirmedIds) => {
+              await markTransactionsSynced(confirmedIds);
+              await this.loadAllFromDb();
+            }
+          });
+        }
+
+        if (!txResult.stoppedEarly && pendingStock.length > 0) {
+          stockResult = await uploadPendingStockBatches({
+            url: this.settingsForm.appsScriptUrl,
+            syncKey: this.settingsForm.syncKey,
+            pendingStockLogs: pendingStock,
+            onBatchProgress: (progress) => {
+              const overallDone = pendingTx.length + progress.processedCount;
+              this.uploadProgress = {
+                ...progress,
+                totalCount: totalItemsToUpload,
+                processedCount: overallDone,
+                percent: Math.round((overallDone / totalItemsToUpload) * 100)
+              };
+            },
+            onBatchConfirmed: async (confirmedIds) => {
+              await markStockLogsSynced(confirmedIds);
+              await this.loadAllFromDb();
+            }
+          });
+        }
+
+        if (txResult.stoppedEarly || stockResult.stoppedEarly) {
+          const confirmed = txResult.totalConfirmed + stockResult.totalConfirmed;
+          const errMsg = txResult.errorMessage || stockResult.errorMessage;
           this.showToast(
-            `Update berhenti di tengah (${result.totalConfirmed}/${result.totalPending} masuk). Error: ${result.errorMessage}`,
-            "warning"
-          );
-        } else if (result.skippedErrors.length > 0) {
-          this.showToast(
-            `Update selesai: ${result.totalInserted} masuk, ${result.totalDuplicates} duplikat, ${result.skippedErrors.length} dilewati.`,
+            `Update berhenti di tengah (${confirmed}/${totalItemsToUpload} masuk). Error: ${errMsg}`,
             "warning"
           );
         } else {
+          const totalInserted = txResult.totalInserted + stockResult.totalInserted;
+          const totalDup = txResult.totalDuplicates + stockResult.totalDuplicates;
+          const totalSkip =
+            txResult.skippedErrors.length + stockResult.skippedErrors.length;
           const extraHeld =
             heldPaymentCount > 0
               ? ` (${heldPaymentCount} Pending Bayar tetap menunggu konfirmasi lokal)`
               : "";
-          this.showToast(
-            `Update sukses! ${result.totalInserted} transaksi masuk ke Google Sheets${result.totalDuplicates > 0 ? ` (${result.totalDuplicates} sudah ada sebelumnya)` : ""}${extraHeld}.`,
-            "success"
-          );
+          const parts = [];
+          if (pendingTx.length > 0) {
+            parts.push(`${txResult.totalInserted} transaksi`);
+          }
+          if (pendingStock.length > 0) {
+            parts.push(`${stockResult.totalInserted} mutasi stok`);
+          }
+
+          if (totalSkip > 0) {
+            this.showToast(
+              `Update selesai: ${totalInserted} masuk, ${totalDup} duplikat, ${totalSkip} dilewati.${extraHeld}`,
+              "warning"
+            );
+          } else {
+            this.showToast(
+              `Update sukses! ${parts.join(" & ")} masuk ke Google Sheets${totalDup > 0 ? ` (${totalDup} duplikat)` : ""}${extraHeld}.`,
+              "success"
+            );
+          }
         }
       } finally {
         this.isUploading = false;

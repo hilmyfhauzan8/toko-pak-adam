@@ -94,24 +94,17 @@ export async function pullMasterData(url, syncKey = "", fetchImpl = fetch) {
   return postJsonAntiCors(url, buildSyncMasterPayload(syncKey), fetchImpl);
 }
 
-/**
- * Mengirim antrean pending dalam batch maksimal 50 transaksi per request.
- * Setiap batch yang terkonfirmasi server langsung dipanggil via onBatchConfirmed
- * supaya aman jika koneksi putus di tengah jalan.
- */
-export async function uploadPendingBatches({
+async function runBatchUploadLoop({
   url,
-  syncKey = "",
-  pendingTransactions = [],
+  items,
   batchSize = MAX_BATCH_SIZE,
+  buildPayload,
   onBatchProgress = null,
   onBatchConfirmed = null,
-  fetchImpl = fetch
+  fetchImpl = fetch,
+  fallbackErrorMessage = "Koneksi terputus saat upload."
 }) {
-  const uploadableTransactions = (pendingTransactions || []).filter(
-    (t) => t && t.payment_status !== "pending_payment"
-  );
-  const total = uploadableTransactions.length;
+  const total = items.length;
   if (total === 0) {
     return {
       totalPending: 0,
@@ -134,7 +127,7 @@ export async function uploadPendingBatches({
 
   for (let batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
     const start = batchIndex * effectiveBatchSize;
-    const chunk = uploadableTransactions.slice(start, start + effectiveBatchSize);
+    const chunk = items.slice(start, start + effectiveBatchSize);
 
     if (typeof onBatchProgress === "function") {
       onBatchProgress({
@@ -147,8 +140,7 @@ export async function uploadPendingBatches({
     }
 
     try {
-      const payload = buildBatchUploadPayload(chunk, syncKey);
-      const res = await postJsonAntiCors(url, payload, fetchImpl);
+      const res = await postJsonAntiCors(url, buildPayload(chunk), fetchImpl);
 
       const insertedIds = Array.isArray(res.insertedIds) ? res.insertedIds : [];
       const duplicateIds = Array.isArray(res.duplicateIds) ? res.duplicateIds : [];
@@ -182,7 +174,7 @@ export async function uploadPendingBatches({
         totalDuplicates,
         skippedErrors: allSkippedErrors,
         stoppedEarly: true,
-        errorMessage: err?.message || "Koneksi terputus saat upload."
+        errorMessage: err?.message || fallbackErrorMessage
       };
     }
   }
@@ -196,4 +188,80 @@ export async function uploadPendingBatches({
     stoppedEarly: false,
     errorMessage: null
   };
+}
+
+/**
+ * Mengirim antrean pending dalam batch maksimal 50 transaksi per request.
+ * Setiap batch yang terkonfirmasi server langsung dipanggil via onBatchConfirmed
+ * supaya aman jika koneksi putus di tengah jalan.
+ */
+export async function uploadPendingBatches({
+  url,
+  syncKey = "",
+  pendingTransactions = [],
+  batchSize = MAX_BATCH_SIZE,
+  onBatchProgress = null,
+  onBatchConfirmed = null,
+  fetchImpl = fetch
+}) {
+  const uploadableTransactions = (pendingTransactions || []).filter(
+    (t) => t && t.payment_status !== "pending_payment"
+  );
+  return runBatchUploadLoop({
+    url,
+    items: uploadableTransactions,
+    batchSize,
+    buildPayload: (chunk) => buildBatchUploadPayload(chunk, syncKey),
+    onBatchProgress,
+    onBatchConfirmed,
+    fetchImpl,
+    fallbackErrorMessage: "Koneksi terputus saat upload."
+  });
+}
+
+export function serializeStockLogForUpload(log) {
+  return {
+    client_stock_id: log.client_stock_id,
+    stock_date: log.stock_date,
+    item_name: log.item_name,
+    jenis: log.jenis,
+    qty: Math.round(Number(log.qty) || 0),
+    unit: log.unit,
+    status: log.status === "Keluar" ? "Keluar" : "Masuk",
+    note: String(log.note || "").trim(),
+    created_at: log.created_at
+  };
+}
+
+export function buildBatchUploadStockPayload(stockLogs, syncKey = "") {
+  return {
+    source: APP_SOURCE_ID,
+    action: "batch_upload_stock",
+    syncKey: String(syncKey || "").trim(),
+    stockLogs: (stockLogs || []).map(serializeStockLogForUpload)
+  };
+}
+
+export async function uploadPendingStockBatches({
+  url,
+  syncKey = "",
+  pendingStockLogs = [],
+  batchSize = MAX_BATCH_SIZE,
+  onBatchProgress = null,
+  onBatchConfirmed = null,
+  fetchImpl = fetch
+}) {
+  const validLogs = (pendingStockLogs || []).filter(
+    (l) => l && l.client_stock_id && Number(l.qty) > 0
+  );
+  return runBatchUploadLoop({
+    url,
+    items: validLogs,
+    batchSize,
+    buildPayload: (chunk) => buildBatchUploadStockPayload(chunk, syncKey),
+    onBatchProgress,
+    onBatchConfirmed,
+    fetchImpl,
+    fallbackErrorMessage: "Koneksi terputus saat upload stok."
+  });
 }
