@@ -35,7 +35,7 @@
       x-show="toast.visible"
       x-cloak
       x-transition
-      class="fixed bottom-4 right-4 z-50 max-w-md rounded-2xl border px-4 py-3 text-sm font-bold shadow-2xl"
+      class="fixed bottom-4 right-4 z-[60] max-w-md rounded-2xl border px-4 py-3 text-sm font-bold shadow-2xl"
       :class="{
         'bg-emerald-600 text-white border-emerald-400': toast.type === 'success',
         'bg-amber-400 text-slate-950 border-amber-300': toast.type === 'warning',
@@ -46,14 +46,14 @@
     ></div>
 
     <!-- Header Tipis & Minimalis -->
-    <header class="sticky top-0 z-40 shrink-0 border-b border-slate-300 bg-white px-3 py-1.5 shadow-sm dark:border-[#252836] dark:bg-[#161822] dark:shadow-none">
-      <div class="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2">
+    <header class="sticky top-0 z-40 shrink-0 border-b border-slate-300 bg-white px-2.5 py-1.5 shadow-sm dark:border-[#252836] dark:bg-[#161822] dark:shadow-none">
+      <div class="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-1.5">
         <!-- Brand + Status Online/Offline -->
         <div class="flex items-center gap-2">
           <div class="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-700 text-xs font-black text-white dark:bg-[#324a7d] dark:text-[#dbe7ff]">
             PA
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-1.5">
             <span class="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">Toko Pak Adam</span>
             <span
               class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold"
@@ -72,20 +72,20 @@
           </div>
         </div>
 
-        <!-- Tabs Navigasi -->
-        <nav class="flex items-center gap-1 rounded-xl border border-slate-300 bg-slate-100 p-0.5 dark:border-[#2a2e3e] dark:bg-[#11131a]">
+        <!-- 5 Tabs Navigasi -->
+        <nav class="flex flex-wrap items-center gap-0.5 rounded-xl border border-slate-300 bg-slate-100 p-0.5 dark:border-[#2a2e3e] dark:bg-[#11131a]">
           <button
             type="button"
             @click="activeScreen = 'kasir'"
-            class="min-h-[34px] rounded-lg px-3 text-xs font-extrabold transition"
+            class="min-h-[34px] rounded-lg px-2.5 text-xs font-extrabold transition"
             :class="activeScreen === 'kasir' ? 'bg-blue-600 text-white shadow-sm dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-700 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-[#1e2230]'"
           >
-            Jualan
+            Kasir
           </button>
           <button
             type="button"
             @click="activeScreen = 'riwayat'"
-            class="flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-extrabold transition"
+            class="flex min-h-[34px] items-center gap-1 rounded-lg px-2.5 text-xs font-extrabold transition"
             :class="activeScreen === 'riwayat' ? 'bg-blue-600 text-white shadow-sm dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-700 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-[#1e2230]'"
           >
             <span>Riwayat</span>
@@ -98,7 +98,7 @@
           <button
             type="button"
             @click="activeScreen = 'hutang'"
-            class="flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-extrabold transition"
+            class="flex min-h-[34px] items-center gap-1 rounded-lg px-2.5 text-xs font-extrabold transition"
             :class="activeScreen === 'hutang' ? 'bg-blue-600 text-white shadow-sm dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-700 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-[#1e2230]'"
           >
             <span>Daftar Hutang</span>
@@ -111,21 +111,34 @@
           <button
             type="button"
             @click="activeScreen = 'stok'"
-            class="min-h-[34px] rounded-lg px-3 text-xs font-extrabold transition"
+            class="min-h-[34px] rounded-lg px-2.5 text-xs font-extrabold transition"
             :class="activeScreen === 'stok' ? 'bg-blue-600 text-white shadow-sm dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-700 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-[#1e2230]'"
           >
             Harga
+          </button>
+          <button
+            type="button"
+            @click="activeScreen = 'pelanggan'"
+            class="flex min-h-[34px] items-center gap-1 rounded-lg px-2.5 text-xs font-extrabold transition"
+            :class="activeScreen === 'pelanggan' ? 'bg-blue-600 text-white shadow-sm dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-700 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-[#1e2230]'"
+          >
+            <span>Pelanggan</span>
+            <span
+              x-show="mergedCustomerProfiles.length > 0"
+              class="rounded-full bg-slate-300 px-1.5 text-[10px] font-black text-slate-800 dark:bg-[#2a3146] dark:text-slate-200"
+              x-text="mergedCustomerProfiles.length"
+            ></span>
           </button>
         </nav>
 
         <!-- Kanan: Tanggal Indonesia + Tombol Layar Penuh + Hamburger Menu -->
         <div class="flex items-center gap-1.5">
           <!-- Tanggal Bahasa Indonesia + Tombol Kunci -->
-          <div class="flex items-center gap-1 rounded-xl border border-slate-300 bg-slate-100 p-0.5 dark:border-[#2a2e3e] dark:bg-[#11131a]">
+          <div class="flex items-center gap-0.5 rounded-xl border border-slate-300 bg-slate-100 p-0.5 dark:border-[#2a2e3e] dark:bg-[#11131a]">
             <button
               type="button"
               @click="toggleStickyLock()"
-              class="min-h-[34px] rounded-lg px-2 text-xs font-bold transition"
+              class="min-h-[34px] rounded-lg px-1.5 text-xs font-bold transition"
               :class="stickyDateLocked ? 'bg-blue-100 text-blue-900 dark:bg-[#2a3859] dark:text-[#b8ccf8]' : 'text-slate-500 hover:bg-slate-200 dark:text-slate-400 dark:hover:bg-[#1c202c]'"
               :title="stickyDateLocked ? 'Tanggal Terkunci (tetap di tanggal ini setelah simpan)' : 'Tanggal Auto (kembali ke Hari Ini setelah simpan)'"
             >
@@ -134,15 +147,14 @@
             <button
               type="button"
               @click="shiftStickyDate(-1)"
-              class="min-h-[34px] rounded-lg px-2 text-xs font-bold text-slate-700 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-[#1f2332]"
+              class="min-h-[34px] rounded-lg px-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-[#1f2332]"
             >
               -1h
             </button>
 
-            <!-- Tampilan Tanggal Format Indonesia ("Selasa, 15/12/2026") -->
-            <div class="relative flex min-h-[34px] items-center rounded-lg bg-white px-2.5 text-xs font-bold text-slate-900 shadow-sm hover:bg-slate-50 dark:bg-[#1b1e29] dark:text-slate-100 dark:shadow-none dark:hover:bg-[#232736]">
+            <div class="relative flex min-h-[34px] items-center rounded-lg bg-white px-2 text-xs font-bold text-slate-900 shadow-sm hover:bg-slate-50 dark:bg-[#1b1e29] dark:text-slate-100 dark:shadow-none dark:hover:bg-[#232736]">
               <span class="pointer-events-none whitespace-nowrap" x-text="formatIndonesianFullDate(stickyDate)"></span>
-              <span class="pointer-events-none ml-1.5 text-[11px] text-slate-500 dark:text-slate-400">📅</span>
+              <span class="pointer-events-none ml-1 text-[11px] text-slate-500 dark:text-slate-400">📅</span>
               <input
                 type="date"
                 x-model="stickyDate"
@@ -155,7 +167,7 @@
             <button
               type="button"
               @click="shiftStickyDate(1)"
-              class="min-h-[34px] rounded-lg px-2 text-xs font-bold text-slate-700 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-[#1f2332]"
+              class="min-h-[34px] rounded-lg px-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-[#1f2332]"
             >
               +1h
             </button>
@@ -165,7 +177,7 @@
           <button
             type="button"
             @click="toggleFullscreen()"
-            class="flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 text-xs font-extrabold transition"
+            class="flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2 text-xs font-extrabold transition"
             :class="
               isFullscreen
                 ? 'border-blue-600 bg-blue-100 text-blue-900 dark:border-[#93b4f6] dark:bg-[#2a3859] dark:text-[#dbe7ff]'
@@ -179,12 +191,10 @@
             <svg x-show="isFullscreen" x-cloak class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M9 4v4a1 1 0 0 1-1 1H4M20 9h-4a1 1 0 0 1-1-1V4M4 15h4a1 1 0 0 1 1 1v4M15 20v-4a1 1 0 0 1 1-1h4"/>
             </svg>
-            <span class="hidden xl:inline" x-text="isFullscreen ? 'Keluar' : 'Layar Penuh'"></span>
           </button>
 
           <!-- Hamburger Menu + Click-Blocking Backdrop -->
           <div class="relative">
-            <!-- Backdrop penutup penuh: klik di mana saja menutup menu TANPA menekan tombol kalkulator di bawahnya -->
             <div
               x-show="showMenuDrawer"
               x-cloak
@@ -196,7 +206,7 @@
               type="button"
               @click="showMenuDrawer = !showMenuDrawer"
               aria-label="Menu Opsi dan Pengaturan"
-              class="relative z-50 flex min-h-[38px] min-w-[42px] items-center justify-center rounded-xl border border-slate-300 bg-white px-2.5 text-slate-900 hover:bg-slate-100 dark:border-[#2e3345] dark:bg-[#1c202c] dark:text-slate-100 dark:hover:bg-[#252a39]"
+              class="relative z-50 flex min-h-[38px] min-w-[40px] items-center justify-center rounded-xl border border-slate-300 bg-white px-2 text-slate-900 hover:bg-slate-100 dark:border-[#2e3345] dark:bg-[#1c202c] dark:text-slate-100 dark:hover:bg-[#252a39]"
             >
               <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
                 <path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/>
@@ -221,7 +231,6 @@
               </div>
 
               <div class="space-y-1.5">
-                <!-- 1. Update ke Sheets -->
                 <button
                   type="button"
                   @click="showMenuDrawer = false; uploadPendingToSheets()"
@@ -249,7 +258,6 @@
                   </div>
                 </button>
 
-                <!-- 2. Tarik Master -->
                 <button
                   type="button"
                   @click="showMenuDrawer = false; syncMaster()"
@@ -260,12 +268,11 @@
                   <div class="flex-1">
                     <div class="text-xs font-black text-slate-900 dark:text-white" x-text="isSyncingMaster ? 'Sedang Menarik Master...' : 'Tarik Master Terbaru'"></div>
                     <p class="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                      Ambil harga barang, daftar pelanggan, kamus alias &amp; data utang dari Sheets.
+                      Ambil harga barang, profil pelanggan, Top 30 THR, alias &amp; utang dari Sheets.
                     </p>
                   </div>
                 </button>
 
-                <!-- 3. Backup / Restore JSON -->
                 <button
                   type="button"
                   @click="showMenuDrawer = false; showBackupModal = true"
@@ -280,7 +287,6 @@
                   </div>
                 </button>
 
-                <!-- 4. Mode Tampilan: Light Mode / Dark Mode (tepat di bawah Backup / Restore JSON) -->
                 <button
                   type="button"
                   @click="toggleTheme()"
@@ -303,7 +309,6 @@
                   </div>
                 </button>
 
-                <!-- 5. Pengaturan Koneksi -->
                 <button
                   type="button"
                   @click="showMenuDrawer = false; showSettingsModal = true"
@@ -334,7 +339,7 @@
       </div>
     </header>
 
-    <!-- ==================== LAYAR 1: JUALAN UTAMA (FIT 100% LAYAR TABLET TANPA SCROLL) ==================== -->
+    <!-- ==================== LAYAR 1: KASIR UTAMA (8 TOMBOL GRID 4x2 + NUMPAD) ==================== -->
     <main
       x-show="activeScreen === 'kasir'"
       class="mx-auto flex w-full max-w-[1600px] flex-1 flex-col p-2.5 lg:min-h-0 lg:overflow-hidden lg:p-3"
@@ -356,250 +361,291 @@
       </div>
 
       <div class="grid flex-1 grid-cols-1 gap-3 lg:min-h-0 lg:grid-cols-12">
-        <!-- KOLOM KIRI (~42% lebar = 5/12 kolom): 6 Baris Pas Tinggi Layar -->
-        <section class="grid grid-cols-1 gap-2 lg:col-span-5 lg:h-full lg:min-h-0 lg:grid-rows-6">
-          <!-- Baris 1: 4 Kartu Produk -->
-          <div class="grid min-h-[60px] grid-cols-4 gap-2 lg:h-full lg:min-h-0">
-            <button
-              type="button"
-              @click="selectProduct('Telur (K)')"
-              class="flex h-full min-h-0 flex-col items-center justify-center rounded-2xl px-2 py-1 text-center transition active:scale-95"
-              :class="
-                selectedProductName === 'Telur (K)'
-                  ? 'border-2 border-blue-700 bg-blue-50 shadow-[inset_4px_0_0_0_#1d4ed8] dark:border-slate-100 dark:bg-[#1a1d28] dark:shadow-[inset_4px_0_0_0_#f8fafc]'
-                  : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#14161f] dark:hover:border-slate-500'
-              "
-            >
-              <span class="text-[11px] font-medium leading-tight text-slate-600 dark:text-slate-300">Telur</span>
-              <span class="text-sm font-extrabold leading-tight text-slate-900 dark:text-white">Kecil</span>
-            </button>
+        <!-- KOLOM KIRI (~42% lebar = 5/12 kolom): 8 Tombol SKU (4x2) + Chip Pelanggan + 5 Baris Status -->
+        <section class="flex flex-col gap-1.5 lg:col-span-5 lg:h-full lg:min-h-0">
+          <!-- Grid 8 Tombol (4 Kolom x 2 Baris) -->
+          <div class="grid shrink-0 grid-cols-4 gap-1.5">
+            <!-- Baris Atas: 4 Varian Telur -->
+            <template x-for="btn in kasirGrid.telurRow" :key="btn.code">
+              <button
+                type="button"
+                @click="selectProduct(btn.code)"
+                class="flex min-h-[48px] flex-col items-center justify-center rounded-xl px-1.5 py-1 text-center transition active:scale-95"
+                :class="
+                  selectedProductName === btn.code
+                    ? 'border-2 border-blue-700 bg-blue-50 shadow-[inset_3px_0_0_0_#1d4ed8] dark:border-slate-100 dark:bg-[#1a1d28] dark:shadow-[inset_3px_0_0_0_#f8fafc]'
+                    : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#14161f] dark:hover:border-slate-500'
+                "
+              >
+                <span class="text-[10px] font-semibold leading-tight text-slate-500 dark:text-slate-400" x-text="btn.shortTop"></span>
+                <span class="text-xs font-black leading-tight text-slate-900 dark:text-white" x-text="btn.shortBottom"></span>
+              </button>
+            </template>
 
-            <button
-              type="button"
-              @click="selectProduct('Telur (S)')"
-              class="flex h-full min-h-0 flex-col items-center justify-center rounded-2xl px-2 py-1 text-center transition active:scale-95"
-              :class="
-                selectedProductName === 'Telur (S)'
-                  ? 'border-2 border-blue-700 bg-blue-50 shadow-[inset_4px_0_0_0_#1d4ed8] dark:border-slate-100 dark:bg-[#1a1d28] dark:shadow-[inset_4px_0_0_0_#f8fafc]'
-                  : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#14161f] dark:hover:border-slate-500'
-              "
-            >
-              <span class="text-[11px] font-medium leading-tight text-slate-600 dark:text-slate-300">Telur</span>
-              <span class="text-sm font-extrabold leading-tight text-slate-900 dark:text-white">Sedang</span>
-            </button>
+            <!-- Baris Bawah: 3 Tahu + 1 Tombol Ganda (Telur (P) / Tahu (G)) -->
+            <template x-for="btn in kasirGrid.tahuRow" :key="btn.code">
+              <button
+                type="button"
+                @click="selectProduct(btn.code)"
+                class="flex min-h-[48px] flex-col items-center justify-center rounded-xl px-1.5 py-1 text-center transition active:scale-95"
+                :class="
+                  selectedProductName === btn.code
+                    ? 'border-2 border-blue-700 bg-blue-50 shadow-[inset_3px_0_0_0_#1d4ed8] dark:border-slate-100 dark:bg-[#1a1d28] dark:shadow-[inset_3px_0_0_0_#f8fafc]'
+                    : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#14161f] dark:hover:border-slate-500'
+                "
+              >
+                <span class="text-[10px] font-semibold leading-tight text-amber-700 dark:text-amber-300/90" x-text="btn.shortTop"></span>
+                <span class="text-xs font-black leading-tight text-slate-900 dark:text-white" x-text="btn.shortBottom"></span>
+              </button>
+            </template>
 
+            <!-- Tombol ke-8: Pilihan Ganda Telur (P) / Tahu (G) -->
             <button
               type="button"
-              @click="selectProduct('Telur (B)')"
-              class="flex h-full min-h-0 flex-col items-center justify-center rounded-2xl px-2 py-1 text-center transition active:scale-95"
+              @click="openDualProductPicker()"
+              class="flex min-h-[48px] flex-col items-center justify-center rounded-xl px-1.5 py-1 text-center transition active:scale-95"
               :class="
-                selectedProductName === 'Telur (B)'
-                  ? 'border-2 border-blue-700 bg-blue-50 shadow-[inset_4px_0_0_0_#1d4ed8] dark:border-slate-100 dark:bg-[#1a1d28] dark:shadow-[inset_4px_0_0_0_#f8fafc]'
-                  : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#14161f] dark:hover:border-slate-500'
+                isDualProductSelected
+                  ? 'border-2 border-blue-700 bg-blue-50 shadow-[inset_3px_0_0_0_#1d4ed8] dark:border-slate-100 dark:bg-[#1a1d28] dark:shadow-[inset_3px_0_0_0_#f8fafc]'
+                  : 'border border-dashed border-slate-400 bg-slate-50 hover:border-slate-500 dark:border-[#424962] dark:bg-[#161925] dark:hover:border-slate-400'
               "
             >
-              <span class="text-[11px] font-medium leading-tight text-slate-600 dark:text-slate-300">Telur</span>
-              <span class="text-sm font-extrabold leading-tight text-slate-900 dark:text-white">Besar</span>
-            </button>
-
-            <button
-              type="button"
-              @click="openOtherProductsPicker()"
-              class="flex h-full min-h-0 flex-col items-center justify-center rounded-2xl px-2 py-1 text-center transition active:scale-95"
-              :class="
-                isOtherProductSelected
-                  ? 'border-2 border-blue-700 bg-blue-50 shadow-[inset_4px_0_0_0_#1d4ed8] dark:border-slate-100 dark:bg-[#1a1d28] dark:shadow-[inset_4px_0_0_0_#f8fafc]'
-                  : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#14161f] dark:hover:border-slate-500'
-              "
-            >
-              <span class="text-[10px] font-bold uppercase leading-tight tracking-wider text-slate-500 dark:text-slate-400">LAINNYA</span>
               <span
-                class="mt-0.5 text-sm font-extrabold leading-tight text-slate-900 dark:text-white"
-                x-text="isOtherProductSelected ? selectedProductName : 'Tahu'"
+                class="text-[10px] font-bold leading-tight"
+                :class="isDualProductSelected ? 'text-blue-700 dark:text-[#9db7f5]' : 'text-slate-500 dark:text-slate-400'"
+                x-text="isDualProductSelected ? dualButtonInfo.shortTop : 'Telur(P)/Tahu(G)'"
+              ></span>
+              <span
+                class="text-xs font-black leading-tight text-slate-900 dark:text-white"
+                x-text="isDualProductSelected ? dualButtonInfo.shortBottom + ' ▾' : 'Pilih ▾'"
               ></span>
             </button>
           </div>
 
-          <!-- Baris 2: INPUT TERKINI (Butir / Bungkus) -->
-          <div
-            @click="setActiveInput('qty')"
-            role="button"
-            tabindex="0"
-            class="flex min-h-[58px] cursor-pointer items-center justify-between rounded-2xl px-4 py-2 transition lg:h-full lg:min-h-0"
-            :class="
-              activeInput === 'qty'
-                ? 'border-2 border-blue-600 bg-blue-50/70 dark:border-[#93b4f6] dark:bg-[#191c28]'
-                : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#14161f] dark:hover:border-slate-500'
-            "
-          >
-            <div>
-              <div class="text-xs font-semibold tracking-wide text-slate-600 dark:text-slate-300">
-                INPUT TERKINI (<span x-text="isSelectedTelur ? 'Butir' : 'Bungkus'"></span>)
-              </div>
-              <div
-                x-show="isSelectedTelur && qty > 0"
+          <!-- Bar Pelanggan 1-Tap (Ringkas, tanpa mengurangi ukuran numpad) -->
+          <div class="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5 dark:border-[#2e3242] dark:bg-[#14161f]">
+            <button
+              type="button"
+              @click="openCustomerPicker()"
+              class="flex min-w-0 flex-1 items-center gap-2 text-left"
+            >
+              <span class="text-xs font-bold text-slate-500 dark:text-slate-400">👤</span>
+              <span
+                class="truncate text-xs font-extrabold"
+                :class="customerName && customerName !== '-' ? 'text-blue-700 dark:text-[#9db7f5]' : 'text-slate-600 dark:text-slate-300'"
+                x-text="customerName && customerName !== '-' ? customerName : 'Pelanggan Umum (-)'"
+              ></span>
+              <span
+                x-show="customerLocked"
                 x-cloak
-                class="text-[11px] font-bold text-blue-700 dark:text-[#93b4f6]"
-                x-text="eggConversionText"
-              ></div>
-            </div>
-            <div class="text-right font-mono text-lg font-black text-slate-900 dark:text-white xl:text-xl">
-              <span x-text="qty"></span>
-              <span x-text="isSelectedTelur ? ' Butir' : ' Bungkus'"></span>
+                class="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-800 dark:bg-[#2a3859] dark:text-[#b8ccf8]"
+              >
+                🔒
+              </span>
+            </button>
+            <div class="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                @click="openCustomerPicker()"
+                class="min-h-[28px] rounded-lg border border-slate-300 bg-slate-100 px-2 text-[11px] font-extrabold text-slate-800 hover:bg-slate-200 dark:border-[#32374a] dark:bg-[#1e2230] dark:text-slate-200"
+              >
+                Pilih
+              </button>
+              <button
+                type="button"
+                x-show="customerName && customerName !== '-'"
+                x-cloak
+                @click="setAnonymousCustomer()"
+                class="min-h-[28px] rounded-lg border border-slate-300 bg-slate-100 px-2 text-[11px] font-bold text-slate-700 hover:bg-slate-200 dark:border-[#32374a] dark:bg-[#1e2230] dark:text-slate-300"
+                title="Tanpa Nama (-)"
+              >
+                (-)
+              </button>
             </div>
           </div>
 
-          <!-- Baris 3: TOTAL BELANJA -->
-          <div
-            @click="setActiveInput('total')"
-            role="button"
-            tabindex="0"
-            class="relative flex min-h-[58px] cursor-pointer items-center justify-between overflow-hidden rounded-2xl px-4 py-2 transition lg:h-full lg:min-h-0"
-            :class="
-              activeInput === 'total'
-                ? 'border-2 border-blue-600 bg-blue-50/80 dark:border-[#93b4f6] dark:bg-[#1d2130]'
-                : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#292d3d] dark:bg-[#1a1d28] dark:hover:border-slate-500'
-            "
-          >
-            <span class="absolute bottom-2 left-0 top-2 w-1.5 rounded-r-full bg-blue-600 dark:bg-[#a5c0f9]"></span>
-
-            <div class="flex flex-wrap items-center gap-2 pl-2">
-              <span class="text-xs font-bold tracking-wide text-slate-700 dark:text-slate-300">TOTAL BELANJA</span>
-              <span
-                x-show="isPriceOverridden"
-                x-cloak
-                class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
-              >
-                DIEDIT
-              </span>
-              <div
-                x-show="activeInput === 'total' || isPriceOverridden"
-                x-cloak
-                class="flex items-center gap-1"
-                @click.stop
-              >
-                <button
-                  type="button"
-                  @click="adjustTotalQuick(-1000)"
-                  class="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-800 hover:bg-slate-300 dark:bg-[#262b3d] dark:text-slate-200 dark:hover:bg-[#32384f]"
-                >
-                  -1rb
-                </button>
-                <button
-                  type="button"
-                  @click="adjustTotalQuick(1000)"
-                  class="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-800 hover:bg-slate-300 dark:bg-[#262b3d] dark:text-slate-200 dark:hover:bg-[#32384f]"
-                >
-                  +1rb
-                </button>
-                <button
-                  type="button"
-                  x-show="isPriceOverridden"
-                  @click="resetTotalOverride()"
-                  class="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-800 dark:bg-rose-900/60 dark:text-rose-200"
-                >
-                  Reset
-                </button>
-              </div>
-            </div>
-
-            <div class="text-right">
-              <div
-                class="font-mono text-xl font-black text-blue-700 dark:text-[#9db7f5] xl:text-2xl"
-                x-text="formatRupiah(pricing.finalTotal)"
-              ></div>
-              <div
-                x-show="isPriceOverridden"
-                x-cloak
-                class="text-[10px] font-semibold text-slate-500 dark:text-slate-400"
-                x-text="'Saran: ' + formatRupiah(pricing.suggestedTotal)"
-              ></div>
-            </div>
-          </div>
-
-          <!-- Baris 4: TUNAI -->
-          <div
-            @click="setActiveInput('cash')"
-            role="button"
-            tabindex="0"
-            class="flex min-h-[58px] cursor-pointer items-center justify-between rounded-2xl px-4 py-2 transition lg:h-full lg:min-h-0"
-            :class="
-              activeInput === 'cash'
-                ? 'border-2 border-blue-600 bg-blue-50/70 dark:border-[#93b4f6] dark:bg-[#191c28]'
-                : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#14161f] dark:hover:border-slate-500'
-            "
-          >
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="text-xs font-semibold tracking-wide text-slate-700 dark:text-slate-300">TUNAI</span>
-              <span
-                x-show="!cashTouched && pricing.finalTotal > 0"
-                x-cloak
-                class="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300"
-              >
-                AUTO PAS
-              </span>
-              <div
-                x-show="pricing.finalTotal > 0"
-                x-cloak
-                class="flex items-center gap-1"
-                @click.stop
-              >
-                <button
-                  type="button"
-                  @click="setCashExactQuick()"
-                  class="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200 hover:bg-emerald-100 dark:border-transparent dark:bg-[#222738] dark:text-emerald-300 dark:hover:bg-[#2c3247]"
-                >
-                  Pas
-                </button>
-                <button
-                  type="button"
-                  @click="setCashZeroQuick()"
-                  class="rounded bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 border border-rose-200 hover:bg-rose-100 dark:border-transparent dark:bg-[#222738] dark:text-rose-300 dark:hover:bg-[#2c3247]"
-                >
-                  Ngutang (0)
-                </button>
-              </div>
-            </div>
-
+          <!-- 5 Baris Status (Mengisi sisa tinggi kolom kiri secara proporsional) -->
+          <div class="grid flex-1 grid-cols-1 gap-1.5 lg:min-h-0 lg:grid-rows-5">
+            <!-- Baris 1: INPUT TERKINI -->
             <div
-              class="font-mono text-lg font-black xl:text-xl"
-              :class="cashTouched ? 'text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-300'"
-              x-text="cashDisplayValue"
-            ></div>
-          </div>
+              @click="setActiveInput('qty')"
+              role="button"
+              tabindex="0"
+              class="flex min-h-[52px] cursor-pointer items-center justify-between rounded-2xl px-4 py-1.5 transition lg:h-full lg:min-h-0"
+              :class="
+                activeInput === 'qty'
+                  ? 'border-2 border-blue-600 bg-blue-50/70 dark:border-[#93b4f6] dark:bg-[#191c28]'
+                  : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#14161f] dark:hover:border-slate-500'
+              "
+            >
+              <div>
+                <div class="text-xs font-semibold tracking-wide text-slate-600 dark:text-slate-300">
+                  INPUT TERKINI (<span x-text="isSelectedTelur ? 'Butir' : 'Bungkus'"></span>)
+                </div>
+                <div
+                  x-show="isSelectedTelur && qty > 0"
+                  x-cloak
+                  class="text-[11px] font-bold text-blue-700 dark:text-[#93b4f6]"
+                  x-text="eggConversionText"
+                ></div>
+              </div>
+              <div class="text-right font-mono text-lg font-black text-slate-900 dark:text-white xl:text-xl">
+                <span x-text="qty"></span>
+                <span x-text="isSelectedTelur ? ' Butir' : ' Bungkus'"></span>
+              </div>
+            </div>
 
-          <!-- Baris 5: HUTANG -->
-          <div
-            class="flex min-h-[56px] items-center justify-between rounded-2xl border px-4 py-2 lg:h-full lg:min-h-0"
-            :class="
-              debtAmountPreview > 0
-                ? 'border-rose-400 bg-rose-50 dark:border-rose-500/70 dark:bg-rose-950/30'
-                : 'border-slate-300 bg-white dark:border-[#2e3242] dark:bg-[#14161f]'
-            "
-          >
-            <span class="text-xs font-semibold tracking-wide text-slate-700 dark:text-slate-300">HUTANG</span>
-            <span
-              class="font-mono text-lg font-black text-rose-600 dark:text-[#e57373] xl:text-xl"
-              x-text="formatRupiah(debtAmountPreview)"
-            ></span>
-          </div>
+            <!-- Baris 2: TOTAL BELANJA -->
+            <div
+              @click="setActiveInput('total')"
+              role="button"
+              tabindex="0"
+              class="relative flex min-h-[52px] cursor-pointer items-center justify-between overflow-hidden rounded-2xl px-4 py-1.5 transition lg:h-full lg:min-h-0"
+              :class="
+                activeInput === 'total'
+                  ? 'border-2 border-blue-600 bg-blue-50/80 dark:border-[#93b4f6] dark:bg-[#1d2130]'
+                  : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#292d3d] dark:bg-[#1a1d28] dark:hover:border-slate-500'
+              "
+            >
+              <span class="absolute bottom-2 left-0 top-2 w-1.5 rounded-r-full bg-blue-600 dark:bg-[#a5c0f9]"></span>
 
-          <!-- Baris 6: KEMBALIAN -->
-          <div
-            class="flex min-h-[56px] items-center justify-between rounded-2xl border border-purple-200 bg-purple-100 px-4 py-2 dark:border-transparent dark:bg-[#52374f] lg:h-full lg:min-h-0"
-          >
-            <span class="text-xs font-bold tracking-wide text-purple-950 dark:text-slate-100">KEMBALIAN</span>
-            <span
-              class="font-mono text-lg font-black text-purple-950 dark:text-white xl:text-xl"
-              x-text="formatRupiah(changeAmountPreview)"
-            ></span>
+              <div class="flex flex-wrap items-center gap-2 pl-2">
+                <span class="text-xs font-bold tracking-wide text-slate-700 dark:text-slate-300">TOTAL BELANJA</span>
+                <span
+                  x-show="isPriceOverridden"
+                  x-cloak
+                  class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
+                >
+                  DIEDIT
+                </span>
+                <div
+                  x-show="activeInput === 'total' || isPriceOverridden"
+                  x-cloak
+                  class="flex items-center gap-1"
+                  @click.stop
+                >
+                  <button
+                    type="button"
+                    @click="adjustTotalQuick(-1000)"
+                    class="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-800 hover:bg-slate-300 dark:bg-[#262b3d] dark:text-slate-200 dark:hover:bg-[#32384f]"
+                  >
+                    -1rb
+                  </button>
+                  <button
+                    type="button"
+                    @click="adjustTotalQuick(1000)"
+                    class="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-800 hover:bg-slate-300 dark:bg-[#262b3d] dark:text-slate-200 dark:hover:bg-[#32384f]"
+                  >
+                    +1rb
+                  </button>
+                  <button
+                    type="button"
+                    x-show="isPriceOverridden"
+                    @click="resetTotalOverride()"
+                    class="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-800 dark:bg-rose-900/60 dark:text-rose-200"
+                  >
+                    Reset
+                  </button>
+                </div>
+              </div>
+
+              <div class="text-right">
+                <div
+                  class="font-mono text-xl font-black text-blue-700 dark:text-[#9db7f5] xl:text-2xl"
+                  x-text="formatRupiah(pricing.finalTotal)"
+                ></div>
+                <div
+                  x-show="isPriceOverridden"
+                  x-cloak
+                  class="text-[10px] font-semibold text-slate-500 dark:text-slate-400"
+                  x-text="'Saran: ' + formatRupiah(pricing.suggestedTotal)"
+                ></div>
+              </div>
+            </div>
+
+            <!-- Baris 3: TUNAI -->
+            <div
+              @click="setActiveInput('cash')"
+              role="button"
+              tabindex="0"
+              class="flex min-h-[52px] cursor-pointer items-center justify-between rounded-2xl px-4 py-1.5 transition lg:h-full lg:min-h-0"
+              :class="
+                activeInput === 'cash'
+                  ? 'border-2 border-blue-600 bg-blue-50/70 dark:border-[#93b4f6] dark:bg-[#191c28]'
+                  : 'border border-slate-300 bg-white hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#14161f] dark:hover:border-slate-500'
+              "
+            >
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-xs font-semibold tracking-wide text-slate-700 dark:text-slate-300">TUNAI</span>
+                <span
+                  x-show="!cashTouched && pricing.finalTotal > 0"
+                  x-cloak
+                  class="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300"
+                >
+                  AUTO PAS
+                </span>
+                <div
+                  x-show="pricing.finalTotal > 0"
+                  x-cloak
+                  class="flex items-center gap-1"
+                  @click.stop
+                >
+                  <button
+                    type="button"
+                    @click="setCashExactQuick()"
+                    class="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-transparent dark:bg-[#222738] dark:text-emerald-300 dark:hover:bg-[#2c3247]"
+                  >
+                    Pas
+                  </button>
+                  <button
+                    type="button"
+                    @click="setCashZeroQuick()"
+                    class="rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-100 dark:border-transparent dark:bg-[#222738] dark:text-rose-300 dark:hover:bg-[#2c3247]"
+                  >
+                    Ngutang (0)
+                  </button>
+                </div>
+              </div>
+
+              <div
+                class="font-mono text-lg font-black xl:text-xl"
+                :class="cashTouched ? 'text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-300'"
+                x-text="cashDisplayValue"
+              ></div>
+            </div>
+
+            <!-- Baris 4: HUTANG -->
+            <div
+              class="flex min-h-[50px] items-center justify-between rounded-2xl border px-4 py-1.5 lg:h-full lg:min-h-0"
+              :class="
+                debtAmountPreview > 0
+                  ? 'border-rose-400 bg-rose-50 dark:border-rose-500/70 dark:bg-rose-950/30'
+                  : 'border-slate-300 bg-white dark:border-[#2e3242] dark:bg-[#14161f]'
+              "
+            >
+              <span class="text-xs font-semibold tracking-wide text-slate-700 dark:text-slate-300">HUTANG</span>
+              <span
+                class="font-mono text-lg font-black text-rose-600 dark:text-[#e57373] xl:text-xl"
+                x-text="formatRupiah(debtAmountPreview)"
+              ></span>
+            </div>
+
+            <!-- Baris 5: KEMBALIAN -->
+            <div
+              class="flex min-h-[50px] items-center justify-between rounded-2xl border border-purple-200 bg-purple-100 px-4 py-1.5 dark:border-transparent dark:bg-[#52374f] lg:h-full lg:min-h-0"
+            >
+              <span class="text-xs font-bold tracking-wide text-purple-950 dark:text-slate-100">KEMBALIAN</span>
+              <span
+                class="font-mono text-lg font-black text-purple-950 dark:text-white xl:text-xl"
+                x-text="formatRupiah(changeAmountPreview)"
+              ></span>
+            </div>
           </div>
         </section>
 
-        <!-- KOLOM KANAN (~58% lebar = 7/12 kolom): Numpad + ENTER Pas Tinggi Layar -->
+        <!-- KOLOM KANAN (~58% lebar = 7/12 kolom): Numpad Raksasa + ENTER -->
         <section class="flex flex-col gap-2 lg:col-span-7 lg:h-full lg:min-h-0">
           <div class="grid flex-1 grid-cols-4 grid-rows-4 gap-2 lg:min-h-0">
-            <!-- Row 1: 7 8 9 Backspace -->
             <button
               type="button"
               @click="pressDigit('7')"
@@ -632,7 +678,6 @@
               </svg>
             </button>
 
-            <!-- Row 2: 4 5 6 CE -->
             <button
               type="button"
               @click="pressDigit('4')"
@@ -662,7 +707,6 @@
               CE
             </button>
 
-            <!-- Row 3: 1 2 3 1/2 RAK -->
             <button
               type="button"
               @click="pressDigit('1')"
@@ -691,7 +735,6 @@
               x-text="sideTopLabel"
             ></button>
 
-            <!-- Row 4: 00 0 000 RAK -->
             <button
               type="button"
               @click="pressDigit('00')"
@@ -726,7 +769,6 @@
             </button>
           </div>
 
-          <!-- Row 5: Tombol ENTER Raksasa (Selalu terlihat tanpa scroll) -->
           <button
             type="button"
             @click="pressEnter()"
@@ -745,7 +787,6 @@
       x-cloak
       class="mx-auto w-full max-w-[1400px] flex-1 space-y-4 p-4"
     >
-      <!-- Ringkasan Hari Ini / Tanggal Sticky -->
       <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <div class="rounded-2xl border border-slate-300 bg-white p-3.5 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
           <div class="text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">
@@ -787,7 +828,6 @@
         </div>
       </div>
 
-      <!-- Filter & Pencarian -->
       <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-3 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
         <div class="flex flex-wrap items-center gap-2">
           <button
@@ -844,7 +884,6 @@
         </div>
       </div>
 
-      <!-- Daftar Transaksi -->
       <div class="space-y-2">
         <template x-if="filteredHistoryList.length === 0">
           <div class="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm font-semibold text-slate-500 dark:border-[#2e3242] dark:bg-[#14161f] dark:text-slate-400">
@@ -931,7 +970,6 @@
       class="mx-auto w-full max-w-[1400px] flex-1 p-4"
     >
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <!-- Daftar Pelanggan Berutang -->
         <section class="space-y-3 lg:col-span-7">
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
             <div>
@@ -999,7 +1037,6 @@
           </div>
         </section>
 
-        <!-- Form Bayar Utang -->
         <section class="lg:col-span-5">
           <div class="rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
             <template x-if="!selectedDebtCustomer">
@@ -1138,57 +1175,623 @@
       </div>
     </main>
 
-    <!-- ==================== MODAL PILIH PRODUK LAINNYA ==================== -->
+    <!-- ==================== LAYAR 5: PELANGGAN (DINAMIS + OFFLINE-FIRST) ==================== -->
+    <main
+      x-show="activeScreen === 'pelanggan'"
+      x-cloak
+      class="mx-auto w-full max-w-[1400px] flex-1 space-y-3 p-4"
+    >
+      <!-- Kontrol Atas: Search, Filter Chips, Sort, & + Pelanggan Baru -->
+      <div class="space-y-3 rounded-2xl border border-slate-300 bg-white p-3.5 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-black text-slate-900 dark:text-white">
+              Profil Pelanggan &amp; Bonus Loyalitas
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              Gabungan data <code>Monitoring_Loyalitas</code>, Arsip Utang, Pelanggan Lokal, dan overlay transaksi pending.
+            </p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              @click="syncMaster()"
+              :disabled="isSyncingMaster"
+              class="min-h-[42px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-extrabold text-slate-800 hover:bg-slate-200 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
+            >
+              🔄 Refresh Sheets
+            </button>
+            <button
+              type="button"
+              @click="openNewCustomerModal()"
+              class="min-h-[42px] rounded-xl bg-blue-600 px-4 text-xs font-black text-white shadow hover:bg-blue-700 dark:bg-[#b8ccf8] dark:text-[#172554] dark:hover:bg-[#c8d8fb]"
+            >
+              + Pelanggan Baru
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            x-model="pelangganSearch"
+            placeholder="Cari nama resmi, ciri fisik, atau alias..."
+            class="min-h-[44px] flex-1 min-w-[220px] rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-bold text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:placeholder:text-slate-500 dark:focus:border-[#93b4f6]"
+          />
+
+          <select
+            x-model="pelangganSort"
+            aria-label="Urutkan pelanggan"
+            class="min-h-[44px] rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-extrabold text-slate-800 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-200"
+          >
+            <option value="omzet">Urut: Omzet Tertinggi</option>
+            <option value="laba">Urut: Kontribusi Laba</option>
+            <option value="closest_bonus">Urut: Paling Dekat Bonus</option>
+            <option value="inactive">Urut: Paling Lama Tidak Datang</option>
+            <option value="name">Urut: Nama A–Z</option>
+          </select>
+        </div>
+
+        <!-- Filter Chips 1-Tap -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            @click="pelangganFilter = 'all'"
+            class="min-h-[36px] rounded-xl px-3 text-xs font-extrabold transition"
+            :class="pelangganFilter === 'all' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
+          >
+            Semua (<span x-text="mergedCustomerProfiles.length"></span>)
+          </button>
+          <button
+            type="button"
+            @click="pelangganFilter = 'bonus'"
+            class="min-h-[36px] rounded-xl px-3 text-xs font-extrabold transition"
+            :class="pelangganFilter === 'bonus' ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
+          >
+            🎁 Berhak Bonus
+          </button>
+          <button
+            type="button"
+            @click="pelangganFilter = 'debt'"
+            class="min-h-[36px] rounded-xl px-3 text-xs font-extrabold transition"
+            :class="pelangganFilter === 'debt' ? 'bg-rose-600 text-white dark:bg-rose-500 dark:text-white' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
+          >
+            💳 Punya Utang
+          </button>
+          <button
+            type="button"
+            @click="pelangganFilter = 'vip'"
+            class="min-h-[36px] rounded-xl px-3 text-xs font-extrabold transition"
+            :class="pelangganFilter === 'vip' ? 'bg-amber-500 text-slate-950' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
+          >
+            👑 VIP / Aktif
+          </button>
+          <button
+            type="button"
+            @click="pelangganFilter = 'thr'"
+            class="min-h-[36px] rounded-xl px-3 text-xs font-extrabold transition"
+            :class="pelangganFilter === 'thr' ? 'bg-indigo-700 text-white dark:bg-[#324a7d]' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
+          >
+            🏆 Top 30 THR
+          </button>
+        </div>
+      </div>
+
+      <!-- Daftar Kartu Pelanggan -->
+      <template x-if="filteredCustomerProfiles.length === 0">
+        <div class="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm font-semibold text-slate-500 dark:border-[#2e3242] dark:bg-[#14161f] dark:text-slate-400">
+          Belum ada data pelanggan cocok. Tekan <strong>🔄 Refresh Sheets</strong> saat online atau klik <strong>+ Pelanggan Baru</strong>.
+        </div>
+      </template>
+
+      <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <template x-for="p in filteredCustomerProfiles" :key="p.id">
+          <div
+            @click="openCustomerDetail(p)"
+            role="button"
+            tabindex="0"
+            class="flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-300 bg-white p-3.5 shadow-sm transition hover:border-blue-500 dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none dark:hover:border-[#93b4f6]"
+          >
+            <div>
+              <!-- Baris Nama & Badges -->
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="truncate text-base font-black text-slate-900 dark:text-white" x-text="p.nama"></span>
+                    <span
+                      x-show="p.thrRank !== null"
+                      class="rounded-md bg-indigo-100 px-1.5 py-0.5 text-[10px] font-black text-indigo-800 dark:bg-[#324a7d] dark:text-[#dbe7ff]"
+                      x-text="'🏆 #' + p.thrRank"
+                    ></span>
+                    <span
+                      x-show="p.isLocalOnly"
+                      class="rounded-md bg-sky-100 px-1.5 py-0.5 text-[10px] font-extrabold text-sky-800 dark:bg-sky-900/60 dark:text-sky-300"
+                    >
+                      Lokal
+                    </span>
+                    <span
+                      x-show="p.isDebtArchive"
+                      class="rounded-md bg-slate-200 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                    >
+                      Arsip Utang
+                    </span>
+                    <span
+                      x-show="p.pendingCount > 0"
+                      class="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-black text-amber-900 dark:bg-amber-500/20 dark:text-amber-300"
+                      x-text="'+' + p.pendingCount + ' pending'"
+                    ></span>
+                  </div>
+
+                  <!-- Hint Alias / Ciri Fisik -->
+                  <div
+                    x-show="p.aliasList.length > 0 || p.aliasNote"
+                    class="mt-0.5 truncate text-[11px] font-semibold text-blue-700 dark:text-[#9db7f5]"
+                  >
+                    <span x-text="p.aliasList.map(a => a.lama).concat(p.aliasNote ? [p.aliasNote] : []).join(' · ')"></span>
+                  </div>
+                </div>
+
+                <!-- Badge Utang Merah -->
+                <span
+                  x-show="p.sisaUtang > 0"
+                  class="shrink-0 rounded-lg bg-rose-100 px-2 py-1 font-mono text-xs font-black text-rose-700 dark:bg-rose-950/70 dark:text-[#e57373]"
+                  x-text="'Utang: ' + formatRupiah(p.sisaUtang)"
+                ></span>
+              </div>
+
+              <!-- Status Loyalitas & Bonus Badge -->
+              <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                <span
+                  class="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-[#11131a] dark:text-slate-300"
+                  x-text="p.statusLoyalitas"
+                ></span>
+
+                <span
+                  x-show="p.bonus.isEligibleBonus"
+                  class="rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-black text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
+                >
+                  🎁 BERHAK BONUS
+                </span>
+                <span
+                  x-show="p.isBonusGiven"
+                  class="rounded-md bg-teal-100 px-2 py-0.5 text-[10px] font-extrabold text-teal-800 dark:bg-teal-900/50 dark:text-teal-300"
+                >
+                  ✅ Sudah Diberi
+                </span>
+                <span
+                  x-show="p.isEligibleNotGiven"
+                  class="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900 dark:bg-amber-500/20 dark:text-amber-300"
+                >
+                  ⚠️ Belum Diberi
+                </span>
+
+                <span
+                  x-show="p.isInactiveWarning"
+                  class="rounded-md bg-orange-100 px-2 py-0.5 text-[10px] font-extrabold text-orange-800 dark:bg-orange-950/60 dark:text-orange-300"
+                  x-text="p.daysSinceLast + ' hari lalu'"
+                ></span>
+              </div>
+
+              <!-- 2 Progress Bar Mini Bonus -->
+              <div class="mt-2.5 grid grid-cols-2 gap-2 text-[11px]">
+                <div>
+                  <div class="mb-0.5 flex justify-between font-bold text-slate-600 dark:text-slate-400">
+                    <span>🥚 Telur</span>
+                    <span class="font-mono" x-text="p.bonus.telurQty + ' / 300 btr'"></span>
+                  </div>
+                  <div class="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-[#11131a]">
+                    <div
+                      class="h-full rounded-full transition-all"
+                      :class="p.bonus.telurQty >= 300 ? 'bg-emerald-500' : 'bg-blue-500 dark:bg-[#93b4f6]'"
+                      :style="'width: ' + p.bonus.telurPercent + '%'"
+                    ></div>
+                  </div>
+                </div>
+                <div>
+                  <div class="mb-0.5 flex justify-between font-bold text-slate-600 dark:text-slate-400">
+                    <span>🟨 Tahu</span>
+                    <span class="font-mono" x-text="p.bonus.tahuQty + ' / 50 bks'"></span>
+                  </div>
+                  <div class="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-[#11131a]">
+                    <div
+                      class="h-full rounded-full transition-all"
+                      :class="p.bonus.tahuQty >= 50 ? 'bg-emerald-500' : 'bg-amber-500'"
+                      :style="'width: ' + p.bonus.tahuPercent + '%'"
+                    ></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Footer Metrik Ringkas -->
+            <div class="mt-3 grid grid-cols-4 gap-1 border-t border-slate-200 pt-2 text-[11px] dark:border-[#252938]">
+              <div>
+                <div class="text-slate-500 dark:text-slate-400">Datang</div>
+                <div class="font-bold text-slate-900 dark:text-white" x-text="p.frekuensiHari + ' hari'"></div>
+              </div>
+              <div>
+                <div class="text-slate-500 dark:text-slate-400">Omzet</div>
+                <div class="font-mono font-bold text-blue-700 dark:text-[#9db7f5]" x-text="formatRupiah(p.totalOmzet)"></div>
+              </div>
+              <div>
+                <div class="text-slate-500 dark:text-slate-400">Laba</div>
+                <div class="font-mono font-bold text-teal-700 dark:text-teal-300" x-text="formatRupiah(p.kontribusiLaba)"></div>
+              </div>
+              <div class="text-right">
+                <div class="text-slate-500 dark:text-slate-400">Terakhir</div>
+                <div class="font-bold text-slate-800 dark:text-slate-200" x-text="p.terakhirBelanja ? formatDisplayDate(p.terakhirBelanja) : '-'"></div>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </main>
+
+    <!-- ==================== MODAL PILIHAN GANDA: TELUR (P) / TAHU (G) ==================== -->
     <div
-      x-show="showOtherProductsModal"
+      x-show="showDualProductModal"
       x-cloak
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 dark:bg-black/75"
     >
       <div
-        @click.outside="showOtherProductsModal = false"
-        class="w-full max-w-lg rounded-3xl border border-slate-300 bg-white p-5 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
+        @click.outside="showDualProductModal = false"
+        class="w-full max-w-md rounded-3xl border border-slate-300 bg-white p-5 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
       >
         <div class="mb-4 flex items-center justify-between">
           <div>
-            <h3 class="text-base font-black text-slate-900 dark:text-white">Pilih Produk Lainnya</h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400">Tahu (Bungkus) &amp; Varian Telur Lainnya</p>
+            <h3 class="text-base font-black text-slate-900 dark:text-white">Pilih Barang Khusus</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Telur Pecah (Butir) atau Tahu Gilingan (Bungkus)</p>
           </div>
           <button
             type="button"
-            @click="showOtherProductsModal = false"
+            @click="showDualProductModal = false"
             class="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 text-sm font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
           >
             ✕
           </button>
         </div>
 
-        <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          <template x-for="item in otherProducts" :key="'other-' + item.name">
+        <div class="grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            @click="selectProduct('Telur (P)')"
+            class="flex min-h-[104px] flex-col items-start justify-between rounded-2xl border p-4 text-left transition active:scale-95"
+            :class="
+              selectedProductName === 'Telur (P)'
+                ? 'border-2 border-blue-700 bg-blue-50 dark:border-slate-100 dark:bg-[#252c40]'
+                : 'border-slate-300 bg-slate-50 hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#12141c] dark:hover:border-slate-500'
+            "
+          >
+            <div>
+              <div class="text-xs font-bold text-slate-500 dark:text-slate-400">Telur (P)</div>
+              <div class="mt-0.5 text-base font-black text-slate-900 dark:text-white">Telur Pecah</div>
+            </div>
+            <div class="font-mono text-xs font-bold text-blue-700 dark:text-[#9db7f5]">
+              Rp30.000/rak · Rp1.000/btr
+            </div>
+          </button>
+
+          <button
+            type="button"
+            @click="selectProduct('Tahu (G)')"
+            class="flex min-h-[104px] flex-col items-start justify-between rounded-2xl border p-4 text-left transition active:scale-95"
+            :class="
+              selectedProductName === 'Tahu (G)'
+                ? 'border-2 border-blue-700 bg-blue-50 dark:border-slate-100 dark:bg-[#252c40]'
+                : 'border-slate-300 bg-slate-50 hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#12141c] dark:hover:border-slate-500'
+            "
+          >
+            <div>
+              <div class="text-xs font-bold text-amber-700 dark:text-amber-300">Tahu (G)</div>
+              <div class="mt-0.5 text-base font-black text-slate-900 dark:text-white">Tahu Gilingan</div>
+            </div>
+            <div class="font-mono text-xs font-bold text-blue-700 dark:text-[#9db7f5]">
+              Rp10.000/bks (Modal Rp0)
+            </div>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL PILIH PELANGGAN CEPAT DI KASIR ==================== -->
+    <div
+      x-show="showCustomerPickerModal"
+      x-cloak
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 dark:bg-black/75"
+    >
+      <div
+        @click.outside="showCustomerPickerModal = false"
+        class="w-full max-w-lg rounded-3xl border border-slate-300 bg-white p-5 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
+      >
+        <div class="mb-3 flex items-center justify-between">
+          <h3 class="text-base font-black text-slate-900 dark:text-white">👤 Pilih Identitas Pelanggan</h3>
+          <button
+            type="button"
+            @click="showCustomerPickerModal = false"
+            class="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 text-sm font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="flex gap-2">
+          <input
+            type="text"
+            x-model="customerPickerQuery"
+            @keydown.enter.prevent="useTypedPickerCustomer()"
+            placeholder="Ketik nama resmi, ciri fisik, atau alias..."
+            class="min-h-[48px] flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:focus:border-[#93b4f6]"
+          />
+          <button
+            type="button"
+            @click="setAnonymousCustomer()"
+            class="min-h-[48px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-extrabold text-slate-800 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
+          >
+            Tanpa Nama (-)
+          </button>
+        </div>
+
+        <div class="mt-3 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <template x-for="sug in pickerSuggestions" :key="'pick-' + sug.name + sug.aliasHint">
             <button
               type="button"
-              @click="selectProduct(item.name)"
-              class="flex min-h-[72px] flex-col items-start justify-between rounded-2xl border p-3 text-left transition active:scale-95"
-              :class="
-                selectedProductName === item.name
-                  ? 'border-2 border-blue-700 bg-blue-50 dark:border-slate-100 dark:bg-[#252c40]'
-                  : 'border-slate-300 bg-slate-50 hover:border-slate-400 dark:border-[#2e3242] dark:bg-[#12141c] dark:hover:border-slate-500'
-              "
+              @click="pickCustomerFromModal(sug.name)"
+              class="flex min-h-[48px] w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-left hover:border-blue-500 dark:border-[#262a3a] dark:bg-[#12141c] dark:hover:border-[#93b4f6]"
             >
-              <div class="flex w-full items-center justify-between">
-                <span class="text-sm font-black text-slate-900 dark:text-white" x-text="item.name"></span>
-                <span
-                  class="rounded px-1.5 py-0.5 text-[10px] font-bold"
-                  :class="item.jenis === 'Tahu' ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300' : 'bg-indigo-100 text-indigo-800 dark:bg-[#324a7d] dark:text-[#b8ccf8]'"
-                  x-text="item.jenis"
-                ></span>
+              <div>
+                <div class="text-sm font-black text-slate-900 dark:text-white" x-text="sug.name"></div>
+                <div x-show="sug.aliasHint" class="text-[11px] font-semibold text-blue-700 dark:text-[#9db7f5]" x-text="sug.aliasHint"></div>
               </div>
-              <span
-                class="mt-1 font-mono text-xs font-bold text-blue-700 dark:text-[#9db7f5]"
-                x-text="item.jenis === 'Tahu' ? formatRupiah(item.jualRakBks) + '/bks' : formatRupiah(item.jualRakBks) + '/rak'"
-              ></span>
+              <span x-show="sug.note" class="text-[11px] text-slate-500 dark:text-slate-400" x-text="sug.note"></span>
             </button>
           </template>
         </div>
+
+        <button
+          type="button"
+          x-show="customerPickerQuery.trim().length > 0"
+          @click="useTypedPickerCustomer()"
+          class="mt-3 min-h-[48px] w-full rounded-xl bg-blue-600 px-4 text-sm font-black text-white dark:bg-[#b8ccf8] dark:text-[#172554]"
+        >
+          Gunakan Nama "<span x-text="customerPickerQuery.trim()"></span>"
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL + PELANGGAN BARU ==================== -->
+    <div
+      x-show="showNewCustomerModal"
+      x-cloak
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 dark:bg-black/75"
+    >
+      <div
+        @click.outside="showNewCustomerModal = false"
+        class="w-full max-w-lg rounded-3xl border border-slate-300 bg-white p-5 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
+      >
+        <div class="mb-4 flex items-center justify-between">
+          <h3 class="text-lg font-black text-slate-900 dark:text-white">+ Pelanggan Baru (Lokal)</h3>
+          <button
+            type="button"
+            @click="showNewCustomerModal = false"
+            class="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 text-sm font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+              Nama Pelanggan (Wajib)
+            </label>
+            <input
+              type="text"
+              x-model="newCustomerForm.nama"
+              placeholder="Contoh: Mas Ari"
+              class="min-h-[48px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:focus:border-[#93b4f6]"
+            />
+          </div>
+
+          <!-- Peringatan Fuzzy Match Duplikat -->
+          <div
+            x-show="similarNewCustomerWarnings.length > 0"
+            x-cloak
+            class="rounded-xl border border-amber-400 bg-amber-50 p-3 text-xs dark:border-amber-500/60 dark:bg-amber-950/40"
+          >
+            <div class="font-extrabold text-amber-900 dark:text-amber-300">
+              ⚠️ Nama mirip ditemukan — apakah orang yang sama?
+            </div>
+            <div class="mt-1.5 flex flex-wrap gap-1.5">
+              <template x-for="sim in similarNewCustomerWarnings" :key="sim.nama">
+                <button
+                  type="button"
+                  @click="openExistingFromFuzzy(sim.nama)"
+                  class="rounded-lg border border-amber-400 bg-white px-2.5 py-1 font-bold text-amber-950 hover:bg-amber-100 dark:border-amber-500/50 dark:bg-[#1c1f2c] dark:text-amber-200"
+                >
+                  <span x-text="sim.nama"></span>
+                  <span x-show="sim.hint" class="text-[10px] opacity-80" x-text="' (' + sim.hint + ')'"></span>
+                </button>
+              </template>
+            </div>
+          </div>
+
+          <div>
+            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+              Catatan Ciri Fisik / Alias (Opsional)
+            </label>
+            <input
+              type="text"
+              x-model="newCustomerForm.aliasNote"
+              placeholder="Contoh: Motor Jupiter Merah / Topi Biru"
+              class="min-h-[48px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:focus:border-[#93b4f6]"
+            />
+          </div>
+
+          <div>
+            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+              Nomor WhatsApp (Opsional)
+            </label>
+            <input
+              type="tel"
+              x-model="newCustomerForm.whatsapp"
+              placeholder="Contoh: 081234567890"
+              class="min-h-[48px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:focus:border-[#93b4f6]"
+            />
+          </div>
+
+          <button
+            type="button"
+            @click="saveNewCustomer()"
+            class="mt-2 min-h-[52px] w-full rounded-2xl bg-blue-600 text-sm font-black text-white shadow hover:bg-blue-700 dark:bg-[#b8ccf8] dark:text-[#172554]"
+          >
+            💾 Simpan Pelanggan Lokal
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL DETAIL PROFIL PELANGGAN ==================== -->
+    <div
+      x-show="showCustomerDetailModal && selectedCustomerDetail"
+      x-cloak
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 dark:bg-black/75"
+    >
+      <div
+        @click.outside="showCustomerDetailModal = false"
+        class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-slate-300 bg-white p-5 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
+      >
+        <template x-if="selectedCustomerDetail">
+          <div class="space-y-4">
+            <div class="flex items-start justify-between border-b border-slate-200 pb-3 dark:border-[#2a2e3e]">
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <h3 class="text-lg font-black text-slate-900 dark:text-white" x-text="selectedCustomerDetail.nama"></h3>
+                  <span
+                    x-show="selectedCustomerDetail.thrRank !== null"
+                    class="rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-black text-indigo-800 dark:bg-[#324a7d] dark:text-[#dbe7ff]"
+                    x-text="'🏆 Top THR #' + selectedCustomerDetail.thrRank"
+                  ></span>
+                </div>
+                <div class="mt-1 flex flex-wrap gap-1.5 text-xs">
+                  <span class="rounded bg-slate-100 px-2 py-0.5 font-bold text-slate-700 dark:bg-[#11131a] dark:text-slate-300" x-text="selectedCustomerDetail.statusLoyalitas"></span>
+                  <span
+                    x-show="selectedCustomerDetail.sisaUtang > 0"
+                    class="rounded bg-rose-100 px-2 py-0.5 font-mono font-black text-rose-700 dark:bg-rose-950/70 dark:text-[#e57373]"
+                    x-text="'Sisa Utang: ' + formatRupiah(selectedCustomerDetail.sisaUtang)"
+                  ></span>
+                </div>
+              </div>
+              <button
+                type="button"
+                @click="showCustomerDetailModal = false"
+                class="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 text-sm font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
+              >
+                ✕
+              </button>
+            </div>
+
+            <!-- Ringkasan Statistik -->
+            <div class="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+              <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-[#2a2e3e] dark:bg-[#12141c]">
+                <div class="text-slate-500 dark:text-slate-400">Omzet</div>
+                <div class="font-mono text-sm font-black text-blue-700 dark:text-[#9db7f5]" x-text="formatRupiah(selectedCustomerDetail.totalOmzet)"></div>
+              </div>
+              <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-[#2a2e3e] dark:bg-[#12141c]">
+                <div class="text-slate-500 dark:text-slate-400">Kontribusi Laba</div>
+                <div class="font-mono text-sm font-black text-teal-700 dark:text-teal-300" x-text="formatRupiah(selectedCustomerDetail.kontribusiLaba)"></div>
+              </div>
+              <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-[#2a2e3e] dark:bg-[#12141c]">
+                <div class="text-slate-500 dark:text-slate-400">Frekuensi</div>
+                <div class="text-sm font-black text-slate-900 dark:text-white" x-text="selectedCustomerDetail.frekuensiHari + ' hari'"></div>
+              </div>
+              <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-[#2a2e3e] dark:bg-[#12141c]">
+                <div class="text-slate-500 dark:text-slate-400">Terakhir</div>
+                <div class="text-sm font-black text-slate-900 dark:text-white" x-text="selectedCustomerDetail.terakhirBelanja ? formatDisplayDate(selectedCustomerDetail.terakhirBelanja) : '-'"></div>
+              </div>
+            </div>
+
+            <!-- Info Bonus & Kamus Alias -->
+            <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-1.5 dark:border-[#2a2e3e] dark:bg-[#12141c]">
+              <div>
+                <strong>Telur:</strong> <span x-text="selectedCustomerDetail.bonus.telurQty + ' / 300 btr'"></span> ·
+                <strong>Tahu:</strong> <span x-text="selectedCustomerDetail.bonus.tahuQty + ' / 50 bks'"></span>
+              </div>
+              <div>
+                <strong>Info Bonus (Sheets):</strong> <span x-text="selectedCustomerDetail.infoHakBonus"></span>
+              </div>
+              <div>
+                <strong>Status Bonus (Sheets):</strong> <span x-text="selectedCustomerDetail.statusPemberianBonus"></span>
+              </div>
+              <div x-show="selectedCustomerDetail.aliasList.length > 0">
+                <strong>Kamus Alias (Sheets):</strong>
+                <span x-text="selectedCustomerDetail.aliasList.map(a => a.lama + (a.catatan ? ' (' + a.catatan + ')' : '')).join(', ')"></span>
+              </div>
+            </div>
+
+            <!-- Catatan Lokal (Editable) -->
+            <div class="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-[#2a2e3e] dark:bg-[#12141c]">
+              <div class="text-xs font-extrabold uppercase text-slate-500 dark:text-slate-400">Catatan Lokal Tablet</div>
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  x-model="detailEditForm.aliasNote"
+                  placeholder="Ciri fisik / alias lokal"
+                  class="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+                />
+                <input
+                  type="tel"
+                  x-model="detailEditForm.whatsapp"
+                  placeholder="Nomor WA (opsional)"
+                  class="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+                />
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    x-model="detailEditForm.bonusGivenLocal"
+                    class="h-4 w-4 rounded border-slate-400"
+                  />
+                  Tandai Lokal: Bonus Sudah Diberikan
+                </label>
+                <button
+                  type="button"
+                  @click="saveCustomerDetailLocal()"
+                  class="min-h-[36px] rounded-xl bg-slate-800 px-3 text-xs font-bold text-white dark:bg-[#324a7d]"
+                >
+                  Simpan Catatan
+                </button>
+              </div>
+            </div>
+
+            <!-- Tombol Aksi Langsung -->
+            <div class="flex flex-wrap gap-2">
+              <button
+                type="button"
+                @click="startTransactionForCustomer(selectedCustomerDetail)"
+                class="min-h-[48px] flex-1 rounded-2xl bg-blue-600 px-4 text-sm font-black text-white shadow hover:bg-blue-700 dark:bg-[#b8ccf8] dark:text-[#172554]"
+              >
+                🛒 Transaksi Baru
+              </button>
+              <button
+                type="button"
+                x-show="selectedCustomerDetail.sisaUtang > 0"
+                @click="goToDebtPaymentForCustomer(selectedCustomerDetail)"
+                class="min-h-[48px] flex-1 rounded-2xl bg-amber-500 px-4 text-sm font-black text-slate-950 shadow hover:bg-amber-400"
+              >
+                💳 Catat Pelunasan
+              </button>
+              <button
+                type="button"
+                x-show="selectedCustomerDetail.sisaUtang > 0 && (detailEditForm.whatsapp || selectedCustomerDetail.whatsapp)"
+                @click="copyWaReminder(selectedCustomerDetail)"
+                class="min-h-[48px] rounded-2xl border border-emerald-500 bg-emerald-50 px-4 text-xs font-black text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+              >
+                💬 Salin Pengingat WA
+              </button>
+            </div>
+          </div>
+        </template>
       </div>
     </div>
 
@@ -1218,7 +1821,6 @@
           </button>
         </div>
 
-        <!-- Rincian Belanja -->
         <div class="mb-4 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs dark:border-[#2a2e3e] dark:bg-[#12141c]">
           <div class="mb-1.5 font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">Rincian Belanja:</div>
           <div class="flex items-center justify-between text-sm font-black text-slate-900 dark:text-white">
@@ -1253,7 +1855,6 @@
           </div>
         </div>
 
-        <!-- Nama Pelanggan (Opsional) + Autocomplete Kamus Alias -->
         <div class="mb-4">
           <div class="mb-1.5 flex items-center justify-between">
             <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
@@ -1264,7 +1865,7 @@
               @click="setAnonymousCustomer()"
               class="rounded-lg border border-slate-300 bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-800 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
             >
-              Pelanggan Umum (-)
+              Tanpa Nama (-)
             </button>
           </div>
           <div class="relative">
@@ -1305,7 +1906,7 @@
               </span>
             </template>
             <template x-if="!matchedAliasHint">
-              <span class="text-slate-500 dark:text-slate-400">Mendukung Kamus Alias dari Google Sheets</span>
+              <span class="text-slate-500 dark:text-slate-400">Mendukung Kamus Alias &amp; Pelanggan Lokal</span>
             </template>
             <button
               x-show="customerLocked"
@@ -1318,7 +1919,6 @@
           </div>
         </div>
 
-        <!-- Metode Pembayaran -->
         <div class="mb-5">
           <label class="mb-1.5 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
             Metode Pembayaran
@@ -1340,7 +1940,6 @@
           </div>
         </div>
 
-        <!-- Tombol Simpan -->
         <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
           <button
             type="button"
@@ -1424,7 +2023,7 @@
             </div>
             <div class="mt-1">
               <strong>Data Lokal:</strong>
-              <span x-text="products.length + ' SKU · ' + customers.length + ' Pelanggan · ' + aliases.length + ' Alias · ' + debts.length + ' Utang'"></span>
+              <span x-text="products.length + ' SKU · ' + mergedCustomerProfiles.length + ' Pelanggan · ' + aliases.length + ' Alias · ' + debts.length + ' Utang'"></span>
             </div>
           </div>
 
@@ -1482,7 +2081,7 @@
           <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-[#2a2e3e] dark:bg-[#12141c]">
             <h4 class="text-sm font-extrabold text-slate-900 dark:text-white">1. Export Backup ke Tablet</h4>
             <p class="mt-1 text-xs text-slate-600 dark:text-slate-400">
-              Mengunduh seluruh antrean pending, riwayat terkirim, master SKU/pelanggan, dan pengaturan lokal sebagai file <code>.json</code>.
+              Mengunduh seluruh antrean pending, riwayat terkirim, profil &amp; pelanggan lokal, master SKU, dan pengaturan sebagai file <code>.json</code>.
             </p>
             <label class="mt-2.5 flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
               <input

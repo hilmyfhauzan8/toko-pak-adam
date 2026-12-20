@@ -1,7 +1,13 @@
 /**
- * Pencarian pelanggan cerdas berbasis Nama Resmi & Kamus Alias.
+ * Pencarian pelanggan cerdas berbasis Nama Resmi, Pelanggan Lokal, & Kamus Alias.
  */
-export function searchCustomerSuggestions(query, customers = [], aliases = [], limit = 8) {
+export function searchCustomerSuggestions(
+  query,
+  customers = [],
+  aliases = [],
+  limit = 8,
+  localCustomers = []
+) {
   const q = String(query || "").trim().toLowerCase();
   const results = [];
   const seen = new Set();
@@ -33,7 +39,25 @@ export function searchCustomerSuggestions(query, customers = [], aliases = [], l
     }
   }
 
-  // 2. Cek daftar Nama Resmi dari Monitoring_Loyalitas
+  // 2. Cek pelanggan lokal (termasuk catatan ciri lokal)
+  for (const lc of localCustomers) {
+    const clean = String(lc?.nama || "").trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    const note = String(lc.aliasNote || "").trim();
+    if (!q || key.includes(q) || note.toLowerCase().includes(q)) {
+      seen.add(key);
+      results.push({
+        name: clean,
+        aliasHint: note ? `Ciri: ${note}` : "Pelanggan Lokal",
+        note: lc.whatsapp || "",
+        source: "local"
+      });
+    }
+  }
+
+  // 3. Cek daftar Nama Resmi dari Monitoring_Loyalitas
   for (const name of customers) {
     const clean = String(name || "").trim();
     if (!clean) continue;
@@ -42,7 +66,6 @@ export function searchCustomerSuggestions(query, customers = [], aliases = [], l
 
     if (!q || key.includes(q)) {
       seen.add(key);
-      // Cari apakah ada alias untuk nama resmi ini
       const relatedAlias = aliases.find(
         (a) => String(a.resmi || "").trim().toLowerCase() === key
       );
@@ -152,4 +175,340 @@ export function aggregateCustomerDebts(
   }
 
   return list.sort((a, b) => b.effectiveRemaining - a.effectiveRemaining);
+}
+
+/**
+ * Hitung progress bonus (Telur target 300 btr = bonus 5 btr, Tahu target 50 bks = bonus 1 bks).
+ */
+export function computeBonusProgress(totalTelur = 0, totalTahu = 0) {
+  const telurQty = Math.max(0, Number(totalTelur) || 0);
+  const tahuQty = Math.max(0, Number(totalTahu) || 0);
+
+  const telurCycles = Math.floor(telurQty / 300);
+  const tahuCycles = Math.floor(tahuQty / 50);
+
+  const telurDisplayQty = telurQty >= 300 ? 300 : telurQty;
+  const tahuDisplayQty = tahuQty >= 50 ? 50 : tahuQty;
+
+  const telurPercent = Math.min(100, Math.round((telurQty / 300) * 100));
+  const tahuPercent = Math.min(100, Math.round((tahuQty / 50) * 100));
+
+  const isEligibleBonus = telurQty >= 300 || tahuQty >= 50;
+  const closestRatio = isEligibleBonus
+    ? 1 + Math.max(telurQty / 300, tahuQty / 50)
+    : Math.max((telurQty % 300) / 300, (tahuQty % 50) / 50);
+
+  return {
+    telurQty,
+    tahuQty,
+    telurCycles,
+    tahuCycles,
+    telurDisplayQty,
+    tahuDisplayQty,
+    telurPercent,
+    tahuPercent,
+    isEligibleBonus,
+    closestRatio
+  };
+}
+
+/**
+ * Normalisasi ejaan Indonesia untuk deteksi kemiripan nama (fuzzy match).
+ */
+export function normalizeFuzzyName(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/ie/g, "i")
+    .replace(/oe/g, "u")
+    .replace(/dj/g, "j")
+    .replace(/tj/g, "c")
+    .replace(/(.)\1+/g, "$1");
+}
+
+function levenshtein(a, b) {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + cost
+      );
+    }
+  }
+  return dp[m][n];
+}
+
+/**
+ * Cek kemiripan nama pelanggan baru terhadap daftar pelanggan & Kamus Alias untuk mencegah duplikat.
+ */
+export function findSimilarCustomers(inputName, existingNames = [], aliases = []) {
+  const raw = String(inputName || "").trim();
+  if (raw.length < 2) return [];
+  const normInput = normalizeFuzzyName(raw);
+  const rawLower = raw.toLowerCase();
+  const matches = [];
+  const seen = new Set();
+
+  const checkCandidate = (name, hint = "") => {
+    const clean = String(name || "").trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+
+    const normCand = normalizeFuzzyName(clean);
+    const exactSame = key === rawLower;
+    const normalizedSame = normCand === normInput;
+    const dist = levenshtein(normInput, normCand);
+    const threshold = normInput.length >= 6 ? 2 : 1;
+    const containsMatch =
+      normInput.length >= 4 &&
+      (normCand.includes(normInput) || normInput.includes(normCand));
+
+    if (exactSame || normalizedSame || dist <= threshold || containsMatch) {
+      seen.add(key);
+      matches.push({
+        nama: clean,
+        hint,
+        exact: exactSame,
+        distance: exactSame ? 0 : normalizedSame ? 0.5 : dist
+      });
+    }
+  };
+
+  for (const name of existingNames) {
+    checkCandidate(name);
+  }
+  for (const a of aliases) {
+    if (a.lama) {
+      checkCandidate(a.resmi, `Alias: ${a.lama}`);
+    }
+  }
+
+  return matches.sort((a, b) => a.distance - b.distance).slice(0, 4);
+}
+
+function diffDaysBetweenIso(fromIso, toIso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fromIso || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(toIso || ""))) {
+    return null;
+  }
+  const [fy, fm, fd] = fromIso.split("-").map(Number);
+  const [ty, tm, td] = toIso.split("-").map(Number);
+  const fromUtc = Date.UTC(fy, fm - 1, fd);
+  const toUtc = Date.UTC(ty, tm - 1, td);
+  return Math.floor((toUtc - fromUtc) / 86400000);
+}
+
+/**
+ * Gabungkan customerProfiles (Sheets), arsip utang (Utang Lama / Baru), pelanggan lokal,
+ * Top 30 THR, Kamus Alias, dan overlay real-time transaksi pending lokal.
+ */
+export function buildMergedCustomerProfiles({
+  customerProfiles = [],
+  syncedDebts = [],
+  localCustomers = [],
+  aliases = [],
+  topThr = [],
+  pendingTransactions = [],
+  referenceDateStr = ""
+}) {
+  const map = new Map();
+
+  const ensureEntry = (name) => {
+    const clean = String(name || "").trim();
+    const key = clean.toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, {
+        id: key,
+        nama: clean,
+        frekuensiHari: 0,
+        totalTelur: 0,
+        totalTahu: 0,
+        infoHakBonus: "-",
+        statusPemberianBonus: "-",
+        totalOmzet: 0,
+        kontribusiLaba: 0,
+        terakhirBelanja: "",
+        sheetsLastDate: "",
+        statusLoyalitas: "🆕 Baru / Sekali Beli",
+        syncedDebt: 0,
+        pendingDebt: 0,
+        pendingPayments: 0,
+        sisaUtang: 0,
+        pendingCount: 0,
+        pendingDates: new Set(),
+        isFromSheets: false,
+        isDebtArchive: false,
+        isLocalOnly: false,
+        thrRank: null,
+        aliasList: [],
+        aliasNote: "",
+        whatsapp: "",
+        bonusGivenLocal: false
+      });
+    }
+    return map.get(key);
+  };
+
+  // 1. Profil dari Monitoring_Loyalitas!A3:K
+  for (const p of customerProfiles) {
+    if (!p || !p.nama) continue;
+    const entry = ensureEntry(p.nama);
+    entry.isFromSheets = true;
+    entry.frekuensiHari = Number(p.frekuensiHari) || 0;
+    entry.totalTelur = Number(p.totalTelur) || 0;
+    entry.totalTahu = Number(p.totalTahu) || 0;
+    entry.infoHakBonus = String(p.infoHakBonus || "-").trim();
+    entry.statusPemberianBonus = String(p.statusPemberianBonus || "-").trim();
+    entry.totalOmzet = Number(p.totalOmzet) || 0;
+    entry.kontribusiLaba = Number(p.kontribusiLaba) || 0;
+    entry.terakhirBelanja = String(p.terakhirBelanja || "").trim();
+    entry.sheetsLastDate = entry.terakhirBelanja;
+    entry.statusLoyalitas = String(p.statusLoyalitas || "-").trim();
+  }
+
+  // 2. Pelanggan dari tabel Utang (Piutang Baru & Arsip Utang Lama 2023-2025)
+  for (const d of syncedDebts) {
+    if (!d || !d.nama || Number(d.sisa) <= 0) continue;
+    const entry = ensureEntry(d.nama);
+    entry.syncedDebt += Number(d.sisa) || 0;
+    if (!entry.isFromSheets && d.jenis === "Utang Lama") {
+      entry.isDebtArchive = true;
+      entry.statusLoyalitas = "Arsip Utang";
+    }
+  }
+
+  // 3. Pelanggan Lokal dari IndexedDB (aliasNote, WA, bonusGivenLocal)
+  for (const lc of localCustomers) {
+    if (!lc || !lc.nama) continue;
+    const entry = ensureEntry(lc.nama);
+    if (!entry.isFromSheets && !entry.isDebtArchive) {
+      entry.isLocalOnly = true;
+      entry.statusLoyalitas = "🆕 Baru (Lokal)";
+    }
+    entry.aliasNote = String(lc.aliasNote || "").trim();
+    entry.whatsapp = String(lc.whatsapp || "").trim();
+    entry.bonusGivenLocal = Boolean(lc.bonusGivenLocal);
+  }
+
+  // 4. Kamus Alias dari Monitoring_Loyalitas!S3:U
+  for (const a of aliases) {
+    const resmi = String(a.resmi || "").trim();
+    const lama = String(a.lama || "").trim();
+    if (!resmi || !lama) continue;
+    const entry = map.get(resmi.toLowerCase());
+    if (entry) {
+      entry.aliasList.push({
+        lama,
+        catatan: String(a.catatan || "").trim()
+      });
+    }
+  }
+
+  // 5. Peringkat Top 30 THR (Monitoring_Loyalitas!M13:Q42)
+  for (const t of topThr) {
+    if (!t || !t.nama) continue;
+    const entry = map.get(String(t.nama).trim().toLowerCase());
+    if (entry) {
+      entry.thrRank = Number(t.rank) || null;
+    }
+  }
+
+  // 6. Overlay Real-Time Transaksi Pending Lokal
+  for (const tx of pendingTransactions) {
+    if (!tx || tx.sync_status !== "pending") continue;
+    const cust = String(tx.customer_name || "").trim();
+    if (!cust || cust === "-") continue;
+
+    const entry = ensureEntry(cust);
+    if (!entry.isFromSheets && !entry.isDebtArchive) {
+      entry.isLocalOnly = true;
+      if (entry.statusLoyalitas === "🆕 Baru / Sekali Beli") {
+        entry.statusLoyalitas = "🆕 Baru (Lokal)";
+      }
+    }
+    entry.pendingCount += 1;
+
+    if (tx.category === "Penjualan") {
+      entry.totalOmzet += Number(tx.final_total) || 0;
+      entry.kontribusiLaba += Number(tx.net_profit) || 0;
+      const itemLow = String(tx.item_name || "").toLowerCase();
+      if (itemLow.includes("telur")) {
+        entry.totalTelur += Number(tx.qty) || 0;
+      } else if (itemLow.includes("tahu")) {
+        entry.totalTahu += Number(tx.qty) || 0;
+      }
+      entry.pendingDebt += Number(tx.remaining_debt) || 0;
+      if (tx.tx_date) {
+        if (!entry.terakhirBelanja || tx.tx_date > entry.terakhirBelanja) {
+          entry.terakhirBelanja = tx.tx_date;
+        }
+        entry.pendingDates.add(tx.tx_date);
+      }
+    } else if (tx.category === "Pelunasan Utang") {
+      entry.pendingPayments += Number(tx.paid_amount) || 0;
+    }
+  }
+
+  // 7. Finalisasi metrik turunan
+  return Array.from(map.values()).map((entry) => {
+    const bonus = computeBonusProgress(entry.totalTelur, entry.totalTahu);
+    const sisaUtang = Math.max(
+      0,
+      entry.syncedDebt + entry.pendingDebt - entry.pendingPayments
+    );
+    let extraPendingDays = 0;
+    for (const d of entry.pendingDates) {
+      if (d !== entry.sheetsLastDate) extraPendingDays++;
+    }
+    const frekuensiTotal = entry.isFromSheets
+      ? entry.frekuensiHari + extraPendingDays
+      : Math.max(entry.frekuensiHari, entry.pendingDates.size);
+
+    const isBonusGiven =
+      entry.statusPemberianBonus.startsWith("✅") || entry.bonusGivenLocal;
+    const isEligibleNotGiven = bonus.isEligibleBonus && !isBonusGiven;
+
+    const daysSinceLast = referenceDateStr
+      ? diffDaysBetweenIso(entry.terakhirBelanja, referenceDateStr)
+      : null;
+
+    const isVipOrActive =
+      entry.statusLoyalitas.includes("VIP") ||
+      entry.statusLoyalitas.includes("Langganan Aktif");
+    const isInactiveWarning =
+      isVipOrActive && daysSinceLast !== null && daysSinceLast >= 14;
+
+    const searchBlob = [
+      entry.nama,
+      entry.aliasNote,
+      ...entry.aliasList.map((a) => `${a.lama} ${a.catatan}`)
+    ]
+      .join(" ")
+      .toLowerCase();
+
+    return {
+      ...entry,
+      frekuensiHari: frekuensiTotal,
+      kontribusiLaba: Math.round(entry.kontribusiLaba * 100) / 100,
+      sisaUtang,
+      bonus,
+      isBonusGiven,
+      isEligibleNotGiven,
+      daysSinceLast,
+      isVipOrActive,
+      isInactiveWarning,
+      searchBlob
+    };
+  });
 }

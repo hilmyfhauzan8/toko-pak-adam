@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   DEFAULT_PRODUCTS,
+  KASIR_GRID_BUTTONS,
   calculatePricing,
   buildSaleTransaction,
   buildDebtPaymentTransaction,
@@ -9,7 +10,10 @@ import {
 } from "../src/lib/pricing.js";
 import {
   searchCustomerSuggestions,
-  aggregateCustomerDebts
+  aggregateCustomerDebts,
+  computeBonusProgress,
+  findSimilarCustomers,
+  buildMergedCustomerProfiles
 } from "../src/lib/customers.js";
 import {
   buildBatchUploadPayload,
@@ -63,6 +67,33 @@ describe("Logika Harga & Laba Bersih Toko Pak Adam", () => {
   it("Format tanggal Indonesia menampilkan hari dan dd/mm/yyyy", () => {
     expect(formatIndonesianFullDate("2026-12-15")).toBe("Selasa, 15/12/2026");
     expect(formatIndonesianFullDate("2026-12-20")).toBe("Minggu, 20/12/2026");
+  });
+
+  it("Pemetaan 8 tombol grid (4x2) mencakup seluruh 9 kode SKU resmi spreadsheet", () => {
+    const allGridCodes = [
+      ...KASIR_GRID_BUTTONS.telurRow.map((b) => b.code),
+      ...KASIR_GRID_BUTTONS.tahuRow.map((b) => b.code),
+      ...KASIR_GRID_BUTTONS.dualChoices.map((b) => b.code)
+    ];
+    expect(allGridCodes).toHaveLength(9);
+    expect(allGridCodes).toEqual([
+      "Telur (SK)",
+      "Telur (K)",
+      "Telur (S)",
+      "Telur (B)",
+      "Tahu (K)",
+      "Tahu (B)",
+      "Tahu (KO)",
+      "Telur (P)",
+      "Tahu (G)"
+    ]);
+    allGridCodes.forEach((code) => {
+      expect(findSku(code)).toBeDefined();
+    });
+
+    const telurS = calculatePricing(findSku("Telur (S)"), 30);
+    expect(telurS.suggestedTotal).toBe(50000);
+    expect(telurS.netProfit).toBe(5000);
   });
 });
 
@@ -197,5 +228,132 @@ describe("Kontrak JSON & Batch Upload Anti-CORS", () => {
     expect(result.stoppedEarly).toBe(true);
     expect(result.totalConfirmed).toBe(50);
     expect(confirmedBatches[0]).toHaveLength(50);
+  });
+});
+
+describe("Tab Pelanggan: Bonus Progress, Fuzzy Match, Overlay Pending, & Arsip Utang", () => {
+  it("Kalkulasi progress bonus 300 btr telur & 50 bks tahu", () => {
+    const p1 = computeBonusProgress(150, 25);
+    expect(p1.telurPercent).toBe(50);
+    expect(p1.tahuPercent).toBe(50);
+    expect(p1.isEligibleBonus).toBe(false);
+
+    const p2 = computeBonusProgress(300, 10);
+    expect(p2.telurPercent).toBe(100);
+    expect(p2.telurCycles).toBe(1);
+    expect(p2.isEligibleBonus).toBe(true);
+
+    const p3 = computeBonusProgress(0, 50);
+    expect(p3.tahuPercent).toBe(100);
+    expect(p3.tahuCycles).toBe(1);
+    expect(p3.isEligibleBonus).toBe(true);
+  });
+
+  it("Deteksi kemiripan nama (fuzzy match) mencegah duplikat pelanggan", () => {
+    const existing = ["Mas Ari", "Pak Mandor", "Dg. Nanring"];
+    const aliases = [{ lama: "Jupiter Merah", resmi: "Pak Rudi", catatan: "" }];
+
+    const res1 = findSimilarCustomers("Mas Arie", existing, aliases);
+    expect(res1.length).toBeGreaterThan(0);
+    expect(res1[0].nama).toBe("Mas Ari");
+
+    const res2 = findSimilarCustomers("Dg Nanring", existing, aliases);
+    expect(res2.length).toBeGreaterThan(0);
+    expect(res2[0].nama).toBe("Dg. Nanring");
+  });
+
+  it("Gabungan profil pelanggan + arsip utang + lokal + Top THR + overlay transaksi pending", () => {
+    const customerProfiles = [
+      {
+        no: 1,
+        nama: "Mas Andi",
+        frekuensiHari: 1,
+        totalTelur: 150,
+        totalTahu: 0,
+        infoHakBonus: "Belum",
+        statusPemberianBonus: "-",
+        totalOmzet: 240000,
+        kontribusiLaba: 35000,
+        terakhirBelanja: "2026-12-01",
+        statusLoyalitas: "👑 VIP / Grosir"
+      }
+    ];
+    const syncedDebts = [
+      {
+        jenis: "Utang Lama",
+        tanggal: "26/09/2023",
+        nama: "Dg. Nanring",
+        barang: "Sisa utang",
+        sisa: 205000
+      }
+    ];
+    const localCustomers = [
+      {
+        id: "bu rina",
+        nama: "Bu Rina",
+        aliasNote: "Baju hijau",
+        whatsapp: "0812345",
+        bonusGivenLocal: false
+      }
+    ];
+    const topThr = [
+      { rank: 1, nama: "Mas Andi", omzet: 240000, laba: 35000, frekuensiHari: 1, statusLoyalitas: "👑 VIP / Grosir" }
+    ];
+    const pendingTransactions = [
+      buildSaleTransaction({
+        clientTxId: "ov-1",
+        txDate: "2026-12-20",
+        customerName: "Mas Andi",
+        product: findSku("Telur (K)"),
+        qty: 150, // totalTelur jadi 300 -> berhak bonus!
+        paidAmount: 240000
+      }),
+      buildDebtPaymentTransaction({
+        clientTxId: "ov-2",
+        txDate: "2026-12-20",
+        customerName: "Dg. Nanring",
+        paidAmount: 5000
+      })
+    ];
+
+    const merged = buildMergedCustomerProfiles({
+      customerProfiles,
+      syncedDebts,
+      localCustomers,
+      aliases: [],
+      topThr,
+      pendingTransactions,
+      referenceDateStr: "2026-12-20"
+    });
+
+    const andi = merged.find((p) => p.nama === "Mas Andi");
+    expect(andi.thrRank).toBe(1);
+    expect(andi.pendingCount).toBe(1);
+    expect(andi.totalTelur).toBe(300);
+    expect(andi.totalOmzet).toBe(480000);
+    expect(andi.bonus.isEligibleBonus).toBe(true);
+    expect(andi.frekuensiHari).toBe(2);
+
+    const nanring = merged.find((p) => p.nama === "Dg. Nanring");
+    expect(nanring.isDebtArchive).toBe(true);
+    expect(nanring.sisaUtang).toBe(200000);
+    expect(nanring.pendingCount).toBe(1);
+
+    const rina = merged.find((p) => p.nama === "Bu Rina");
+    expect(rina.isLocalOnly).toBe(true);
+    expect(rina.aliasNote).toBe("Baju hijau");
+
+    // Uji penanda >= 14 hari tidak datang untuk VIP / Aktif tanpa transaksi pending
+    const inactiveCheck = buildMergedCustomerProfiles({
+      customerProfiles,
+      syncedDebts: [],
+      localCustomers: [],
+      aliases: [],
+      topThr: [],
+      pendingTransactions: [],
+      referenceDateStr: "2026-12-20"
+    });
+    expect(inactiveCheck[0].daysSinceLast).toBe(19);
+    expect(inactiveCheck[0].isInactiveWarning).toBe(true);
   });
 });

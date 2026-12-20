@@ -2,6 +2,7 @@ import Alpine from "alpinejs";
 import "./style.css";
 import {
   DEFAULT_PRODUCTS,
+  KASIR_GRID_BUTTONS,
   PAYMENT_METHODS,
   calculatePricing,
   buildSaleTransaction,
@@ -19,6 +20,12 @@ import {
   replaceProducts,
   getCustomers,
   replaceCustomers,
+  getCustomerProfiles,
+  replaceCustomerProfiles,
+  getTopThr,
+  replaceTopThr,
+  getLocalCustomers,
+  upsertLocalCustomer,
   getAliases,
   replaceAliases,
   getDebts,
@@ -41,10 +48,12 @@ import {
 } from "./lib/sync.js";
 import {
   searchCustomerSuggestions,
-  aggregateCustomerDebts
+  aggregateCustomerDebts,
+  findSimilarCustomers,
+  buildMergedCustomerProfiles
 } from "./lib/customers.js";
 
-const MAIN_EGG_SKUS = ["Telur (K)", "Telur (S)", "Telur (B)"];
+const DUAL_SKU_CODES = ["Telur (P)", "Tahu (G)"];
 
 function kasirApp() {
   return {
@@ -54,32 +63,38 @@ function kasirApp() {
     isFullscreen: false,
     theme: "dark", // "dark" | "light"
 
-    // Navigasi layar (sesuai struktur APK: Kasir, Riwayat, Hutang, Stok & Harga)
-    activeScreen: "kasir", // "kasir" | "riwayat" | "hutang" | "stok"
+    // Navigasi layar: "kasir" | "riwayat" | "hutang" | "stok" | "pelanggan"
+    activeScreen: "kasir",
     showMenuDrawer: false,
-    showOtherProductsModal: false,
+    showDualProductModal: false,
+    showCustomerPickerModal: false,
     showConfirmModal: false,
     showSettingsModal: false,
     showBackupModal: false,
+    showNewCustomerModal: false,
+    showCustomerDetailModal: false,
     showSecretKey: false,
 
-    // Sticky Date (untuk input harian maupun input ulang buku catatan lama)
+    // Sticky Date
     stickyDate: getTodayDateString(),
     stickyDateLocked: true,
 
     // Data Master (IndexedDB)
     products: [...DEFAULT_PRODUCTS],
     customers: [],
+    customerProfiles: [],
+    topThr: [],
+    localCustomers: [],
     aliases: [],
     debts: [],
 
     // Transaksi Lokal (IndexedDB)
     allTransactions: [],
 
-    // State Layar Kasir Utama (Numpad & ActiveInput)
+    // State Layar Kasir Utama (8 Tombol Grid 4x2 + Numpad)
     editingTxId: null,
     selectedProductName: "Telur (K)",
-    lastOtherProductName: "Tahu (B)",
+    lastDualProductName: "Telur (P)",
     activeInput: "qty", // "qty" | "total" | "cash"
     qty: 0,
     isPriceOverridden: false,
@@ -89,11 +104,28 @@ function kasirApp() {
     cashInput: 0,
     cashInputFresh: false,
 
-    // State Modal Konfirmasi Transaksi
+    // State Pelanggan & Modal Konfirmasi
     customerName: "",
     customerLocked: false,
     showCustomerSuggestions: false,
+    customerPickerQuery: "",
     paymentMethod: "Tunai",
+
+    // State Tab Pelanggan
+    pelangganSearch: "",
+    pelangganFilter: "all", // "all" | "bonus" | "debt" | "vip" | "thr"
+    pelangganSort: "omzet", // "omzet" | "laba" | "closest_bonus" | "inactive" | "name"
+    newCustomerForm: {
+      nama: "",
+      aliasNote: "",
+      whatsapp: ""
+    },
+    selectedCustomerDetailKey: "",
+    detailEditForm: {
+      aliasNote: "",
+      whatsapp: "",
+      bonusGivenLocal: false
+    },
 
     // State Layar Riwayat
     historyTab: "pending", // "pending" | "synced"
@@ -162,22 +194,40 @@ function kasirApp() {
     },
 
     async loadAllFromDb() {
-      const [products, customers, aliases, debts, transactions] =
-        await Promise.all([
-          getProducts(),
-          getCustomers(),
-          getAliases(),
-          getDebts(),
-          getAllTransactions()
-        ]);
+      const [
+        products,
+        customers,
+        customerProfiles,
+        topThr,
+        localCustomers,
+        aliases,
+        debts,
+        transactions
+      ] = await Promise.all([
+        getProducts(),
+        getCustomers(),
+        getCustomerProfiles(),
+        getTopThr(),
+        getLocalCustomers(),
+        getAliases(),
+        getDebts(),
+        getAllTransactions()
+      ]);
       this.products = products.length > 0 ? products : [...DEFAULT_PRODUCTS];
       this.customers = customers;
+      this.customerProfiles = customerProfiles;
+      this.topThr = topThr;
+      this.localCustomers = localCustomers;
       this.aliases = aliases;
       this.debts = debts;
       this.allTransactions = transactions;
     },
 
-    // --- Computed Getters ---
+    // --- Computed Getters: Produk & Pricing ---
+    get kasirGrid() {
+      return KASIR_GRID_BUTTONS;
+    },
+
     get selectedProduct() {
       return (
         this.products.find((p) => p.name === this.selectedProductName) ||
@@ -186,12 +236,18 @@ function kasirApp() {
       );
     },
 
-    get isOtherProductSelected() {
-      return !MAIN_EGG_SKUS.includes(this.selectedProductName);
+    get isDualProductSelected() {
+      return DUAL_SKU_CODES.includes(this.selectedProductName);
     },
 
-    get otherProducts() {
-      return this.products.filter((p) => !MAIN_EGG_SKUS.includes(p.name));
+    get dualButtonInfo() {
+      const code = this.isDualProductSelected
+        ? this.selectedProductName
+        : this.lastDualProductName;
+      return (
+        KASIR_GRID_BUTTONS.dualChoices.find((d) => d.code === code) ||
+        KASIR_GRID_BUTTONS.dualChoices[0]
+      );
     },
 
     get isSelectedTelur() {
@@ -234,13 +290,42 @@ function kasirApp() {
       return formatEggConversion(this.qty);
     },
 
+    // --- Computed Getters: Pelanggan & Autocomplete ---
     get customerSuggestions() {
       return searchCustomerSuggestions(
         this.customerName,
-        this.customers,
+        this.allKnownCustomerNames,
         this.aliases,
-        8
+        8,
+        this.localCustomers
       );
+    },
+
+    get pickerSuggestions() {
+      return searchCustomerSuggestions(
+        this.customerPickerQuery,
+        this.allKnownCustomerNames,
+        this.aliases,
+        15,
+        this.localCustomers
+      );
+    },
+
+    get allKnownCustomerNames() {
+      const set = new Set();
+      for (const n of this.customers) {
+        if (n) set.add(n);
+      }
+      for (const p of this.customerProfiles) {
+        if (p?.nama) set.add(p.nama);
+      }
+      for (const d of this.debts) {
+        if (d?.nama) set.add(d.nama);
+      }
+      for (const lc of this.localCustomers) {
+        if (lc?.nama) set.add(lc.nama);
+      }
+      return Array.from(set).sort((a, b) => a.localeCompare(b, "id"));
     },
 
     get matchedAliasHint() {
@@ -255,6 +340,77 @@ function kasirApp() {
       );
     },
 
+    get mergedCustomerProfiles() {
+      return buildMergedCustomerProfiles({
+        customerProfiles: this.customerProfiles,
+        syncedDebts: this.debts,
+        localCustomers: this.localCustomers,
+        aliases: this.aliases,
+        topThr: this.topThr,
+        pendingTransactions: this.pendingTransactionsChronological,
+        referenceDateStr: this.stickyDate || getTodayDateString()
+      });
+    },
+
+    get filteredCustomerProfiles() {
+      const q = String(this.pelangganSearch || "").trim().toLowerCase();
+      let list = this.mergedCustomerProfiles;
+
+      if (q) {
+        list = list.filter((p) => p.searchBlob.includes(q));
+      }
+
+      if (this.pelangganFilter === "bonus") {
+        list = list.filter((p) => p.bonus.isEligibleBonus);
+      } else if (this.pelangganFilter === "debt") {
+        list = list.filter((p) => p.sisaUtang > 0);
+      } else if (this.pelangganFilter === "vip") {
+        list = list.filter((p) => p.isVipOrActive);
+      } else if (this.pelangganFilter === "thr") {
+        list = list.filter((p) => p.thrRank !== null);
+      }
+
+      const sorted = [...list];
+      if (this.pelangganSort === "laba") {
+        sorted.sort((a, b) => b.kontribusiLaba - a.kontribusiLaba);
+      } else if (this.pelangganSort === "closest_bonus") {
+        sorted.sort((a, b) => b.bonus.closestRatio - a.bonus.closestRatio);
+      } else if (this.pelangganSort === "inactive") {
+        sorted.sort(
+          (a, b) => (b.daysSinceLast ?? -1) - (a.daysSinceLast ?? -1)
+        );
+      } else if (this.pelangganSort === "name") {
+        sorted.sort((a, b) => a.nama.localeCompare(b.nama, "id"));
+      } else {
+        // Default: Omzet Tertinggi (atau THR rank jika filter THR aktif)
+        if (this.pelangganFilter === "thr") {
+          sorted.sort((a, b) => (a.thrRank ?? 999) - (b.thrRank ?? 999));
+        } else {
+          sorted.sort((a, b) => b.totalOmzet - a.totalOmzet);
+        }
+      }
+
+      return sorted;
+    },
+
+    get similarNewCustomerWarnings() {
+      return findSimilarCustomers(
+        this.newCustomerForm.nama,
+        this.allKnownCustomerNames,
+        this.aliases
+      );
+    },
+
+    get selectedCustomerDetail() {
+      if (!this.selectedCustomerDetailKey) return null;
+      return (
+        this.mergedCustomerProfiles.find(
+          (p) => p.id === this.selectedCustomerDetailKey
+        ) || null
+      );
+    },
+
+    // --- Computed Getters: Riwayat & Hutang ---
     get pendingTransactions() {
       return this.allTransactions
         .filter((t) => t.sync_status === "pending")
@@ -430,16 +586,16 @@ function kasirApp() {
     // --- Product & ActiveInput Selection ---
     selectProduct(name) {
       this.selectedProductName = name;
-      if (!MAIN_EGG_SKUS.includes(name)) {
-        this.lastOtherProductName = name;
+      if (DUAL_SKU_CODES.includes(name)) {
+        this.lastDualProductName = name;
       }
-      this.showOtherProductsModal = false;
+      this.showDualProductModal = false;
       this.isPriceOverridden = false;
       this.activeInput = "qty";
     },
 
-    openOtherProductsPicker() {
-      this.showOtherProductsModal = true;
+    openDualProductPicker() {
+      this.showDualProductModal = true;
     },
 
     setActiveInput(target) {
@@ -451,7 +607,27 @@ function kasirApp() {
       }
     },
 
-    // --- Numpad Input Engine (Mirip APK Android Studio) ---
+    // --- Customer Picker on Kasir ---
+    openCustomerPicker() {
+      this.customerPickerQuery =
+        this.customerName === "-" ? "" : this.customerName;
+      this.showCustomerPickerModal = true;
+    },
+
+    pickCustomerFromModal(name) {
+      this.customerName = name;
+      this.customerLocked = Boolean(name && name !== "-");
+      this.showCustomerPickerModal = false;
+    },
+
+    useTypedPickerCustomer() {
+      const q = String(this.customerPickerQuery || "").trim();
+      this.customerName = q || "-";
+      this.customerLocked = Boolean(q && q !== "-");
+      this.showCustomerPickerModal = false;
+    },
+
+    // --- Numpad Input Engine ---
     pressDigit(digitStr) {
       if (this.activeInput === "qty") {
         const currentStr = this.qty === 0 ? "" : String(this.qty);
@@ -543,7 +719,6 @@ function kasirApp() {
       }
     },
 
-    // Tombol samping biru indigo (1/2 RAK & ✓ RAK saat Qty Telur; adaptif saat Tahu/Tunai/Total)
     pressSideTop() {
       if (this.activeInput === "qty") {
         if (this.isSelectedTelur) {
@@ -562,7 +737,6 @@ function kasirApp() {
         return;
       }
       if (this.activeInput === "cash") {
-        // Ngutang Full (0)
         this.cashTouched = true;
         this.cashInput = 0;
         this.cashInputFresh = false;
@@ -587,7 +761,6 @@ function kasirApp() {
         return;
       }
       if (this.activeInput === "cash") {
-        // Uang Pas (Lunas)
         this.cashTouched = false;
         this.cashInput = this.pricing.finalTotal;
         this.cashInputFresh = false;
@@ -655,6 +828,7 @@ function kasirApp() {
       this.customerName = "-";
       this.customerLocked = false;
       this.showCustomerSuggestions = false;
+      this.showCustomerPickerModal = false;
     },
 
     unlockCustomer() {
@@ -732,16 +906,26 @@ function kasirApp() {
         }
         return;
       }
-      if (this.activeScreen !== "kasir") return;
+      if (this.activeScreen !== "kasir") {
+        if (e.key === "Escape") {
+          this.showSettingsModal = false;
+          this.showBackupModal = false;
+          this.showNewCustomerModal = false;
+          this.showCustomerDetailModal = false;
+        }
+        return;
+      }
       if (
         this.showSettingsModal ||
         this.showBackupModal ||
-        this.showOtherProductsModal
+        this.showDualProductModal ||
+        this.showCustomerPickerModal
       ) {
         if (e.key === "Escape") {
           this.showSettingsModal = false;
           this.showBackupModal = false;
-          this.showOtherProductsModal = false;
+          this.showDualProductModal = false;
+          this.showCustomerPickerModal = false;
         }
         return;
       }
@@ -777,6 +961,104 @@ function kasirApp() {
       } else if (e.key === "Enter") {
         e.preventDefault();
         this.pressEnter();
+      }
+    },
+
+    // --- Tab Pelanggan Actions ---
+    openNewCustomerModal() {
+      this.newCustomerForm = {
+        nama: "",
+        aliasNote: "",
+        whatsapp: ""
+      };
+      this.showNewCustomerModal = true;
+    },
+
+    async saveNewCustomer() {
+      try {
+        const saved = await upsertLocalCustomer({
+          nama: this.newCustomerForm.nama,
+          aliasNote: this.newCustomerForm.aliasNote,
+          whatsapp: this.newCustomerForm.whatsapp
+        });
+        await this.loadAllFromDb();
+        this.showNewCustomerModal = false;
+        this.showToast(
+          `Pelanggan "${saved.nama}" disimpan ke memori lokal.`,
+          "success"
+        );
+      } catch (err) {
+        this.showToast(err.message || "Gagal menambah pelanggan.", "error");
+      }
+    },
+
+    openExistingFromFuzzy(nama) {
+      this.showNewCustomerModal = false;
+      const found = this.mergedCustomerProfiles.find(
+        (p) => p.nama.toLowerCase() === String(nama || "").toLowerCase()
+      );
+      if (found) {
+        this.openCustomerDetail(found);
+      } else {
+        this.pelangganSearch = nama;
+      }
+    },
+
+    openCustomerDetail(entry) {
+      if (!entry) return;
+      this.selectedCustomerDetailKey = entry.id;
+      this.detailEditForm = {
+        aliasNote: entry.aliasNote || "",
+        whatsapp: entry.whatsapp || "",
+        bonusGivenLocal: Boolean(entry.bonusGivenLocal)
+      };
+      this.showCustomerDetailModal = true;
+    },
+
+    async saveCustomerDetailLocal() {
+      const entry = this.selectedCustomerDetail;
+      if (!entry) return;
+      await upsertLocalCustomer({
+        id: entry.id,
+        nama: entry.nama,
+        aliasNote: this.detailEditForm.aliasNote,
+        whatsapp: this.detailEditForm.whatsapp,
+        bonusGivenLocal: this.detailEditForm.bonusGivenLocal
+      });
+      await this.loadAllFromDb();
+      this.showToast("Catatan lokal pelanggan disimpan.", "success");
+    },
+
+    startTransactionForCustomer(entry) {
+      if (!entry) return;
+      this.customerName = entry.nama;
+      this.customerLocked = true;
+      this.showCustomerDetailModal = false;
+      this.activeScreen = "kasir";
+      this.activeInput = "qty";
+      this.showToast(`Pelanggan "${entry.nama}" dipilih di Kasir.`, "info");
+    },
+
+    goToDebtPaymentForCustomer(entry) {
+      if (!entry) return;
+      this.showCustomerDetailModal = false;
+      this.activeScreen = "hutang";
+      this.selectedDebtCustomer = entry.nama;
+      this.debtPayAmount = entry.sisaUtang;
+      this.debtPaymentMethod = "Tunai";
+    },
+
+    async copyWaReminder(entry) {
+      if (!entry || entry.sisaUtang <= 0) return;
+      const msg =
+        `Assalamu'alaikum ${entry.nama}, mohon izin mengingatkan dari Toko Pak Adam ` +
+        `mengenai sisa catatan belanja sebesar ${formatRupiah(entry.sisaUtang)}. ` +
+        `Terima kasih banyak.`;
+      try {
+        await navigator.clipboard.writeText(msg);
+        this.showToast("Teks pengingat WA berhasil disalin.", "success");
+      } catch {
+        this.showToast("Gagal menyalin ke clipboard browser.", "warning");
       }
     },
 
@@ -851,8 +1133,8 @@ function kasirApp() {
 
       this.activeScreen = "kasir";
       this.selectedProductName = tx.item_name;
-      if (!MAIN_EGG_SKUS.includes(tx.item_name)) {
-        this.lastOtherProductName = tx.item_name;
+      if (DUAL_SKU_CODES.includes(tx.item_name)) {
+        this.lastDualProductName = tx.item_name;
       }
       this.qty = Number(tx.qty) || 0;
       const isOverridden =
@@ -909,7 +1191,7 @@ function kasirApp() {
       this.showToast(`${count} riwayat terkirim dibersihkan.`, "info");
     },
 
-    // --- Sync & Upload ("Tombol Update") Actions ---
+    // --- Sync & Upload Actions ---
     async saveSettingsModal() {
       const cleanedUrl = String(this.settingsForm.appsScriptUrl || "").trim();
       const cleanedKey = String(this.settingsForm.syncKey || "").trim();
@@ -968,6 +1250,12 @@ function kasirApp() {
         if (Array.isArray(res.customers)) {
           await replaceCustomers(res.customers);
         }
+        if (Array.isArray(res.customerProfiles)) {
+          await replaceCustomerProfiles(res.customerProfiles);
+        }
+        if (Array.isArray(res.topThr)) {
+          await replaceTopThr(res.topThr);
+        }
         if (Array.isArray(res.aliases)) {
           await replaceAliases(res.aliases);
         }
@@ -981,7 +1269,7 @@ function kasirApp() {
         await this.loadAllFromDb();
 
         this.showToast(
-          `Master diperbarui: ${res.products?.length || 0} SKU, ${res.customers?.length || 0} pelanggan, ${res.aliases?.length || 0} alias, ${res.debts?.length || 0} utang.`,
+          `Master diperbarui: ${res.products?.length || 0} SKU, ${res.customerProfiles?.length ?? res.customers?.length ?? 0} pelanggan, ${res.aliases?.length || 0} alias, ${res.debts?.length || 0} utang.`,
           "success"
         );
       } catch (err) {

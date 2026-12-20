@@ -13,6 +13,19 @@ db.version(1).stores({
   settings: "key"
 });
 
+db.version(2).stores({
+  transactions:
+    "client_tx_id, sync_status, tx_date, category, customer_name, created_at",
+  products: "name, jenis, order",
+  customers: "name",
+  customerProfiles: "nama, statusLoyalitas, totalOmzet",
+  topThr: "rank, nama",
+  localCustomers: "id, nama",
+  aliases: "++id, lama, resmi",
+  debts: "++id, nama, jenis",
+  settings: "key"
+});
+
 const DEFAULT_SETTINGS = {
   appsScriptUrl: "",
   syncKey: "",
@@ -74,6 +87,93 @@ export async function replaceCustomers(names) {
       await db.customers.bulkPut(unique);
     }
   });
+}
+
+export async function getCustomerProfiles() {
+  return db.customerProfiles.toArray();
+}
+
+export async function replaceCustomerProfiles(profiles) {
+  if (!Array.isArray(profiles)) return;
+  const clean = profiles
+    .map((p, idx) => ({
+      no: Number(p.no) || idx + 1,
+      nama: String(p.nama || "").trim(),
+      frekuensiHari: Number(p.frekuensiHari) || 0,
+      totalTelur: Number(p.totalTelur) || 0,
+      totalTahu: Number(p.totalTahu) || 0,
+      infoHakBonus: String(p.infoHakBonus || "-").trim(),
+      statusPemberianBonus: String(p.statusPemberianBonus || "-").trim(),
+      totalOmzet: Number(p.totalOmzet) || 0,
+      kontribusiLaba: Number(p.kontribusiLaba) || 0,
+      terakhirBelanja: String(p.terakhirBelanja || "").trim(),
+      statusLoyalitas: String(p.statusLoyalitas || "-").trim()
+    }))
+    .filter((p) => p.nama);
+
+  await db.transaction("rw", db.customerProfiles, async () => {
+    await db.customerProfiles.clear();
+    if (clean.length > 0) {
+      await db.customerProfiles.bulkPut(clean);
+    }
+  });
+}
+
+export async function getTopThr() {
+  const rows = await db.topThr.toArray();
+  return rows.sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
+}
+
+export async function replaceTopThr(list) {
+  if (!Array.isArray(list)) return;
+  const clean = list
+    .map((t, idx) => ({
+      rank: Number(t.rank) || idx + 1,
+      nama: String(t.nama || "").trim(),
+      omzet: Number(t.omzet) || 0,
+      laba: Number(t.laba) || 0,
+      frekuensiHari: Number(t.frekuensiHari) || 0,
+      statusLoyalitas: String(t.statusLoyalitas || "-").trim()
+    }))
+    .filter((t) => t.nama);
+
+  await db.transaction("rw", db.topThr, async () => {
+    await db.topThr.clear();
+    if (clean.length > 0) {
+      await db.topThr.bulkPut(clean);
+    }
+  });
+}
+
+export async function getLocalCustomers() {
+  return db.localCustomers.toArray();
+}
+
+export async function upsertLocalCustomer(record) {
+  const nama = String(record?.nama || "").trim();
+  if (!nama) {
+    throw new Error("Nama pelanggan wajib diisi.");
+  }
+  const id = String(record.id || nama.toLowerCase()).trim().toLowerCase();
+  const now = new Date().toISOString();
+  const existing = await db.localCustomers.get(id);
+  const entry = {
+    id,
+    nama,
+    aliasNote: String(record.aliasNote ?? existing?.aliasNote ?? "").trim(),
+    whatsapp: String(record.whatsapp ?? existing?.whatsapp ?? "").trim(),
+    bonusGivenLocal: Boolean(
+      record.bonusGivenLocal ?? existing?.bonusGivenLocal ?? false
+    ),
+    createdAt: existing?.createdAt || record.createdAt || now,
+    updatedAt: now
+  };
+  await db.localCustomers.put(entry);
+  return entry;
+}
+
+export async function deleteLocalCustomer(id) {
+  await db.localCustomers.delete(String(id || "").toLowerCase());
 }
 
 export async function getAliases() {
@@ -214,15 +314,27 @@ export async function saveSettings(partial) {
 }
 
 export async function exportBackup({ includeSecret = false } = {}) {
-  const [transactions, products, customers, aliases, debts, settings] =
-    await Promise.all([
-      db.transactions.toArray(),
-      db.products.toArray(),
-      db.customers.toArray(),
-      db.aliases.toArray(),
-      db.debts.toArray(),
-      getSettings()
-    ]);
+  const [
+    transactions,
+    products,
+    customers,
+    customerProfiles,
+    topThr,
+    localCustomers,
+    aliases,
+    debts,
+    settings
+  ] = await Promise.all([
+    db.transactions.toArray(),
+    db.products.toArray(),
+    db.customers.toArray(),
+    db.customerProfiles.toArray(),
+    db.topThr.toArray(),
+    db.localCustomers.toArray(),
+    db.aliases.toArray(),
+    db.debts.toArray(),
+    getSettings()
+  ]);
 
   const safeSettings = { ...settings };
   if (!includeSecret) {
@@ -231,11 +343,14 @@ export async function exportBackup({ includeSecret = false } = {}) {
 
   return {
     app: "toko_pak_adam_pwa",
-    version: 1,
+    version: 2,
     exported_at: new Date().toISOString(),
     transactions,
     products,
     customers: customers.map((c) => c.name),
+    customerProfiles,
+    topThr,
+    localCustomers,
     aliases,
     debts,
     settings: safeSettings
@@ -282,6 +397,19 @@ export async function importBackup(backupData) {
   }
   if (Array.isArray(backupData.customers) && backupData.customers.length > 0) {
     await replaceCustomers(backupData.customers);
+  }
+  if (Array.isArray(backupData.customerProfiles) && backupData.customerProfiles.length > 0) {
+    await replaceCustomerProfiles(backupData.customerProfiles);
+  }
+  if (Array.isArray(backupData.topThr) && backupData.topThr.length > 0) {
+    await replaceTopThr(backupData.topThr);
+  }
+  if (Array.isArray(backupData.localCustomers) && backupData.localCustomers.length > 0) {
+    for (const lc of backupData.localCustomers) {
+      if (lc && lc.nama) {
+        await upsertLocalCustomer(lc);
+      }
+    }
   }
   if (Array.isArray(backupData.aliases) && backupData.aliases.length > 0) {
     await replaceAliases(backupData.aliases);

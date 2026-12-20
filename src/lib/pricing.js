@@ -88,6 +88,24 @@ export const DEFAULT_PRODUCTS = [
 
 export const PRIORITY_SKU_NAMES = ["Tahu (B)", "Tahu (K)", "Telur (K)"];
 
+export const KASIR_GRID_BUTTONS = {
+  telurRow: [
+    { code: "Telur (SK)", shortTop: "Telur", shortBottom: "Spesial Kecil", label: "Telur Spesial Kecil" },
+    { code: "Telur (K)", shortTop: "Telur", shortBottom: "Kecil", label: "Telur Kecil" },
+    { code: "Telur (S)", shortTop: "Telur", shortBottom: "Sedang", label: "Telur Sedang" },
+    { code: "Telur (B)", shortTop: "Telur", shortBottom: "Besar", label: "Telur Besar" }
+  ],
+  tahuRow: [
+    { code: "Tahu (K)", shortTop: "Tahu", shortBottom: "Kecil", label: "Tahu Kecil" },
+    { code: "Tahu (B)", shortTop: "Tahu", shortBottom: "Besar", label: "Tahu Besar" },
+    { code: "Tahu (KO)", shortTop: "Tahu", shortBottom: "Kotak", label: "Tahu Kotak" }
+  ],
+  dualChoices: [
+    { code: "Telur (P)", shortTop: "Telur (P)", shortBottom: "Pecah", label: "Telur Pecah" },
+    { code: "Tahu (G)", shortTop: "Tahu (G)", shortBottom: "Gilingan", label: "Tahu Gilingan" }
+  ]
+};
+
 export const PAYMENT_METHODS = ["Tunai", "Transfer", "QRIS"];
 
 /**

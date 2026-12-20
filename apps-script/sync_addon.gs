@@ -216,25 +216,57 @@ function pwaSyncMaster_(ss) {
     }
   }
 
-  // 2. Pelanggan Resmi & Kamus Alias dari Monitoring_Loyalitas
+  // 2. Pelanggan Resmi, Profil Loyalitas (A3:K), Top 30 THR (M13:Q42), & Kamus Alias (S3:U)
   const customers = [];
   const customerSeen = {};
+  const customerProfiles = [];
+  const topThr = [];
   const aliases = [];
   const shLoyal = ss.getSheetByName(PWA_CONFIG.LOYAL_SHEET);
 
   if (shLoyal) {
     const loyalLastRow = shLoyal.getLastRow();
     if (loyalLastRow >= 3) {
-      // Tabel B3:B terurut dari QUERY sehingga data aktif rapat di atas; hentikan di baris kosong pertama
-      const custRows = Math.min(loyalLastRow - 2, 1000);
-      const colB = shLoyal.getRange(3, 2, custRows, 1).getValues();
-      for (let i = 0; i < colB.length; i++) {
-        const nama = String(colB[i][0] || "").trim();
+      // Tabel utama A3:K terurut dari QUERY di B3 sehingga data aktif rapat di atas; stop di baris kosong pertama kolom B
+      const profScanRows = Math.min(loyalLastRow - 2, 1000);
+      const profRows = shLoyal.getRange(3, 1, profScanRows, 11).getValues();
+      for (let i = 0; i < profRows.length; i++) {
+        const nama = String(profRows[i][1] || "").trim();
         if (nama === "") break;
+
         if (!customerSeen[nama.toLowerCase()]) {
           customerSeen[nama.toLowerCase()] = true;
           customers.push(nama);
         }
+
+        customerProfiles.push({
+          no: Number(profRows[i][0]) || i + 1,
+          nama: nama,
+          frekuensiHari: Number(profRows[i][2]) || 0,
+          totalTelur: Number(profRows[i][3]) || 0,
+          totalTahu: Number(profRows[i][4]) || 0,
+          infoHakBonus: String(profRows[i][5] || "-").trim(),
+          statusPemberianBonus: String(profRows[i][6] || "-").trim(),
+          totalOmzet: Number(profRows[i][7]) || 0,
+          kontribusiLaba: Number(profRows[i][8]) || 0,
+          terakhirBelanja: pwaFormatIsoDate_(profRows[i][9], tz),
+          statusLoyalitas: String(profRows[i][10] || "-").trim()
+        });
+      }
+
+      // Top 30 Pelanggan (THR): Header di M12:Q12, data di M13:Q42, Total di M43:Q43
+      const thrRows = shLoyal.getRange("M13:Q42").getValues();
+      for (let i = 0; i < thrRows.length; i++) {
+        const nama = String(thrRows[i][0] || "").trim();
+        if (nama === "") break;
+        topThr.push({
+          rank: topThr.length + 1,
+          nama: nama,
+          omzet: Number(thrRows[i][1]) || 0,
+          laba: Number(thrRows[i][2]) || 0,
+          frekuensiHari: Number(thrRows[i][3]) || 0,
+          statusLoyalitas: String(thrRows[i][4] || "-").trim()
+        });
       }
 
       // Kamus Alias (S3:U); perbesar batas 500 jika daftar alias melebihi 500 baris
@@ -303,6 +335,8 @@ function pwaSyncMaster_(ss) {
     syncedAt: new Date().toISOString(),
     products: products,
     customers: customers,
+    customerProfiles: customerProfiles,
+    topThr: topThr,
     aliases: aliases,
     debts: debts
   };
@@ -311,7 +345,7 @@ function pwaSyncMaster_(ss) {
 /**
  * Tulis batch transaksi ke Input_Harian secara idempoten (anti-duplikat).
  * KRITIS:
- * - Pindai baris kosong dari kolom D (D3:D), DILARANG pakai getLastRow()/appendRow().
+ * - Pindai baris kosong dengan mengecek kolom C (Pelanggan), D (Nama Barang), dan M (Kategori) agar baris pelunasan manual tidak tertimpa.
  * - DILARANG menulis ke kolom F (ARRAYFORMULA F3) & kolom I (ARRAYFORMULA I3) agar tidak #REF!.
  * - Tulis dalam 4 blok terpisah: A:E, G:H, J:M, dan W (lewati F, I, serta N:V).
  * - Gunakan LockService + operasi batch setValues().
@@ -346,12 +380,17 @@ function pwaBatchUpload_(ss, transactions) {
       sheet.getRange("W2").setValue("Client_TX_ID");
     }
 
-    // Pindai kolom D (D3:D) untuk menemukan baris data terakhir yang benar-benar terisi
+    // Pindai kolom C (Pelanggan), D (Nama Barang), dan M (Kategori) untuk menemukan baris terakhir yang benar-benar terisi
     const sheetMaxRow = Math.max(sheet.getLastRow(), startRow);
-    const colD = sheet.getRange(startRow, 4, sheetMaxRow - startRow + 1, 1).getValues();
+    const scanLen = sheetMaxRow - startRow + 1;
+    const colCD = sheet.getRange(startRow, 3, scanLen, 2).getValues();
+    const colM = sheet.getRange(startRow, 13, scanLen, 1).getValues();
     let lastFilledRow = startRow - 1;
-    for (let i = 0; i < colD.length; i++) {
-      if (String(colD[i][0] || "").trim() !== "") {
+    for (let i = 0; i < scanLen; i++) {
+      const hasC = String(colCD[i][0] || "").trim() !== "";
+      const hasD = String(colCD[i][1] || "").trim() !== "";
+      const hasM = String(colM[i][0] || "").trim() !== "";
+      if (hasC || hasD || hasM) {
         lastFilledRow = startRow + i;
       }
     }
@@ -501,6 +540,22 @@ function pwaFormatDate_(val, tz) {
     return Utilities.formatDate(val, tz, "dd/MM/yyyy");
   }
   return String(val || "-").trim();
+}
+
+function pwaFormatIsoDate_(val, tz) {
+  if (val instanceof Date) {
+    return Utilities.formatDate(val, tz, "yyyy-MM-dd");
+  }
+  const s = String(val || "").trim();
+  if (!s || s === "-") return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const dmy = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
+  if (dmy) {
+    const dd = dmy[1].length === 1 ? "0" + dmy[1] : dmy[1];
+    const mm = dmy[2].length === 1 ? "0" + dmy[2] : dmy[2];
+    return dmy[3] + "-" + mm + "-" + dd;
+  }
+  return "";
 }
 
 function pwaJsonResponse_(obj) {
