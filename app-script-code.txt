@@ -294,41 +294,44 @@ function botHandleUtang_(ss, namaQuery, skipAliasBanner) {
   const sheet = ss.getSheetByName("Utang");
   if (!sheet) return "❌ Tab Utang tidak ditemukan.";
 
-  const data = sheet.getDataRange().getValues();
   const tz = ss.getSpreadsheetTimeZone();
   const resolved = botResolveCustomerQuery_(ss, namaQuery);
 
-  // Baca Piutang Baru (Kolom A-H, mulai baris 3 / index 2)
+  // Baca Piutang Baru (Kolom A-H, mulai baris 3; hindari getDataRange() karena lastRow Utang 25.000+ baris)
+  // Perbesar batas A3:H1000 jika piutang aktif melebihi 1000 baris.
+  const baruRows = sheet.getRange("A3:H1000").getValues();
   const piutangBaru = [];
-  for (let i = 2; i < data.length; i++) {
-    const nama = String(data[i][2] || "").trim();
+  for (let i = 0; i < baruRows.length; i++) {
+    const nama = String(baruRows[i][2] || "").trim();
     if (!nama) break;
     piutangBaru.push({
       jenis: "Piutang Baru",
-      tanggal: botFormatDate_(data[i][1], tz),
+      tanggal: botFormatDate_(baruRows[i][1], tz),
       nama: nama,
-      barang: String(data[i][3] || "-").trim(),
-      kredit: Number(data[i][4]) || 0,
-      debit: Number(data[i][5]) || 0,
-      sisa: Number(data[i][6]) || 0,
-      status: String(data[i][7] || "").trim()
+      barang: String(baruRows[i][3] || "-").trim(),
+      kredit: Number(baruRows[i][4]) || 0,
+      debit: Number(baruRows[i][5]) || 0,
+      sisa: Number(baruRows[i][6]) || 0,
+      status: String(baruRows[i][7] || "").trim()
     });
   }
 
-  // Baca Utang Lama (Kolom J-P, mulai baris 8 / index 7)
+  // Baca Utang Lama (Header di baris 8 J8:P8, data mulai baris 9 J9:P500)
+  // Perbesar batas J9:P500 jika daftar utang lama melebihi 500 baris.
+  const lamaRows = sheet.getRange("J9:P500").getValues();
   const utangLama = [];
-  for (let i = 7; i < data.length; i++) {
-    const nama = String(data[i][10] || "").trim();
+  for (let i = 0; i < lamaRows.length; i++) {
+    const nama = String(lamaRows[i][1] || "").trim();
     if (!nama) break;
     utangLama.push({
       jenis: "Utang Lama",
-      tanggal: botFormatDate_(data[i][9], tz),
+      tanggal: botFormatDate_(lamaRows[i][0], tz),
       nama: nama,
-      barang: String(data[i][11] || "Sisa utang").trim(),
-      kredit: Number(data[i][12]) || 0,
-      debit: Number(data[i][13]) || 0,
-      sisa: Number(data[i][14]) || 0,
-      status: String(data[i][15] || "").trim()
+      barang: String(lamaRows[i][2] || "Sisa utang").trim(),
+      kredit: Number(lamaRows[i][3]) || 0,
+      debit: Number(lamaRows[i][4]) || 0,
+      sisa: Number(lamaRows[i][5]) || 0,
+      status: String(lamaRows[i][6] || "").trim()
     });
   }
 
@@ -669,7 +672,7 @@ function botHandleTopThr_(ss, limitStr) {
   if (isNaN(limit) || limit < 1) limit = 10;
   if (limit > 30) limit = 30;
 
-  const rows = shLoyal.getRange("M12:Q41").getValues().filter(r => String(r[0] || "").trim() !== "");
+  const rows = shLoyal.getRange("M13:Q42").getValues().filter(r => String(r[0] || "").trim() !== "");
   const sliced = rows.slice(0, limit);
 
   let lines = [`🏆 *TOP ${sliced.length} PELANGGAN (THR)*\n`];

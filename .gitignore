@@ -2,3 +2,8 @@ node_modules/
 dist/
 .DS_Store
 *.local
+# Kredensial rahasia lokal (jangan pernah di-push ke GitHub)
+.env
+.env.local
+.env.*.local
+*.env.local

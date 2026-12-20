@@ -130,10 +130,60 @@ function pwaHandleRequest_(payload) {
     return pwaJsonResponse_(pwaBatchUpload_(ss, payload.transactions));
   }
 
+  if (action === "inspect_sheet") {
+    return pwaJsonResponse_(pwaInspectSheet_(ss, payload));
+  }
+
   return pwaJsonResponse_({
     ok: false,
     error: "Action tidak dikenal: " + action
   });
+}
+
+/**
+ * Inspeksi read-only struktur tab dan rentang kecil untuk scripts/cek-sheet.mjs.
+ */
+function pwaInspectSheet_(ss, payload) {
+  const tabName = String(payload.tab || "").trim();
+  if (!tabName) {
+    const sheets = ss.getSheets();
+    const tabs = sheets.map(function (sh) {
+      return {
+        name: sh.getName(),
+        lastRow: sh.getLastRow(),
+        lastCol: sh.getLastColumn(),
+        maxRows: sh.getMaxRows(),
+        maxCols: sh.getMaxColumns()
+      };
+    });
+    return {
+      ok: true,
+      spreadsheetName: ss.getName(),
+      tabs: tabs
+    };
+  }
+
+  const sheet = ss.getSheetByName(tabName);
+  if (!sheet) {
+    return {
+      ok: false,
+      error: 'Tab "' + tabName + '" tidak ditemukan.'
+    };
+  }
+
+  const rangeA1 = String(payload.range || "A1:Z20").trim();
+  const rng = sheet.getRange(rangeA1);
+  const res = {
+    ok: true,
+    tab: tabName,
+    range: rangeA1,
+    displayValues: rng.getDisplayValues()
+  };
+
+  if (payload.includeFormulas) {
+    res.formulas = rng.getFormulas();
+  }
+  return res;
 }
 
 /**
@@ -173,18 +223,23 @@ function pwaSyncMaster_(ss) {
   const shLoyal = ss.getSheetByName(PWA_CONFIG.LOYAL_SHEET);
 
   if (shLoyal) {
-    const lastRow = shLoyal.getLastRow();
-    if (lastRow >= 3) {
-      const colB = shLoyal.getRange(3, 2, lastRow - 2, 1).getValues();
+    const loyalLastRow = shLoyal.getLastRow();
+    if (loyalLastRow >= 3) {
+      // Tabel B3:B terurut dari QUERY sehingga data aktif rapat di atas; hentikan di baris kosong pertama
+      const custRows = Math.min(loyalLastRow - 2, 1000);
+      const colB = shLoyal.getRange(3, 2, custRows, 1).getValues();
       for (let i = 0; i < colB.length; i++) {
         const nama = String(colB[i][0] || "").trim();
-        if (nama !== "" && !customerSeen[nama.toLowerCase()]) {
+        if (nama === "") break;
+        if (!customerSeen[nama.toLowerCase()]) {
           customerSeen[nama.toLowerCase()] = true;
           customers.push(nama);
         }
       }
 
-      const aliasRows = shLoyal.getRange(3, 19, lastRow - 2, 3).getValues();
+      // Kamus Alias (S3:U); perbesar batas 500 jika daftar alias melebihi 500 baris
+      const aliasScanRows = Math.min(loyalLastRow - 2, 500);
+      const aliasRows = shLoyal.getRange(3, 19, aliasScanRows, 3).getValues();
       for (let i = 0; i < aliasRows.length; i++) {
         const lama = String(aliasRows[i][0] || "").trim();
         const resmi = String(aliasRows[i][1] || "").trim();
@@ -196,45 +251,48 @@ function pwaSyncMaster_(ss) {
     }
   }
 
-  // 3. Utang belum lunas (sisa > 0): Piutang Baru (A3:H) & Utang Lama (J8:P / J9:P)
+  // 3. Utang belum lunas (sisa > 0): Piutang Baru (A3:H) & Utang Lama (J9:P)
+  // Hindari getDataRange() karena lastRow Utang mencapai 25.000+ akibat ARRAYFORMULA.
   const debts = [];
   const shUtang = ss.getSheetByName(PWA_CONFIG.UTANG_SHEET);
   if (shUtang) {
-    const data = shUtang.getDataRange().getValues();
-
-    // Piutang Baru: Kolom A-H mulai baris 3 (index 2)
-    for (let i = 2; i < data.length; i++) {
-      const nama = String(data[i][2] || "").trim();
-      const sisa = Number(data[i][6]) || 0;
-      if (nama !== "" && sisa > 0) {
+    // Piutang Baru: Kolom A-H mulai baris 3 (perbesar A3:H1000 jika piutang aktif > 1000 baris)
+    const baruRows = shUtang.getRange("A3:H1000").getValues();
+    for (let i = 0; i < baruRows.length; i++) {
+      const nama = String(baruRows[i][2] || "").trim();
+      if (nama === "") break;
+      const sisa = Number(baruRows[i][6]) || 0;
+      if (sisa > 0) {
         debts.push({
           jenis: "Piutang Baru",
-          tanggal: pwaFormatDate_(data[i][1], tz),
+          tanggal: pwaFormatDate_(baruRows[i][1], tz),
           nama: nama,
-          barang: String(data[i][3] || "-").trim(),
-          kredit: Number(data[i][4]) || 0,
-          debit: Number(data[i][5]) || 0,
+          barang: String(baruRows[i][3] || "-").trim(),
+          kredit: Number(baruRows[i][4]) || 0,
+          debit: Number(baruRows[i][5]) || 0,
           sisa: sisa,
-          status: String(data[i][7] || "").trim()
+          status: String(baruRows[i][7] || "").trim()
         });
       }
     }
 
-    // Utang Lama 2023-2025: Kolom J-P mulai baris 8/9 (index 7+)
-    // Pengecekan sisa > 0 otomatis melewati baris header (jika baris 8 header) maupun baris kosong.
-    for (let i = 7; i < data.length; i++) {
-      const nama = String(data[i][10] || "").trim();
-      const sisa = Number(data[i][14]) || 0;
-      if (nama !== "" && sisa > 0) {
+    // Utang Lama 2023-2025: Header di baris 8 (J8:P8), data dimulai baris 9 (J9:P500).
+    // Perbesar batas J9:P500 jika catatan utang lama melebihi 500 baris.
+    const lamaRows = shUtang.getRange("J9:P500").getValues();
+    for (let i = 0; i < lamaRows.length; i++) {
+      const nama = String(lamaRows[i][1] || "").trim();
+      if (nama === "") break;
+      const sisa = Number(lamaRows[i][5]) || 0;
+      if (sisa > 0) {
         debts.push({
           jenis: "Utang Lama",
-          tanggal: pwaFormatDate_(data[i][9], tz),
+          tanggal: pwaFormatDate_(lamaRows[i][0], tz),
           nama: nama,
-          barang: String(data[i][11] || "Sisa utang").trim(),
-          kredit: Number(data[i][12]) || 0,
-          debit: Number(data[i][13]) || 0,
+          barang: String(lamaRows[i][2] || "Sisa utang").trim(),
+          kredit: Number(lamaRows[i][3]) || 0,
+          debit: Number(lamaRows[i][4]) || 0,
           sisa: sisa,
-          status: String(data[i][15] || "").trim()
+          status: String(lamaRows[i][6] || "").trim()
         });
       }
     }
@@ -254,8 +312,9 @@ function pwaSyncMaster_(ss) {
  * Tulis batch transaksi ke Input_Harian secara idempoten (anti-duplikat).
  * KRITIS:
  * - Pindai baris kosong dari kolom D (D3:D), DILARANG pakai getLastRow()/appendRow().
- * - Tulis HANYA kolom A:M dan kolom W (lewati N:V agar Rekap & Kamus Alias aman).
- * - Gunakan LockService + satu operasi batch setValues().
+ * - DILARANG menulis ke kolom F (ARRAYFORMULA F3) & kolom I (ARRAYFORMULA I3) agar tidak #REF!.
+ * - Tulis dalam 4 blok terpisah: A:E, G:H, J:M, dan W (lewati F, I, serta N:V).
+ * - Gunakan LockService + operasi batch setValues().
  */
 function pwaBatchUpload_(ss, transactions) {
   if (!Array.isArray(transactions) || transactions.length === 0) {
@@ -313,7 +372,9 @@ function pwaBatchUpload_(ss, transactions) {
     const insertedIds = [];
     const duplicateIds = [];
     const skippedErrors = [];
-    const rowsAM = [];
+    const rowsAE = [];
+    const rowsGH = [];
+    const rowsJM = [];
     const rowsW = [];
 
     let nextRow = lastFilledRow + 1;
@@ -343,7 +404,6 @@ function pwaBatchUpload_(ss, transactions) {
 
       let itemName;
       let qty;
-      let unit;
       let finalTotal;
       let paidAmount;
       let remainingDebt;
@@ -353,11 +413,11 @@ function pwaBatchUpload_(ss, transactions) {
       if (category === "Pelunasan Utang") {
         itemName = "Pelunasan Utang";
         qty = 0;
-        unit = "-";
         finalTotal = 0;
         paidAmount = Math.max(0, Number(tx.paid_amount) || 0);
         remainingDebt = 0;
-        statusLabel = "✅ Pelunasan";
+        // Konsisten dengan rumus Input_Harian!K3: IF(M<>"Penjualan", "✅ Lunas", ...)
+        statusLabel = "✅ Lunas";
         netProfit = 0;
       } else {
         itemName = String(tx.item_name || "").trim();
@@ -366,7 +426,6 @@ function pwaBatchUpload_(ss, transactions) {
           continue;
         }
         qty = Math.max(0, Math.round(Number(tx.qty) || 0));
-        unit = itemName.toLowerCase().indexOf("tahu") !== -1 ? "Bungkus" : "Butir";
         finalTotal = Math.max(0, Number(tx.final_total) || 0);
         paidAmount = Math.max(0, Number(tx.paid_amount) || 0);
         remainingDebt = Math.max(0, finalTotal - paidAmount);
@@ -375,21 +434,31 @@ function pwaBatchUpload_(ss, transactions) {
       }
 
       const rowNo = nextRow - 2;
-      rowsAM.push([
+
+      // Blok 1: A:E (kolom 1, lebar 5) — melewati F (ARRAYFORMULA)
+      rowsAE.push([
         rowNo,          // A: No.
         txDateObj,      // B: Tanggal (objek Date dari tablet)
         customerName,   // C: Identitas Pelanggan
         itemName,       // D: Nama Barang
-        qty,            // E: Jumlah/Qty (Butir/Bungkus/0)
-        unit,           // F: Satuan (Butir/Bungkus/-)
+        qty             // E: Jumlah/Qty (Butir/Bungkus/0)
+      ]);
+
+      // Blok 2: G:H (kolom 7, lebar 2) — melewati I (ARRAYFORMULA)
+      rowsGH.push([
         finalTotal,     // G: Harga Total (statis)
-        paidAmount,     // H: Bayar
-        remainingDebt,  // I: Sisa Utang
+        paidAmount      // H: Bayar
+      ]);
+
+      // Blok 3: J:M (kolom 10, lebar 4) — melewati N:V
+      rowsJM.push([
         paymentMethod,  // J: Metode Bayar
         statusLabel,    // K: Keterangan
         netProfit,      // L: Keuntungan Bersih (statis)
         category        // M: Kategori
       ]);
+
+      // Blok 4: W (kolom 23, lebar 1)
       rowsW.push([txId]); // W: Client_TX_ID
 
       existingIds[txId] = true;
@@ -397,10 +466,13 @@ function pwaBatchUpload_(ss, transactions) {
       nextRow++;
     }
 
-    if (rowsAM.length > 0) {
+    if (rowsAE.length > 0) {
       const writeStartRow = lastFilledRow + 1;
-      sheet.getRange(writeStartRow, 1, rowsAM.length, 13).setValues(rowsAM);
-      sheet.getRange(writeStartRow, 23, rowsW.length, 1).setValues(rowsW);
+      const rowCount = rowsAE.length;
+      sheet.getRange(writeStartRow, 1, rowCount, 5).setValues(rowsAE);
+      sheet.getRange(writeStartRow, 7, rowCount, 2).setValues(rowsGH);
+      sheet.getRange(writeStartRow, 10, rowCount, 4).setValues(rowsJM);
+      sheet.getRange(writeStartRow, 23, rowCount, 1).setValues(rowsW);
       SpreadsheetApp.flush();
     }
 
