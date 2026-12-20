@@ -57,11 +57,14 @@ Jangan hapus atau menimpa fungsi lama (`onOpen`, `kunciRekapSemua`, `formatRupia
 
 ## 3. Deploy Gratis ke GitHub Pages (HTTPS)
 
-Aplikasi ini sudah memakai `base: './'` di [`vite.config.js`](./vite.config.js) sehingga kompatibel penuh di subfolder GitHub Pages (`https://username.github.io/toko-pak-adam/`).
+Aplikasi ini memakai **Vite** dan `base: './'` di [`vite.config.js`](./vite.config.js) sehingga **JANGAN** deploy langsung dari root branch `main` (karena `index.html` di root masih berupa source mentah sebelum di-build). Yang harus di-deploy adalah hasil build di folder `dist/`.
 
-1. Jalankan `npm run build` sehingga menghasilkan folder `dist/`.
-2. Push repositori ke GitHub (Anda bisa mem-publish isi folder `dist/` ke branch `gh-pages`, atau aktifkan **Settings → Pages → GitHub Actions** untuk build & deploy `dist/` otomatis setiap push ke `main`).
-3. Setelah link HTTPS aktif, aplikasi siap dibuka dari Chrome tablet.
+Repositori ini sudah dilengkapi workflow otomatis di [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml). Langkahnya:
+
+1. Pastikan seluruh perubahan (termasuk `package-lock.json` dan `.github/workflows/deploy.yml`) sudah di-push ke branch `main`.
+2. Buka repositori di GitHub → **Settings → Pages**.
+3. Di bagian **Build and deployment → Source**, ubah dari *Deploy from a branch* menjadi **GitHub Actions**.
+4. Tunggu workflow **Deploy Kasir PWA ke GitHub Pages** selesai (centang hijau di tab **Actions**), lalu buka ulang link `https://username.github.io/toko-pak-adam/`.
 
 ---
 
