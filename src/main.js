@@ -70,6 +70,8 @@ function kasirApp() {
     showDualProductModal: false,
     showCustomerPickerModal: false,
     showConfirmModal: false,
+    showQrisModal: false,
+    qrisDisplayAmount: 0,
     showSettingsModal: false,
     showBackupModal: false,
     showNewCustomerModal: false,
@@ -1062,6 +1064,12 @@ function kasirApp() {
         }
         return;
       }
+      if (this.showQrisModal) {
+        if (e.key === "Escape") {
+          this.showQrisModal = false;
+        }
+        return;
+      }
       if (this.activeScreen !== "kasir") {
         if (e.key === "Escape") {
           this.showSettingsModal = false;
@@ -1117,6 +1125,30 @@ function kasirApp() {
       } else if (e.key === "Enter") {
         e.preventDefault();
         this.pressEnter();
+      }
+    },
+
+    // --- QRIS & Metode Bayar ---
+    openQrisModal(amount) {
+      this.qrisDisplayAmount = Math.max(0, Math.round(Number(amount) || 0));
+      this.showQrisModal = true;
+    },
+
+    selectPaymentMethod(method) {
+      this.paymentMethod = method;
+      if (method === "QRIS") {
+        const nominal =
+          this.effectivePaidAmount > 0
+            ? this.effectivePaidAmount
+            : this.basketTotals.finalTotal;
+        this.openQrisModal(nominal);
+      }
+    },
+
+    selectDebtPaymentMethod(method) {
+      this.debtPaymentMethod = method;
+      if (method === "QRIS") {
+        this.openQrisModal(this.debtPayAmount);
       }
     },
 

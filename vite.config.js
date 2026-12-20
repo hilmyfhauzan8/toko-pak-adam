@@ -9,7 +9,7 @@ export default defineConfig({
       injectRegister: "auto",
       manifest: false,
       workbox: {
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,json}"],
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,json,jpg}"],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true
