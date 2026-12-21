@@ -5,10 +5,10 @@
 export const DEFAULT_PRODUCTS = [
   {
     name: "Telur (SK)",
-    jualRakBks: 39000,
-    jualButir: 1300,
-    modalRakBks: 30000,
-    modalButir: 1000,
+    jualRakBks: 42000,
+    jualButir: 1400,
+    modalRakBks: 34000,
+    modalButir: 1133.33,
     jenis: "Telur",
     order: 1
   },
@@ -16,8 +16,8 @@ export const DEFAULT_PRODUCTS = [
     name: "Telur (K)",
     jualRakBks: 48000,
     jualButir: 1600,
-    modalRakBks: 41000,
-    modalButir: 1366.67,
+    modalRakBks: 42000,
+    modalButir: 1400,
     jenis: "Telur",
     order: 2
   },
@@ -25,8 +25,8 @@ export const DEFAULT_PRODUCTS = [
     name: "Telur (S)",
     jualRakBks: 50000,
     jualButir: 1700,
-    modalRakBks: 45000,
-    modalButir: 1500,
+    modalRakBks: 46000,
+    modalButir: 1533.33,
     jenis: "Telur",
     order: 3
   },
@@ -34,8 +34,8 @@ export const DEFAULT_PRODUCTS = [
     name: "Telur (B)",
     jualRakBks: 56000,
     jualButir: 1900,
-    modalRakBks: 45000,
-    modalButir: 1500,
+    modalRakBks: 46000,
+    modalButir: 1533.33,
     jenis: "Telur",
     order: 4
   },
@@ -374,6 +374,62 @@ export function settlePendingPaymentTransaction(
     recordedPaid,
     remainingDebt,
     changeAmount
+  };
+}
+
+/**
+ * Hitung ulang net_profit & suggested_total antrean pending Penjualan memakai Master Harga terbaru,
+ * tanpa mengubah final_total, paid_amount, maupun remaining_debt yang sudah disepakati saat transaksi.
+ */
+export function recalculatePendingProfitFromMaster(
+  pendingTransactions = [],
+  products = DEFAULT_PRODUCTS,
+  nowIso = new Date().toISOString()
+) {
+  const catalog =
+    Array.isArray(products) && products.length > 0 ? products : DEFAULT_PRODUCTS;
+  const updatedTransactions = [];
+  let updatedCount = 0;
+  let totalOldProfit = 0;
+  let totalNewProfit = 0;
+
+  for (const tx of pendingTransactions || []) {
+    if (!tx || tx.sync_status !== "pending" || tx.category !== "Penjualan") {
+      continue;
+    }
+    const product =
+      catalog.find((p) => p && p.name === tx.item_name) ||
+      DEFAULT_PRODUCTS.find((p) => p && p.name === tx.item_name);
+    if (!product) continue;
+
+    const recalc = calculatePricing(product, tx.qty, tx.final_total);
+    const oldProfit = Math.round((Number(tx.net_profit) || 0) * 100) / 100;
+    const newProfit = recalc.netProfit;
+    const oldSuggested = Number(tx.suggested_total) || 0;
+
+    if (newProfit !== oldProfit || recalc.suggestedTotal !== oldSuggested) {
+      updatedCount++;
+      totalOldProfit += oldProfit;
+      totalNewProfit += newProfit;
+      updatedTransactions.push({
+        ...tx,
+        suggested_total: recalc.suggestedTotal,
+        net_profit: newProfit,
+        updated_at: nowIso
+      });
+    }
+  }
+
+  totalOldProfit = Math.round(totalOldProfit * 100) / 100;
+  totalNewProfit = Math.round(totalNewProfit * 100) / 100;
+  const profitDelta = Math.round((totalNewProfit - totalOldProfit) * 100) / 100;
+
+  return {
+    updatedTransactions,
+    updatedCount,
+    totalOldProfit,
+    totalNewProfit,
+    profitDelta
   };
 }
 

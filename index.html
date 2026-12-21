@@ -1197,6 +1197,15 @@
           <button
             type="button"
             x-show="historyTab === 'pending' && pendingTransactions.length > 0"
+            @click="recalculatePendingProfits()"
+            class="min-h-[42px] shrink-0 rounded-xl border border-indigo-300 bg-indigo-50 px-3 text-xs font-extrabold text-indigo-800 hover:bg-indigo-100 dark:border-[#324a7d] dark:bg-[#222c44] dark:text-[#b8ccf8] dark:hover:bg-[#2c3857]"
+            title="Samakan net_profit transaksi pending memakai modal dari Master Harga terbaru"
+          >
+            🧮 Hitung Ulang Laba Pending
+          </button>
+          <button
+            type="button"
+            x-show="historyTab === 'pending' && pendingTransactions.length > 0"
             @click="clearAllPendingHistory()"
             class="min-h-[42px] shrink-0 rounded-xl border border-rose-300 bg-rose-50 px-3 text-xs font-extrabold text-rose-700 hover:bg-rose-100 dark:border-rose-700/60 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-900/60"
           >
@@ -1531,14 +1540,24 @@
             Data lokal offline dari <code>Referensi_Harga!B3:F11</code>. Tekan <strong>Tarik Master</strong> saat online untuk pembaruan harga terbaru.
           </p>
         </div>
-        <button
-          type="button"
-          @click="syncMaster()"
-          :disabled="isSyncingMaster"
-          class="min-h-[42px] rounded-xl bg-indigo-700 px-4 text-xs font-extrabold text-white dark:bg-[#324a7d]"
-        >
-          🔄 Sinkron Harga Sekarang
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            x-show="pendingTransactions.length > 0"
+            @click="recalculatePendingProfits()"
+            class="min-h-[42px] rounded-xl border border-amber-300 bg-amber-50 px-3.5 text-xs font-extrabold text-amber-900 hover:bg-amber-100 dark:border-amber-500/50 dark:bg-amber-950/40 dark:text-amber-200"
+          >
+            🧮 Hitung Ulang Laba Pending (<span x-text="pendingTransactions.length"></span>)
+          </button>
+          <button
+            type="button"
+            @click="syncMaster()"
+            :disabled="isSyncingMaster"
+            class="min-h-[42px] rounded-xl bg-indigo-700 px-4 text-xs font-extrabold text-white dark:bg-[#324a7d]"
+          >
+            🔄 Sinkron Harga Sekarang
+          </button>
+        </div>
       </div>
 
       <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">

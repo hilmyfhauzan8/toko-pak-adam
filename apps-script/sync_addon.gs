@@ -304,24 +304,33 @@ function pwaSyncMaster_(ss) {
   const debts = [];
   const shUtang = ss.getSheetByName(PWA_CONFIG.UTANG_SHEET);
   if (shUtang) {
-    // Piutang Baru: Kolom A-H mulai baris 3, stop di baris kosong pertama kolom C.
-    // Rentang A3:H5000 aman menampung 1 tahun penuh transaksi kredit sambil tetap ringan.
-    const baruRows = shUtang.getRange("A3:H5000").getValues();
-    for (let i = 0; i < baruRows.length; i++) {
-      const nama = String(baruRows[i][2] || "").trim();
-      if (nama === "") break;
-      const sisa = Number(baruRows[i][6]) || 0;
-      if (sisa > 0) {
-        debts.push({
-          jenis: "Piutang Baru",
-          tanggal: pwaFormatDate_(baruRows[i][1], tz),
-          nama: nama,
-          barang: String(baruRows[i][3] || "-").trim(),
-          kredit: Number(baruRows[i][4]) || 0,
-          debit: Number(baruRows[i][5]) || 0,
-          sisa: sisa,
-          status: String(baruRows[i][7] || "").trim()
-        });
+    // Piutang Baru: pindai kolom C (padat dari baris 3 karena FILTER), lalu baca hanya baris aktifnya.
+    // Aman menampung hingga 25.000 baris setahun penuh sambil menjaga payload & memori tetap ringan.
+    const utangMaxRow = Math.min(Math.max(shUtang.getLastRow(), 3), 25000);
+    const utangColC = shUtang.getRange(3, 3, utangMaxRow - 2, 1).getValues();
+    let baruCount = 0;
+    for (let i = 0; i < utangColC.length; i++) {
+      if (String(utangColC[i][0] || "").trim() === "") break;
+      baruCount++;
+    }
+    if (baruCount > 0) {
+      const baruRows = shUtang.getRange(3, 1, baruCount, 8).getValues();
+      for (let i = 0; i < baruRows.length; i++) {
+        const nama = String(baruRows[i][2] || "").trim();
+        if (nama === "") break;
+        const sisa = Number(baruRows[i][6]) || 0;
+        if (sisa > 0) {
+          debts.push({
+            jenis: "Piutang Baru",
+            tanggal: pwaFormatDate_(baruRows[i][1], tz),
+            nama: nama,
+            barang: String(baruRows[i][3] || "-").trim(),
+            kredit: Number(baruRows[i][4]) || 0,
+            debit: Number(baruRows[i][5]) || 0,
+            sisa: sisa,
+            status: String(baruRows[i][7] || "").trim()
+          });
+        }
       }
     }
 
@@ -401,19 +410,31 @@ function pwaSyncMaster_(ss) {
     return String(b.stock_date || "").localeCompare(String(a.stock_date || ""));
   });
 
-  // 5. Riwayat Setoran Tahu (jika tab Setoran_Tahu sudah ada: B:M = 12 kolom)
+  // 5. Riwayat Setoran Tahu (baca tail 250 baris aktif terakhir agar tetap cepat meski data ribuan baris)
   const setoranLogs = [];
   const shSetor = ss.getSheetByName(PWA_CONFIG.SETORAN_TAHU_SHEET);
   if (shSetor) {
-    const setorLastRow = Math.min(shSetor.getLastRow(), 502);
+    const setorMaxRow = Math.max(shSetor.getLastRow(), 3);
+    const setorColBC = shSetor.getRange(3, 2, setorMaxRow - 2, 2).getValues();
+    let setorLastRow = 2;
+    for (let i = 0; i < setorColBC.length; i++) {
+      if (
+        String(setorColBC[i][0] || "").trim() !== "" ||
+        String(setorColBC[i][1] || "").trim() !== ""
+      ) {
+        setorLastRow = 3 + i;
+      }
+    }
     if (setorLastRow >= 3) {
-      const sRows = shSetor.getRange(3, 2, setorLastRow - 2, 12).getValues();
-      for (let i = 0; i < sRows.length; i++) {
+      const setorTailStart = Math.max(3, setorLastRow - 249);
+      const setorTailLen = setorLastRow - setorTailStart + 1;
+      const sRows = shSetor.getRange(setorTailStart, 2, setorTailLen, 12).getValues();
+      for (let i = sRows.length - 1; i >= 0; i--) {
         const dtStr = pwaFormatIsoDate_(sRows[i][0], tz);
         if (!dtStr) continue;
         const supName = String(sRows[i][1] || "Anny").trim() || "Anny";
         setoranLogs.push({
-          client_setor_id: String(sRows[i][11] || "").trim() || ("sheet-setor-r" + (i + 3)),
+          client_setor_id: String(sRows[i][11] || "").trim() || ("sheet-setor-r" + (setorTailStart + i)),
           setor_date: dtStr,
           supplier_name: supName,
           tahu_dibawa: Number(sRows[i][2]) || 0,
@@ -433,15 +454,30 @@ function pwaSyncMaster_(ss) {
     return String(b.setor_date || "").localeCompare(String(a.setor_date || ""));
   });
 
-  // 6. Riwayat Pengeluaran terbaru dari Arus_Kas (Tipe === "Keluar" di luar baris Setoran Tahu)
+  // 6. Riwayat Pengeluaran terbaru dari Arus_Kas (baca tail 300 baris aktif terakhir dari bawah data nyata)
   const pengeluaranLogs = [];
   const shKasSync = ss.getSheetByName(PWA_CONFIG.ARUS_KAS_SHEET);
   if (shKasSync) {
-    const kasScanSyncRows = Math.min(Math.max(shKasSync.getLastRow() - 2, 0), 1000);
-    if (kasScanSyncRows > 0) {
-      const kBG = shKasSync.getRange(3, 2, kasScanSyncRows, 6).getValues();
-      const kL = shKasSync.getRange(3, 12, kasScanSyncRows, 1).getValues();
-      for (let i = 0; i < kBG.length; i++) {
+    const kasMaxRow = Math.max(shKasSync.getLastRow(), 3);
+    // Pindai kolom B:E (abaikan rumus A & F) untuk menemukan baris data nyata terbawah
+    const kasColBE = shKasSync.getRange(3, 2, kasMaxRow - 2, 4).getValues();
+    let kasRealLastRow = 2;
+    for (let i = 0; i < kasColBE.length; i++) {
+      if (
+        String(kasColBE[i][0] || "").trim() !== "" ||
+        String(kasColBE[i][1] || "").trim() !== "" ||
+        String(kasColBE[i][2] || "").trim() !== "" ||
+        String(kasColBE[i][3] || "").trim() !== ""
+      ) {
+        kasRealLastRow = 3 + i;
+      }
+    }
+    if (kasRealLastRow >= 3) {
+      const kasTailStart = Math.max(3, kasRealLastRow - 299);
+      const kasTailLen = kasRealLastRow - kasTailStart + 1;
+      const kBG = shKasSync.getRange(kasTailStart, 2, kasTailLen, 6).getValues();
+      const kL = shKasSync.getRange(kasTailStart, 12, kasTailLen, 1).getValues();
+      for (let i = kBG.length - 1; i >= 0; i--) {
         const tipe = String(kBG[i][3] || "").trim();
         if (tipe !== "Keluar") continue;
         const kid = String(kL[i][0] || "").trim();
@@ -465,7 +501,7 @@ function pwaSyncMaster_(ss) {
         else if (ket.indexOf("[QRIS]") === 0) method = "QRIS";
         const cleanNote = ket.replace(/^\[(Tunai|Transfer|QRIS)\]\s*/i, "");
         pengeluaranLogs.push({
-          client_tx_id: kid || ("sheet-exp-r" + (i + 3)),
+          client_tx_id: kid || ("sheet-exp-r" + (kasTailStart + i)),
           expense_date: dtStr,
           category: String(kBG[i][1] || "Operasional Lain").trim(),
           item: String(kBG[i][2] || "-").trim(),
@@ -499,10 +535,27 @@ function pwaSyncMaster_(ss) {
 }
 
 function pwaCollectRecentStockLogs_(sheet, jenis, unit, tz, outList) {
-  // Baca hingga 1000 baris log stok (hindari getLastRow() karena rumus kolom A sampai baris 20.002)
-  const bfRows = sheet.getRange("B3:F1002").getValues();
-  const oRows = sheet.getRange("O3:O1002").getValues();
-  for (let i = 0; i < bfRows.length; i++) {
+  // Pindai B:E untuk menemukan baris data nyata terbawah (abaikan rumus kolom A sampai baris 20.002)
+  // lalu baca tail 250 baris terakhir agar data backfill ribuan baris tetap tersinkron ke tablet.
+  const maxRow = Math.max(sheet.getLastRow(), 3);
+  const colBD = sheet.getRange(3, 2, maxRow - 2, 3).getValues();
+  let lastFilledRow = 2;
+  for (let i = 0; i < colBD.length; i++) {
+    if (
+      String(colBD[i][0] || "").trim() !== "" ||
+      String(colBD[i][1] || "").trim() !== "" ||
+      String(colBD[i][2] || "").trim() !== ""
+    ) {
+      lastFilledRow = 3 + i;
+    }
+  }
+  if (lastFilledRow < 3) return;
+
+  const tailStart = Math.max(3, lastFilledRow - 249);
+  const tailLen = lastFilledRow - tailStart + 1;
+  const bfRows = sheet.getRange(tailStart, 2, tailLen, 5).getValues();
+  const oRows = sheet.getRange(tailStart, 15, tailLen, 1).getValues();
+  for (let i = bfRows.length - 1; i >= 0; i--) {
     const itemName = String(bfRows[i][1] || "").trim();
     const qty = Number(bfRows[i][2]) || 0;
     if (!itemName && qty === 0) continue;
@@ -510,7 +563,7 @@ function pwaCollectRecentStockLogs_(sheet, jenis, unit, tz, outList) {
     const status = String(bfRows[i][3] || "Masuk").trim() === "Keluar" ? "Keluar" : "Masuk";
     const clientStockId = String(oRows[i][0] || "").trim();
     outList.push({
-      client_stock_id: clientStockId || ("sheet-" + jenis.toLowerCase() + "-r" + (i + 3)),
+      client_stock_id: clientStockId || ("sheet-" + jenis.toLowerCase() + "-r" + (tailStart + i)),
       stock_date: pwaFormatIsoDate_(bfRows[i][0], tz),
       item_name: itemName,
       jenis: jenis,

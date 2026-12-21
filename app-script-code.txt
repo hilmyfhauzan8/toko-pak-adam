@@ -8,7 +8,7 @@ const CONFIG = {
   COL_ITEM: 4,          // Kolom D: Nama Barang
   COL_HARGA_TOTAL: 7,   // Kolom G: Harga Total
   COL_LABA_BERSIH: 12,  // Kolom L: Keuntungan Bersih
-  REF_RANGE: "Referensi_Harga!$B$3:$F$10"
+  REF_RANGE: "Referensi_Harga!$B$3:$F$11"
 };
 
 function onOpen() {
@@ -420,11 +420,12 @@ function botHandleBonus_(ss, namaQuery) {
   const sheet = ss.getSheetByName("Monitoring_Loyalitas");
   if (!sheet) return "❌ Tab Monitoring_Loyalitas tidak ditemukan.";
 
-  const data = sheet.getDataRange().getValues();
+  // Baca hanya tabel utama A3:K500 dan berhenti di baris kosong pertama kolom B (hindari getDataRange())
+  const data = sheet.getRange("A3:K500").getValues();
   const resolved = botResolveCustomerQuery_(ss, namaQuery);
   const customers = [];
 
-  for (let i = 2; i < data.length; i++) {
+  for (let i = 0; i < data.length; i++) {
     const nama = String(data[i][1] || "").trim();
     if (!nama) break;
     customers.push({
@@ -705,8 +706,9 @@ function botHandleCekPelanggan_(ss, namaQuery) {
   lines.push("");
 
   if (shLoyal) {
-    const dLoyal = shLoyal.getDataRange().getValues();
-    for (let i = 2; i < dLoyal.length; i++) {
+    // Baca hanya A3:K500 dan berhenti di baris kosong pertama kolom B (hindari getDataRange())
+    const dLoyal = shLoyal.getRange("A3:K500").getValues();
+    for (let i = 0; i < dLoyal.length; i++) {
       const nama = String(dLoyal[i][1] || "").trim();
       if (!nama) break;
       if (botMatchesTerms_(nama, resolved.searchTerms)) {

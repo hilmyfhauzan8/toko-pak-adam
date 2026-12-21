@@ -10,6 +10,7 @@ import {
   buildCartSaleTransactions,
   buildDebtPaymentTransaction,
   settlePendingPaymentTransaction,
+  recalculatePendingProfitFromMaster,
   isEggItemName,
   isTahuItemName,
   formatEggConversion,
@@ -60,14 +61,14 @@ function findSku(name) {
 }
 
 describe("Logika Harga & Laba Bersih Toko Pak Adam", () => {
-  it("Telur (K) 30 butir = Rp48.000 dengan satuan Butir", () => {
+  it("Telur (K) 30 butir = Rp48.000 dengan satuan Butir & modal Rp42.000", () => {
     const sku = findSku("Telur (K)");
     const res = calculatePricing(sku, 30);
     expect(res.qty).toBe(30);
     expect(res.unit).toBe("Butir");
     expect(res.suggestedTotal).toBe(48000);
     expect(res.finalTotal).toBe(48000);
-    expect(res.netProfit).toBe(7000);
+    expect(res.netProfit).toBe(6000);
   });
 
   it("Telur (K) 43 butir = Rp68.800 dan override ke Rp69.000 mengubah laba", () => {
@@ -128,7 +129,12 @@ describe("Logika Harga & Laba Bersih Toko Pak Adam", () => {
 
     const telurS = calculatePricing(findSku("Telur (S)"), 30);
     expect(telurS.suggestedTotal).toBe(50000);
-    expect(telurS.netProfit).toBe(5000);
+    expect(telurS.netProfit).toBe(4000);
+
+    const telurSk = calculatePricing(findSku("Telur (SK)"), 30);
+    expect(telurSk.suggestedTotal).toBe(42000);
+    expect(telurSk.modalTotal).toBe(34000);
+    expect(telurSk.netProfit).toBe(8000);
   });
 
   it("Urutan DEFAULT_PRODUCTS mengikuti persis Referensi_Harga!B3:F11", () => {
@@ -1151,5 +1157,192 @@ describe("Pengeluaran Harian (Arus_Kas Tipe = Keluar) & Revisi Setoran ke 0", ()
     expect(arusKas.grid[5][5]).toBe(0);
     // Pengeluaran exp-abc-1 di baris 7 (index 6) tetap aman!
     expect(arusKas.grid[6][5]).toBe(35000);
+  });
+});
+
+describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris, & app-script-code.txt", () => {
+  it("recalculatePendingProfitFromMaster memperbarui net_profit memakai modal baru tanpa mengubah bayar/utang", () => {
+    const oldProducts = DEFAULT_PRODUCTS.map((p) => {
+      if (p.name === "Telur (S)") return { ...p, modalRakBks: 45000, modalButir: 1500 };
+      if (p.name === "Telur (K)") return { ...p, modalRakBks: 41000, modalButir: 1366.67 };
+      return p;
+    });
+
+    const txOldS = buildSaleTransaction({
+      clientTxId: "recalc-1",
+      txDate: "2026-12-20",
+      customerName: "Dg. Kumis",
+      product: oldProducts.find((p) => p.name === "Telur (S)"),
+      qty: 30,
+      paidAmount: 0
+    });
+    expect(txOldS.net_profit).toBe(5000);
+    expect(txOldS.remaining_debt).toBe(50000);
+
+    // Transaksi custom harga & synced & pelunasan tidak boleh berubah bayar/utang atau ikut tersentuh jika synced
+    const txSynced = {
+      ...buildSaleTransaction({
+        clientTxId: "recalc-synced",
+        txDate: "2026-12-20",
+        customerName: "-",
+        product: oldProducts.find((p) => p.name === "Telur (S)"),
+        qty: 30
+      }),
+      sync_status: "synced"
+    };
+    const txPelunasan = buildDebtPaymentTransaction({
+      clientTxId: "recalc-pay",
+      txDate: "2026-12-20",
+      customerName: "Dg. Kumis",
+      paidAmount: 25000
+    });
+
+    const res = recalculatePendingProfitFromMaster(
+      [txOldS, txSynced, txPelunasan],
+      DEFAULT_PRODUCTS
+    );
+
+    expect(res.updatedCount).toBe(1);
+    expect(res.totalOldProfit).toBe(5000);
+    expect(res.totalNewProfit).toBe(4000);
+    expect(res.profitDelta).toBe(-1000);
+
+    const updated = res.updatedTransactions[0];
+    expect(updated.net_profit).toBe(4000);
+    expect(updated.final_total).toBe(50000);
+    expect(updated.paid_amount).toBe(0);
+    expect(updated.remaining_debt).toBe(50000);
+  });
+
+  it("pwaSyncMaster_ membaca tail >1.000 baris untuk stockLogs, setoranLogs, & pengeluaranLogs meski banyak baris formula kosong", () => {
+    const shRef = createFakeSheet("Referensi_Harga", [
+      [],
+      ["No.", "Nama Barang", "Jual Rak", "Jual Btr", "Modal Rak", "Modal Btr"],
+      [1, "Telur (SK)", 42000, 1400, 34000, 1133.33]
+    ]);
+    const shLoyal = createFakeSheet("Monitoring_Loyalitas", [[], ["No.", "Nama"]]);
+    const shUtang = createFakeSheet("Utang", [[], ["No.", "Tgl", "Nama", "Barang", "Kredit", "Debit", "Total", "Status"]]);
+    const shTelur = createFakeSheet("Stok_Telur", [
+      [],
+      ["No.", "Tgl", "Barang", "Qty", "Status", "Ket", "", "SKU", "Masuk", "Keluar", "Terjual", "Sisa", "Fisik", "", "Client_Stock_ID"]
+    ]);
+    const shTahu = createFakeSheet("Stok_Tahu", [[], ["No.", "Tgl", "Barang", "Qty", "Status", "Ket"]]);
+    const shKas = createFakeSheet("Arus_Kas", [
+      [],
+      ["No.", "Tanggal", "Kategori", "Item", "Tipe", "Nominal", "Ket", "", "", "", "", "Client_TX_ID"]
+    ]);
+    const shSetor = createFakeSheet("Setoran_Tahu", [
+      [],
+      ["No.", "Tgl", "Penggoreng", "Dibawa", "Pulang", "Terjual", "Kasir", "Modal", "Gaji", "Celengan", "Total", "Ket", "ID"]
+    ]);
+
+    const ctx = loadAppsScriptSandbox({
+      Referensi_Harga: shRef,
+      Monitoring_Loyalitas: shLoyal,
+      Utang: shUtang,
+      Stok_Telur: shTelur,
+      Stok_Tahu: shTahu,
+      Arus_Kas: shKas,
+      Setoran_Tahu: shSetor
+    });
+
+    const mkDate = (y, m, d) => ctx.pwaParseIsoDate_(`${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
+
+    // Stok_Telur: 1.400 baris log nyata + 100 baris formula kosong di bawah (total 1.500 baris)
+    shTelur.grid.push([1, mkDate(2026, 1, 2), "Telur (K)", 900, "Masuk", "Awal", "", "Telur (K)", 1400, 0, 0, 1400, "46 Rak 20 Butir", "", "stk-1"]);
+    for (let r = 4; r <= 1402; r++) {
+      shTelur.grid.push([
+        r - 2,
+        mkDate(2026, 11, 15),
+        "Telur (S)",
+        30,
+        "Masuk",
+        r === 1402 ? "Tail Log Terbaru" : "Log Lama",
+        "", "", "", "", "", "", "", "",
+        `stk-r${r}`
+      ]);
+    }
+    for (let r = 1403; r <= 1500; r++) {
+      shTelur.grid.push([`=IF(C${r}="","",ROW()-2)`, "", "", "", "", ""]);
+    }
+
+    // Arus_Kas: 1.350 baris data nyata + 150 baris formula kosong
+    for (let r = 3; r <= 1352; r++) {
+      shKas.grid.push([
+        `=IF(B${r}="","",ROW()-2)`,
+        mkDate(2026, 12, 21),
+        r === 1352 ? "Bensin / Transport" : "Kulakan",
+        r === 1352 ? "Pertamax Tail" : "Kulakan Telur",
+        "Keluar",
+        r === 1352 ? 45000 : 100000,
+        "[Tunai]",
+        "", "", "", "",
+        r === 1352 ? "exp-tail-1352" : `kas-${r}`
+      ]);
+    }
+    for (let r = 1353; r <= 1500; r++) {
+      shKas.grid.push([`=IF(B${r}="","",ROW()-2)`, "", "", "", "", `=IF(B${r}="","",SUMIFS(...))`]);
+    }
+
+    // Setoran_Tahu: 400 baris aktif
+    for (let r = 3; r <= 402; r++) {
+      shSetor.grid.push([
+        r - 2,
+        mkDate(2026, 12, 21),
+        "Anny",
+        100,
+        0,
+        100,
+        100,
+        900000,
+        25000,
+        20000,
+        855000,
+        r === 402 ? "Tail Setor" : "Lama",
+        `setor-r${r}`
+      ]);
+    }
+
+    const synced = ctx.pwaSyncMaster_(ctx.__ss);
+    expect(synced.ok).toBe(true);
+    expect(synced.stockLogs.some((l) => l.client_stock_id === "stk-r1402")).toBe(true);
+    expect(synced.pengeluaranLogs.some((e) => e.client_tx_id === "exp-tail-1352")).toBe(true);
+    expect(synced.setoranLogs.some((s) => s.client_setor_id === "setor-r402")).toBe(true);
+  });
+
+  it("app-script-code.txt memakai Referensi_Harga!$B$3:$F$11 & botHandleBonus_/CekPelanggan_ tidak pakai getDataRange", () => {
+    const botCode = fs.readFileSync(path.resolve("app-script-code.txt"), "utf8");
+    expect(botCode).toContain('REF_RANGE: "Referensi_Harga!$B$3:$F$11"');
+    expect(botCode).not.toContain('REF_RANGE: "Referensi_Harga!$B$3:$F$10"');
+
+    const shLoyal = createFakeSheet("Monitoring_Loyalitas", [
+      [],
+      ["No.", "Nama", "Hari", "Telur", "Tahu", "Info", "Status", "Omzet", "Laba", "Terakhir", "Tier"],
+      [1, "Mas Andi", 2, 300, 0, "🎁 Dapat Bonus", "⚠️ Belum Diberi (5 Butir Telur)", 480000, 70000, "20/12/2026", "👑 VIP / Grosir"]
+    ]);
+    shLoyal.getDataRange = () => {
+      throw new Error("getDataRange() dilarang dipanggil!");
+    };
+    const shAlias = shLoyal; // sama tab Monitoring_Loyalitas
+    const shUtang = createFakeSheet("Utang", [[], ["No.", "Tgl", "Nama", "Barang", "Kredit", "Debit", "Total", "Status"]]);
+
+    const ss = {
+      getSpreadsheetTimeZone: () => "Asia/Makassar",
+      getSheetByName: (n) => (n === "Monitoring_Loyalitas" ? shAlias : shUtang)
+    };
+    const ctx = {
+      Utilities: { formatDate: () => "20/12/2026" },
+      SpreadsheetApp: { getUi: () => ({}), flush: () => {} }
+    };
+    vm.createContext(ctx);
+    vm.runInContext(botCode, ctx);
+
+    const bonusMsg = ctx.botHandleBonus_(ss, "");
+    expect(bonusMsg).toContain("Mas Andi");
+    expect(bonusMsg).toContain("BELUM DIBERI");
+
+    const cekMsg = ctx.botHandleCekPelanggan_(ss, "Mas Andi");
+    expect(cekMsg).toContain("Mas Andi");
+    expect(cekMsg).toContain("300 btr telur");
   });
 });

@@ -454,6 +454,14 @@ export async function updateTransaction(clientTxId, updatedTx) {
   });
 }
 
+export async function bulkUpdateTransactions(txList) {
+  if (!Array.isArray(txList) || txList.length === 0) return 0;
+  await db.transaction("rw", db.transactions, async () => {
+    await db.transactions.bulkPut(txList);
+  });
+  return txList.length;
+}
+
 export async function deleteTransaction(clientTxId) {
   await db.transactions.delete(clientTxId);
 }

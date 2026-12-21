@@ -9,6 +9,7 @@ import {
   buildCartSaleTransactions,
   buildDebtPaymentTransaction,
   settlePendingPaymentTransaction,
+  recalculatePendingProfitFromMaster,
   isEggItemName,
   isTahuItemName,
   formatRupiah,
@@ -58,6 +59,7 @@ import {
   replaceSyncedPengeluaranLogs,
   addTransaction,
   updateTransaction,
+  bulkUpdateTransactions,
   deleteTransaction,
   getAllTransactions,
   markTransactionsSynced,
@@ -1991,6 +1993,43 @@ function kasirApp() {
           await deleteTransaction(tx.client_tx_id);
           await this.loadAllFromDb();
           this.showToast("Transaksi dihapus dari antrean lokal.", "info");
+        }
+      });
+    },
+
+    recalculatePendingProfits() {
+      const preview = recalculatePendingProfitFromMaster(
+        this.pendingTransactions,
+        this.products
+      );
+
+      if (preview.updatedCount === 0) {
+        this.showToast(
+          "Semua laba transaksi pending sudah sesuai dengan Master Harga saat ini.",
+          "info"
+        );
+        return;
+      }
+
+      const deltaLabel =
+        (preview.profitDelta >= 0 ? "+" : "") +
+        formatRupiah(preview.profitDelta);
+
+      this.openConfirmDialog({
+        title: "Hitung Ulang Laba Antrean Pending?",
+        message:
+          `Sebanyak ${preview.updatedCount} transaksi Penjualan pending memiliki selisih laba terhadap Master Harga saat ini ` +
+          `(total laba: ${formatRupiah(preview.totalOldProfit)} → ${formatRupiah(preview.totalNewProfit)}, selisih ${deltaLabel}). ` +
+          `Nominal belanja, bayar, dan utang pelanggan TIDAK berubah. Lanjutkan?`,
+        confirmLabel: `Ya, Perbarui (${preview.updatedCount})`,
+        danger: false,
+        onConfirm: async () => {
+          await bulkUpdateTransactions(preview.updatedTransactions);
+          await this.loadAllFromDb();
+          this.showToast(
+            `Laba ${preview.updatedCount} transaksi pending diperbarui sesuai Master Harga terbaru (${deltaLabel}).`,
+            "success"
+          );
         }
       });
     },
