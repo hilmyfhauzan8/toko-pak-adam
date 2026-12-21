@@ -450,11 +450,11 @@ export function generateUUID() {
   });
 }
 
-export function getTodayDateString() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
+export function getTodayDateString(now = new Date()) {
+  const dt = now instanceof Date ? now : new Date(now);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
 

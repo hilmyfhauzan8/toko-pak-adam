@@ -14,6 +14,21 @@ export const GAJI_ANTAR_PER_KELIPATAN = 5000;
 export const KELIPATAN_TAHU_GAJI = 20;
 export const DEFAULT_CELENGAN_TAHU = 20000;
 
+/**
+ * Ambil modal per bungkus Tahu dari master produk Referensi_Harga (fallback HARGA_MODAL_TAHU).
+ */
+export function getModalTahuFromProducts(products = []) {
+  const candidates = ["Tahu (B)", "Tahu (K)", "Tahu (KO)"];
+  for (const name of candidates) {
+    const found = (products || []).find((p) => p && p.name === name);
+    const modal = Number(found?.modalRakBks);
+    if (Number.isFinite(modal) && modal > 0) {
+      return Math.round(modal);
+    }
+  }
+  return HARGA_MODAL_TAHU;
+}
+
 const TELUR_SKU_META = [
   { name: "Telur (SK)", label: "Telur Spesial Kecil" },
   { name: "Telur (K)", label: "Telur Kecil" },
@@ -228,6 +243,7 @@ export function buildSetoranEntry({
   roundingMode = "floor",
   customGajiAntar = null,
   celengan = DEFAULT_CELENGAN_TAHU,
+  modalPerBks = HARGA_MODAL_TAHU,
   note = "",
   nowIso = new Date().toISOString()
 }) {
@@ -236,7 +252,8 @@ export function buildSetoranEntry({
     pulang: tahuPulang,
     roundingMode,
     customGajiAntar,
-    celengan
+    celengan,
+    modalPerBks
   });
 
   if (calc.tahuDibawa <= 0 && calc.tahuTerjual <= 0) {

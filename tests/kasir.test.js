@@ -10,6 +10,7 @@ import {
   isEggItemName,
   isTahuItemName,
   formatEggConversion,
+  getTodayDateString,
   formatIndonesianFullDate
 } from "../src/lib/pricing.js";
 import {
@@ -35,6 +36,7 @@ import {
   computeLiveStocks
 } from "../src/lib/stock.js";
 import {
+  getModalTahuFromProducts,
   formatIndonesianLongDate,
   getDailySoldBreakdown,
   calculateSetoranTahu,
@@ -772,5 +774,62 @@ describe("Terjual Hari Ini & Setor Uang Tahu", () => {
 
     expect(res.totalInserted).toBe(1);
     expect(confirmed).toEqual(["setor-1"]);
+  });
+
+  it("Audit Setoran: jumlah 3 baris Arus_Kas === modalKotor (anti double-counting), upsert 1 tanggal, modal dinamis, & tanggal jam 04:30 WITA", () => {
+    // (a) Pembuktian anti double-counting 3 baris Arus_Kas pada 152 bks & 115 bks
+    for (const sample of [
+      { dibawa: 152, pulang: 0, roundingMode: "ceil", expectedModal: 1368000 },
+      { dibawa: 160, pulang: 45, roundingMode: "ceil", expectedModal: 1035000 }
+    ]) {
+      const calc = calculateSetoranTahu({
+        dibawa: sample.dibawa,
+        pulang: sample.pulang,
+        roundingMode: sample.roundingMode,
+        celengan: 20000
+      });
+      const sumTigaBarisArusKas =
+        calc.totalSetor + calc.gajiAntar + calc.celengan;
+      expect(calc.modalKotor).toBe(sample.expectedModal);
+      expect(sumTigaBarisArusKas).toBe(calc.modalKotor);
+    }
+
+    // (b) Revisi / upsert pada tanggal sama mempertahankan clientSetorId & memperbarui total
+    const awal = buildSetoranEntry({
+      clientSetorId: "setor-2026-12-21",
+      setorDate: "2026-12-21",
+      tahuDibawa: 160,
+      tahuPulang: 45,
+      roundingMode: "floor",
+      celengan: 20000
+    });
+    const revisi = buildSetoranEntry({
+      clientSetorId: awal.client_setor_id,
+      setorDate: "2026-12-21",
+      tahuDibawa: 160,
+      tahuPulang: 40,
+      roundingMode: "ceil",
+      celengan: 20000
+    });
+    expect(revisi.client_setor_id).toBe(awal.client_setor_id);
+    expect(revisi.tahu_terjual).toBe(120);
+    expect(revisi.total_setor).toBe(120 * 9000 - 30000 - 20000);
+
+    // (c) Tanggal lokal jam 04:30 WITA (UTC 20:30 hari sebelumnya) TIDAK boleh mundur ke kemarin
+    const subuhLocal = new Date(2026, 11, 21, 4, 30, 0);
+    expect(getTodayDateString(subuhLocal)).toBe("2026-12-21");
+
+    // (d) Modal tahu dibaca dinamis dari Referensi_Harga & fallback 9000
+    expect(getModalTahuFromProducts(DEFAULT_PRODUCTS)).toBe(9000);
+    const customProducts = DEFAULT_PRODUCTS.map((p) =>
+      p.name === "Tahu (B)" ? { ...p, modalRakBks: 9500 } : p
+    );
+    expect(getModalTahuFromProducts(customProducts)).toBe(9500);
+    const customCalc = calculateSetoranTahu({
+      dibawa: 100,
+      pulang: 0,
+      modalPerBks: getModalTahuFromProducts(customProducts)
+    });
+    expect(customCalc.modalKotor).toBe(950000);
   });
 });

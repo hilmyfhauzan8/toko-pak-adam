@@ -31,23 +31,23 @@ Dokumentasi ringkas struktur aktual Google Sheets **TOKO PAK ADAM** (hasil inspe
 | `A` | No. | Rumus per baris | `=IF(B3="","",ROW()-2)` (sudah terisi di baris kosong) | Boleh ditulis statis atau dibiarkan |
 | `B` | Tanggal | **Input** | Objek `Date` tanggal transaksi (tampilan `Hari, dd/mm/yyyy`) | **Wajib tulis** |
 | `C` | Identitas Pelanggan | **Input** | Nama resmi/alias atau `"-"` | **Wajib tulis** |
-| `D` | Nama Barang | **Input** | Salah satu dari 9 SKU atau `"Pelunasan Utang"` | **Wajib tulis** (kolom acuan scan baris kosong) |
+| `D` | Nama Barang | **Input** | Salah satu dari 9 SKU atau `"Pelunasan Utang"` | **Wajib tulis** (dipindai bersama `C` & `M` untuk baris kosong) |
 | `E` | Jumlah/Qty | **Input** | Angka **Butir** (Telur) / **Bungkus** (Tahu) / `0` (Pelunasan) | **Wajib tulis** |
-| `F` | Satuan | **`ARRAYFORMULA` (`F3`)** | `IFS(D="","", REGEXMATCH(D,"Tahu"),"Bungkus", MOD(E,30)=0 & E>0,"Rak", REGEXMATCH(D,"Telur"),"Butir")` | **JANGAN TIMPA** (menulis nilai statis akan menyebabkan `#REF!` pada `F3`) |
-| `G` | Harga Total | **Input / Dikunci** | Nilai total final (dikunci menjadi statis oleh `kunciRekapSemua()`) | **Wajib tulis statis** (`0` untuk Pelunasan) |
+| `F` | Satuan | **`ARRAYFORMULA` (`F3`)** | Seragam `"Butir"` untuk semua `Telur` dan `"Bungkus"` untuk semua `Tahu` | **JANGAN TIMPA** (menulis nilai statis akan menyebabkan `#REF!` pada `F3`) |
+| `G` | Harga Total | **Input / Rumus VLOOKUP** | `G3:G71` statis (terkunci); `G72:G25003` memakai `VLOOKUP` ke `Referensi_Harga!$B$3:$F$11` | **Wajib tulis statis** (`0` untuk Pelunasan) |
 | `H` | Bayar | **Input** | Nominal dibayar | **Wajib tulis** |
 | `I` | Sisa Utang | **`ARRAYFORMULA` (`I3`)** | `=ARRAYFORMULA(IF(D3:D="","", IF(M3:M="Pelunasan Utang",0, G3:G-H3:H)))` | **JANGAN TIMPA** (menulis nilai statis akan menyebabkan `#REF!` pada `I3`) |
 | `J` | Metode Bayar | Rumus default / Input | Rumus awal `=IF(D3<>"","Tunai","")` | **Wajib tulis** (`"Tunai"` / `"Transfer"` / `"QRIS"`) |
 | `K` | Keterangan | Rumus per baris | `=IF(D3="","", IF(M3<>"Penjualan","✅ Lunas", IF(I3=0,"✅ Lunas","⚠️ Belum Lunas")))` | Tulis statis atau biarkan rumus |
-| `L` | Keuntungan Bersih | **Input / Dikunci** | Laba bersih final (dikunci menjadi statis oleh `kunciRekapSemua()`) | **Wajib tulis statis** (`0` untuk Pelunasan) |
+| `L` | Keuntungan Bersih | **Input / Rumus VLOOKUP** | `L3:L71` statis (terkunci); `L72:L25003` memakai `VLOOKUP` ke `Referensi_Harga!$B$3:$F$11` | **Wajib tulis statis** (`0` untuk Pelunasan) |
 | `M` | Kategori | **Input** | `"Penjualan"` / `"Pelunasan Utang"` / `"Bonus"` | **Wajib tulis** |
 | `N` | *(Kosong)* | Pemisah | Kosong | **DILARANG SENTUH** |
 | `O:T` | Tabel Rekap Harian | **Area Rekap** | Header `O2:T2`, data mulai `O3:T` (`No.`, `Tanggal Rekap`, `Telur Terjual`, `Tahu Terjual`, `Total Untung Bersih`, `Cek Status Kunci`) | **TERLARANG DITIMPA** |
 | `U` | *(Kosong)* | Pemisah | Kosong | **DILARANG SENTUH** |
-| `V` | Nama Resmi (Alias) | **`ARRAYFORMULA` (`V3`)** | `=ARRAYFORMULA(IF(C3:C="","", IFERROR(VLOOKUP(C3:C, Monitoring_Loyalitas!$S$3:$T$100, 2, FALSE), C3:C)))` | **TERLARANG DITIMPA** |
+| `V` | Nama Resmi (Alias) | **`ARRAYFORMULA` (`V3`)** | `=ARRAYFORMULA(IF(C3:C="","", IFERROR(VLOOKUP(C3:C, Monitoring_Loyalitas!$S$3:$T$500, 2, FALSE), C3:C)))` | **TERLARANG DITIMPA** |
 | `W` | `Client_TX_ID` | **Input Sync** | UUID unik dari tablet untuk idempotensi anti-duplikat (header `W2`) | **Wajib tulis** |
 
-> **Catatan Satuan Telur:** Di aplikasi wajib input dan kirim `Jumlah/Qty` (`E`) dalam satuan **Butir** (bukan Rak). Di Google Sheets sendiri, `ARRAYFORMULA` `F3` menampilkan `"Rak"` bila `E` kelipatan `30`, dan `"Butir"` bila bukan kelipatan `30`.
+> **Catatan Satuan Telur:** Di aplikasi wajib input dan kirim `Jumlah/Qty` (`E`) dalam satuan **Butir** (bukan Rak). Di `Input_Harian!F3`, `ARRAYFORMULA` menampilkan `"Butir"` untuk semua item `Telur` dan `"Bungkus"` untuk semua item `Tahu`.
 
 ---
 
@@ -60,7 +60,7 @@ Dokumentasi ringkas struktur aktual Google Sheets **TOKO PAK ADAM** (hasil inspe
   - `C`: `Nominal per Rak (Telur)/Bungkus (Tahu) (Rp)`
   - `D`: `Nominal per Butir (Telur) (Rp)`
   - `E`: `Modal per Rak (Telur)/Bungkus (Tahu) (Rp)`
-  - `F`: `Modal per Butir (Telur) (Rp)`
+  - `F`: **`Modal per Butir (Telur) (Rp)`** — `ARRAYFORMULA` di `F3`: `ROUND(E3:E/30, 2)` khusus item `Telur` (`0` untuk `Tahu`)
 
 ---
 
@@ -94,7 +94,7 @@ Semua area di tab ini digerakkan rumus (`QUERY`, `BYROW`, `ARRAYFORMULA`), **kec
    - **Data mulai baris 3 (`A3:H`):**
      - `A3`: `=ARRAYFORMULA(IF(B3:B="", "", ROW(B3:B)-2))`
      - `B3` (mengisi `B:E`): `=IFERROR(FILTER({Input_Harian!B3:B, Input_Harian!V3:V, Input_Harian!D3:D, Input_Harian!I3:I}, Input_Harian!I3:I>0), "")`
-     - `F3` (`Debit`): `ARRAYFORMULA` menghitung `SUMIFS(Input_Harian!H3:H, Input_Harian!V3:V, C3:C, Input_Harian!M3:M, "Pelunasan Utang")` dikurangi pengurang utang lama *(saat inspeksi rumus `F3` merujuk ke `$O$8:$O$11` / `$L$8:$L$11`)*
+     - `F3` (`Debit`): `ARRAYFORMULA` menghitung `SUMIFS(Input_Harian!H3:H, Input_Harian!V3:V, C3:C, Input_Harian!M3:M, "Pelunasan Utang")` dikurangi pengurang utang lama dengan referensi `$N$9:$N$12` dan `$K$9:$K$12` *(catatan: perlebar batas baris `$9:$12` jika kelak ada Utang Lama baru di baris `13+`)*.
      - `G3` (`Total/Sisa`): `=ARRAYFORMULA(IF(C3:C="", "", E3:E - F3:F))`
      - `H3` (`Status`): `=ARRAYFORMULA(IF(C3:C="", "", IF(G3:G<=0, "✅ Lunas", "⚠️ Belum Lunas")))`
 2. **Ringkasan Utang (`J2:K5`)**
@@ -115,15 +115,21 @@ Semua area di tab ini digerakkan rumus (`QUERY`, `BYROW`, `ARRAYFORMULA`), **kec
 ## 6. Peta `Arus_Kas`, `Stok_Telur`, & `Stok_Tahu`
 
 ### `Arus_Kas`
-- **Log Mutasi Kas (`A2:G`):** Header `A2:G2` (`No.`, `Tanggal`, `Kategori`, `Item`, `Tipe`, `Nominal (Rp)`, `Keterangan`).
-  - `A3`: `=IF(B3="","",ROW()-2)`
-  - `F3`: `=IF(B3="", "", SUMIFS(Input_Harian!$H$3:$H, Input_Harian!$B$3:$B, B3, Input_Harian!$M$3:$M, C3, Input_Harian!$J$3:$J, "Tunai"))`
-- **Ringkasan Arus Kas (`I2:J7`):** Header `I2:J2`, nilai di `J3:J7` (`J3` Kas Masuk Jual & Pelunasan, `J4` Modal/Masuk Lainnya, `J5` Kas Keluar, `J6 = J3 + J4 - J5` Saldo Kas Tunai, `J7` Cek Selisih vs `Input_Harian`).
+- **Log Mutasi Kas (`A2:G` & `L2`):** Header `A2:G2` (`No.`, `Tanggal`, `Kategori`, `Item`, `Tipe`, `Nominal (Rp)`, `Keterangan`) + `L2` (`Client_TX_ID`).
+  - `A3:A20002`: **rumus per baris** `=IF(B3="","",ROW()-2)` (bukan `ARRAYFORMULA`; **dilarang menimpa** atau menjadikannya `ARRAYFORMULA` agar tidak `#REF!`).
+  - `F3:F20002`: **rumus per baris** `=IF(B3="", "", SUMIFS(Input_Harian!$H$3:$H, Input_Harian!$B$3:$B, B3, Input_Harian!$M$3:$M, C3, Input_Harian!$J$3:$J, "Tunai"))` terpasang hingga baris `20.002`.
+    - Untuk baris rekap `"Penjualan"` / `"Pelunasan Utang"` (`Tipe = "Masuk"`), tulis hanya `B:E` & `G` agar rumus `F` tetap menarik dari `Input_Harian`.
+    - Untuk baris `"Keluar"` (setoran/biaya/celengan) atau `"Modal Awal"` (`Tipe = "Masuk"`, `Kategori = "Modal Awal"`), aman menulis nilai nominal statis ke `F` (karena per-row formula, bukan `ARRAYFORMULA`).
+- **Ringkasan Arus Kas (`I2:J7`):** Header `I2:J2`, nilai di `J3:J7` (`J3` Kas Masuk Jual & Pelunasan, `J4` Modal/Masuk Lainnya, `J5` Kas Keluar `E="Keluar"`, `J6 = J3 + J4 - J5` Saldo Kas Tunai, `J7` Cek Selisih vs `Input_Harian`).
 
 ### `Stok_Telur`
-- **Log Stok (`A2:F`):** Header `A2:F2` (`No.`, `Tanggal`, `Nama Barang`, `Jumlah/Qty (Butir)`, `Status`, `Keterangan`). `A3`: `=IF(C3="","",ROW()-2)`.
+- **Log Stok (`A2:F` & `O2`):** Header `A2:F2` (`No.`, `Tanggal`, `Nama Barang`, `Jumlah/Qty (Butir)`, `Status`, `Keterangan`) + `O2` (`Client_Stock_ID`). `A3`: `=IF(C3="","",ROW()-2)`.
 - **Ringkasan Stok (`H2:M7`):** Header `H2:M2`, 5 SKU Telur di `H3:M7` (`Masuk`, `Keluar Non-Jual`, `Terjual Kasir` via `SUMIFS(Input_Harian!$E$3:$E, Input_Harian!$D$3:$D, H3)`, `Sisa = I3 - J3 - K3`, `Sisa Fisik` dalam Rak + Butir).
 
 ### `Stok_Tahu`
-- **Log Stok (`A2:F`):** Header `A2:F2` (`No.`, `Tanggal`, `Nama Barang`, `Jumlah/Qty (Bungkus)`, `Status`, `Keterangan`). `A3`: `=IF(B3="","",ROW()-2)`.
-- **Ringkasan Stok (`H2:L6`):** Header `H2:L2` *(header `K2` tertulis `"Terjual Kasilr"`)*, 4 SKU Tahu di `H3:L6` (`Masuk`, `Keluar Non-Jual`, `Terjual` via `SUMIFS(Input_Harian!$E$3:$E, Input_Harian!$D$3:$D, H3)`, `Sisa Stock`).
+- **Log Stok (`A2:F` & `O2`):** Header `A2:F2` (`No.`, `Tanggal`, `Nama Barang`, `Jumlah/Qty (Bungkus)`, `Status`, `Keterangan`) + `O2` (`Client_Stock_ID`). `A3`: `=IF(B3="","",ROW()-2)`.
+- **Ringkasan Stok (`H2:L6`):** Header `H2:L2` (`Nama Barang`, `Masuk (Bks)`, `Keluar Non-Jual`, `Terjual Kasir`, `Sisa Stock (Bks)`).
+
+### `Setoran_Tahu` *(Otomatis Dibuat oleh Sync Setoran)*
+- **Log Harian (`A2:L`):** `No.`, `Tanggal`, `Tahu Dibawa (Bks)`, `Tahu Pulang (Bks)`, `Terjual Fisik (Bks)`, `Terjual Kasir (Bks)`, `Modal Kotor (Rp)`, `Gaji Antar (Rp)`, `Celengan (Rp)`, `Total Setor Bersih (Rp)`, `Keterangan`, `Client_Setor_ID` (pola **1 tanggal = 1 setoran aktif** / upsert).
+- **Ringkasan (`N2:O5`):** `Total Setor Bersih` (`=SUM(J3:J)`), `Total Celengan Penggoreng` (`=SUM(I3:I)`), `Total Gaji Antar` (`=SUM(H3:H)`).

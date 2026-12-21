@@ -77,6 +77,7 @@ import {
 } from "./lib/stock.js";
 import {
   DEFAULT_CELENGAN_TAHU,
+  getModalTahuFromProducts,
   getDailySoldBreakdown,
   calculateSetoranTahu,
   buildSetoranReportText,
@@ -735,6 +736,10 @@ function kasirApp() {
       );
     },
 
+    get modalTahuPerBks() {
+      return getModalTahuFromProducts(this.products);
+    },
+
     get setoranCalculation() {
       return calculateSetoranTahu({
         dibawa: this.setorForm.dibawa,
@@ -744,7 +749,8 @@ function kasirApp() {
           this.setorForm.roundingMode === "custom"
             ? this.setorForm.customGajiAntar
             : null,
-        celengan: this.setorForm.celengan
+        celengan: this.setorForm.celengan,
+        modalPerBks: this.modalTahuPerBks
       });
     },
 
@@ -2219,8 +2225,17 @@ function kasirApp() {
 
     async saveSetoranToQueue() {
       try {
+        // Pola 1 tanggal = 1 setoran aktif (upsert otomatis jika tanggal sudah pernah dicatat)
+        const sameDateExisting = this.setoranLogs.find(
+          (l) => l.setor_date === this.stickyDate
+        );
+        const targetId =
+          this.editingSetoranId ||
+          sameDateExisting?.client_setor_id ||
+          undefined;
+
         const entry = buildSetoranEntry({
-          clientSetorId: this.editingSetoranId || undefined,
+          clientSetorId: targetId,
           setorDate: this.stickyDate,
           tahuDibawa: this.setorForm.dibawa,
           tahuPulang: this.setorForm.pulang,
@@ -2231,14 +2246,15 @@ function kasirApp() {
               ? this.setorForm.customGajiAntar
               : null,
           celengan: this.setorForm.celengan,
+          modalPerBks: this.modalTahuPerBks,
           note: this.setorForm.note
         });
 
         await this.saveDailyOpeningSilent();
-        if (this.editingSetoranId) {
-          await updateSetoranLog(entry.client_setor_id, entry);
+        if (targetId && sameDateExisting) {
+          await updateSetoranLog(targetId, entry);
           this.showToast(
-            `Setoran diperbarui (${entry.tahu_terjual} bks → ${formatRupiah(entry.total_setor)}).`,
+            `Setoran ${formatIndonesianFullDate(this.stickyDate)} diperbarui (${entry.tahu_terjual} bks → ${formatRupiah(entry.total_setor)}).`,
             "success"
           );
         } else {
