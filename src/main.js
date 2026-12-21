@@ -42,6 +42,14 @@ import {
   deleteStockLog,
   markStockLogsSynced,
   replaceSyncedStockLogs,
+  getDailyOpening,
+  saveDailyOpening,
+  getSetoranLogs,
+  addSetoranLog,
+  updateSetoranLog,
+  deleteSetoranLog,
+  markSetoranLogsSynced,
+  replaceSyncedSetoranLogs,
   addTransaction,
   updateTransaction,
   deleteTransaction,
@@ -58,7 +66,8 @@ import {
   pingEndpoint,
   pullMasterData,
   uploadPendingBatches,
-  uploadPendingStockBatches
+  uploadPendingStockBatches,
+  uploadPendingSetoranBatches
 } from "./lib/sync.js";
 import {
   convertRakToButir,
@@ -66,6 +75,13 @@ import {
   buildStockLogEntry,
   computeLiveStocks
 } from "./lib/stock.js";
+import {
+  DEFAULT_CELENGAN_TAHU,
+  getDailySoldBreakdown,
+  calculateSetoranTahu,
+  buildSetoranReportText,
+  buildSetoranEntry
+} from "./lib/setoran.js";
 import {
   searchCustomerSuggestions,
   aggregateCustomerDebts,
@@ -129,6 +145,7 @@ function kasirApp() {
     products: [...DEFAULT_PRODUCTS],
     stocks: [],
     stockLogs: [],
+    setoranLogs: [],
     customers: [],
     customerProfiles: [],
     topThr: [],
@@ -183,6 +200,8 @@ function kasirApp() {
     historyFilter: "date", // "date" | "all"
     historyStatusFilter: "all", // "all" | "pending_payment"
     historySearch: "",
+    showSoldTelurDetail: false,
+    showSoldTahuDetail: false,
 
     // State Layar Daftar Hutang
     debtSearchQuery: "",
@@ -201,6 +220,18 @@ function kasirApp() {
       inputUnit: "rak", // "rak" | "butir" | "bungkus"
       qtyInput: 0,
       stockDate: getTodayDateString(),
+      note: ""
+    },
+
+    // State Layar Setor Uang Tahu
+    setoranLogTab: "pending", // "pending" | "synced"
+    editingSetoranId: null,
+    setorForm: {
+      dibawa: 0,
+      pulang: 0,
+      roundingMode: "floor", // "floor" | "ceil" | "custom"
+      customGajiAntar: 0,
+      celengan: DEFAULT_CELENGAN_TAHU,
       note: ""
     },
 
@@ -257,6 +288,7 @@ function kasirApp() {
       this.pelangganViewMode =
         settings.pelangganViewMode === "card" ? "card" : "list";
       this.applyTheme(settings.theme === "light" ? "light" : "dark");
+      await this.loadDailyOpeningForDate(this.stickyDate);
 
       this.isReady = true;
     },
@@ -272,6 +304,7 @@ function kasirApp() {
         debts,
         stocks,
         stockLogs,
+        setoranLogs,
         transactions
       ] = await Promise.all([
         getProducts(),
@@ -283,6 +316,7 @@ function kasirApp() {
         getDebts(),
         getStocks(),
         getStockLogs(),
+        getSetoranLogs(),
         getAllTransactions()
       ]);
       this.products = products.length > 0 ? products : [...DEFAULT_PRODUCTS];
@@ -294,6 +328,7 @@ function kasirApp() {
       this.debts = debts;
       this.stocks = stocks;
       this.stockLogs = stockLogs;
+      this.setoranLogs = setoranLogs;
       this.allTransactions = transactions;
     },
 
@@ -651,8 +686,80 @@ function kasirApp() {
 
     get totalPendingUploadCount() {
       return (
-        this.readyToUploadTransactions.length + this.pendingStockLogs.length
+        this.readyToUploadTransactions.length +
+        this.pendingStockLogs.length +
+        this.pendingSetoranLogs.length
       );
+    },
+
+    get dailySoldBreakdown() {
+      return getDailySoldBreakdown(this.allTransactions, this.stickyDate);
+    },
+
+    get pendingSetoranLogs() {
+      return this.setoranLogs
+        .filter((l) => l.sync_status === "pending")
+        .sort((a, b) =>
+          String(b.created_at || "").localeCompare(String(a.created_at || ""))
+        );
+    },
+
+    get pendingSetoranLogsChronological() {
+      return this.setoranLogs
+        .filter((l) => l.sync_status === "pending")
+        .sort((a, b) =>
+          String(a.created_at || "").localeCompare(String(b.created_at || ""))
+        );
+    },
+
+    get syncedSetoranLogs() {
+      return this.setoranLogs
+        .filter((l) => l.sync_status === "synced")
+        .sort((a, b) =>
+          String(b.setor_date || b.created_at || "").localeCompare(
+            String(a.setor_date || a.created_at || "")
+          )
+        );
+    },
+
+    get filteredSetoranLogs() {
+      return this.setoranLogTab === "pending"
+        ? this.pendingSetoranLogs
+        : this.syncedSetoranLogs;
+    },
+
+    get totalCelenganAccumulated() {
+      return this.setoranLogs.reduce(
+        (sum, l) => sum + (Number(l.celengan) || 0),
+        0
+      );
+    },
+
+    get setoranCalculation() {
+      return calculateSetoranTahu({
+        dibawa: this.setorForm.dibawa,
+        pulang: this.setorForm.pulang,
+        roundingMode: this.setorForm.roundingMode === "ceil" ? "ceil" : "floor",
+        customGajiAntar:
+          this.setorForm.roundingMode === "custom"
+            ? this.setorForm.customGajiAntar
+            : null,
+        celengan: this.setorForm.celengan
+      });
+    },
+
+    get setoranKasirDiff() {
+      return (
+        this.setoranCalculation.tahuTerjual -
+        this.dailySoldBreakdown.tahuSetoranBungkus
+      );
+    },
+
+    get setoranReportPreview() {
+      return buildSetoranReportText({
+        setorDate: this.stickyDate,
+        ...this.setoranCalculation
+      });
     },
 
     get settleCustomerSuggestions() {
@@ -836,6 +943,7 @@ function kasirApp() {
     async setStickyDate(newDate) {
       this.stickyDate = newDate || getTodayDateString();
       await saveSettings({ stickyDate: this.stickyDate });
+      await this.loadDailyOpeningForDate(this.stickyDate);
     },
 
     async shiftStickyDate(delta) {
@@ -1996,6 +2104,195 @@ function kasirApp() {
       });
     },
 
+    // --- Setor Uang Tahu Actions (Subuh -> Pulang -> Arus_Kas & Setoran_Tahu) ---
+    async loadDailyOpeningForDate(dateStr) {
+      const rec = await getDailyOpening(dateStr);
+      this.setorForm.dibawa = Number(rec?.tahuDibawa) || 0;
+    },
+
+    async saveDailyOpeningSilent() {
+      await saveDailyOpening(this.stickyDate, {
+        tahuDibawa: this.setorForm.dibawa
+      });
+    },
+
+    async saveSetorDibawaOpening() {
+      const val = Math.max(0, Math.round(Number(this.setorForm.dibawa) || 0));
+      this.setorForm.dibawa = val;
+      await saveDailyOpening(this.stickyDate, { tahuDibawa: val });
+      this.showToast(
+        `Tahu dibawa ke pasar (${val} bks) disimpan untuk ${formatIndonesianFullDate(this.stickyDate)}.`,
+        "success"
+      );
+    },
+
+    async openSetoranScreen() {
+      await this.loadDailyOpeningForDate(this.stickyDate);
+      this.activeScreen = "setoran";
+    },
+
+    fillDibawaFromKasir() {
+      const kasirQty = this.dailySoldBreakdown.tahuSetoranBungkus;
+      this.setorForm.dibawa = kasirQty;
+      this.setorForm.pulang = 0;
+      this.saveDailyOpeningSilent();
+      this.showToast(
+        `Diisi dari catatan Kasir: ${kasirQty} bks terjual (Pulang = 0).`,
+        "info"
+      );
+    },
+
+    triggerHabisSemua() {
+      const kasirSold = this.dailySoldBreakdown.tahuSetoranBungkus;
+      const dibawa = Math.max(0, Math.round(Number(this.setorForm.dibawa) || 0));
+
+      if (dibawa === 0 && kasirSold > 0) {
+        this.openConfirmDialog({
+          title: "Konfirmasi Habis Semua?",
+          message: `Anda belum mengisi jumlah Tahu dibawa subuh. Di Kasir hari ini tercatat ${kasirSold} bks tahu wajib setor. Isi Tahu Dibawa = ${kasirSold} bks dan Tahu Pulang = 0 bks (Habis Semua)?`,
+          confirmLabel: `Ya, Set ${kasirSold} bks Habis`,
+          danger: false,
+          onConfirm: async () => {
+            this.setorForm.dibawa = kasirSold;
+            this.setorForm.pulang = 0;
+            await this.saveDailyOpeningSilent();
+            this.showToast("Diset Habis Semua (Tahu Pulang = 0 bks).", "success");
+          }
+        });
+        return;
+      }
+
+      const diff = dibawa - kasirSold;
+      const msg =
+        diff === 0
+          ? `Tahu dibawa (${dibawa} bks) cocok persis dengan catatan Kasir (${kasirSold} bks). Yakin set Tahu Pulang = 0 bks (Habis Semua)?`
+          : `⚠️ Cek Sebelum Pulang: Tahu dibawa ${dibawa} bks, sedangkan catatan Kasir baru ${kasirSold} bks (selisih ${Math.abs(diff)} bks${diff > 0 ? " belum terinput di Kasir" : " berlebih di Kasir"}). Tetap set Tahu Pulang = 0 bks (Habis Semua)?`;
+
+      this.openConfirmDialog({
+        title: diff === 0 ? "Konfirmasi Habis Semua" : "Cek Selisih Catatan Tahu",
+        message: msg,
+        confirmLabel: "Ya, Benar Habis Semua",
+        danger: diff !== 0,
+        onConfirm: async () => {
+          this.setorForm.pulang = 0;
+          await this.saveDailyOpeningSilent();
+          this.showToast("Tahu Pulang diset ke 0 bks (Habis Semua).", "success");
+        }
+      });
+    },
+
+    setSetorRounding(mode) {
+      if (mode === "custom") {
+        this.setorForm.roundingMode = "custom";
+        this.setorForm.customGajiAntar = this.setoranCalculation.gajiAntar;
+      } else {
+        this.setorForm.roundingMode = mode === "ceil" ? "ceil" : "floor";
+      }
+    },
+
+    async copySetoranReport(customText = null) {
+      const txt = customText || this.setoranReportPreview;
+      try {
+        await navigator.clipboard.writeText(txt);
+        this.showToast(
+          "Laporan setoran disalin — siap ditempel ke WhatsApp.",
+          "success"
+        );
+      } catch {
+        this.showToast("Gagal menyalin ke clipboard browser.", "warning");
+      }
+    },
+
+    buildReportFromSavedLog(log) {
+      if (!log) return "";
+      return buildSetoranReportText({
+        setorDate: log.setor_date,
+        tahuDibawa: log.tahu_dibawa,
+        tahuPulang: log.tahu_pulang,
+        tahuTerjual: log.tahu_terjual,
+        modalKotor: log.modal_kotor,
+        gajiAntar: log.gaji_antar,
+        celengan: log.celengan,
+        totalSetor: log.total_setor
+      });
+    },
+
+    async saveSetoranToQueue() {
+      try {
+        const entry = buildSetoranEntry({
+          clientSetorId: this.editingSetoranId || undefined,
+          setorDate: this.stickyDate,
+          tahuDibawa: this.setorForm.dibawa,
+          tahuPulang: this.setorForm.pulang,
+          kasirTerjual: this.dailySoldBreakdown.tahuSetoranBungkus,
+          roundingMode: this.setorForm.roundingMode === "ceil" ? "ceil" : "floor",
+          customGajiAntar:
+            this.setorForm.roundingMode === "custom"
+              ? this.setorForm.customGajiAntar
+              : null,
+          celengan: this.setorForm.celengan,
+          note: this.setorForm.note
+        });
+
+        await this.saveDailyOpeningSilent();
+        if (this.editingSetoranId) {
+          await updateSetoranLog(entry.client_setor_id, entry);
+          this.showToast(
+            `Setoran diperbarui (${entry.tahu_terjual} bks → ${formatRupiah(entry.total_setor)}).`,
+            "success"
+          );
+        } else {
+          await addSetoranLog(entry);
+          this.showToast(
+            `Setoran disimpan (${entry.tahu_terjual} bks → ${formatRupiah(entry.total_setor)}). Tekan Update ke Sheets saat online.`,
+            "success"
+          );
+        }
+        this.editingSetoranId = null;
+        this.setorForm.note = "";
+        await this.loadAllFromDb();
+      } catch (err) {
+        this.showToast(err.message || "Gagal menyimpan setoran tahu.", "error");
+      }
+    },
+
+    editPendingSetoran(log) {
+      if (!log || log.sync_status !== "pending") return;
+      this.editingSetoranId = log.client_setor_id;
+      this.setorForm.dibawa = Number(log.tahu_dibawa) || 0;
+      this.setorForm.pulang = Number(log.tahu_pulang) || 0;
+      this.setorForm.celengan = Number(log.celengan) || 0;
+      this.setorForm.roundingMode = "custom";
+      this.setorForm.customGajiAntar = Number(log.gaji_antar) || 0;
+      this.setorForm.note = log.note || "";
+      this.showToast("Setoran dimuat untuk diedit.", "info");
+    },
+
+    cancelEditSetoran() {
+      this.editingSetoranId = null;
+      this.setorForm.roundingMode = "floor";
+      this.setorForm.celengan = DEFAULT_CELENGAN_TAHU;
+      this.setorForm.note = "";
+    },
+
+    removePendingSetoran(log) {
+      if (!log) return;
+      this.openConfirmDialog({
+        title: "Hapus Catatan Setoran?",
+        message: `Hapus catatan setoran tahu ${formatIndonesianFullDate(log.setor_date)} (${log.tahu_terjual} bks, ${formatRupiah(log.total_setor)}) dari antrean lokal?`,
+        confirmLabel: "Ya, Hapus",
+        danger: true,
+        onConfirm: async () => {
+          if (this.editingSetoranId === log.client_setor_id) {
+            this.cancelEditSetoran();
+          }
+          await deleteSetoranLog(log.client_setor_id);
+          await this.loadAllFromDb();
+          this.showToast("Catatan setoran dihapus dari antrean.", "info");
+        }
+      });
+    },
+
     // --- Sync & Upload Actions ---
     async saveSettingsModal() {
       const cleanedUrl = String(this.settingsForm.appsScriptUrl || "").trim();
@@ -2073,6 +2370,9 @@ function kasirApp() {
         if (Array.isArray(res.stockLogs)) {
           await replaceSyncedStockLogs(res.stockLogs);
         }
+        if (Array.isArray(res.setoranLogs)) {
+          await replaceSyncedSetoranLogs(res.setoranLogs);
+        }
 
         const syncedAt = new Date().toISOString();
         await saveSettings({ lastMasterSyncAt: syncedAt });
@@ -2093,8 +2393,10 @@ function kasirApp() {
     async uploadPendingToSheets() {
       const pendingTx = this.readyToUploadTransactions;
       const pendingStock = this.pendingStockLogsChronological;
+      const pendingSetoran = this.pendingSetoranLogsChronological;
       const heldPaymentCount = this.pendingPaymentTransactions.length;
-      const totalItemsToUpload = pendingTx.length + pendingStock.length;
+      const totalItemsToUpload =
+        pendingTx.length + pendingStock.length + pendingSetoran.length;
 
       if (totalItemsToUpload === 0) {
         if (heldPaymentCount > 0) {
@@ -2104,7 +2406,10 @@ function kasirApp() {
           );
           return;
         }
-        this.showToast("Tidak ada transaksi maupun catatan stok pending untuk di-upload.", "info");
+        this.showToast(
+          "Tidak ada transaksi, mutasi stok, maupun setoran pending untuk di-upload.",
+          "info"
+        );
         return;
       }
 
@@ -2131,7 +2436,7 @@ function kasirApp() {
       };
 
       try {
-        let txResult = {
+        const emptyRes = {
           totalPending: 0,
           totalConfirmed: 0,
           totalInserted: 0,
@@ -2140,15 +2445,9 @@ function kasirApp() {
           stoppedEarly: false,
           errorMessage: null
         };
-        let stockResult = {
-          totalPending: 0,
-          totalConfirmed: 0,
-          totalInserted: 0,
-          totalDuplicates: 0,
-          skippedErrors: [],
-          stoppedEarly: false,
-          errorMessage: null
-        };
+        let txResult = { ...emptyRes };
+        let stockResult = { ...emptyRes };
+        let setorResult = { ...emptyRes };
 
         if (pendingTx.length > 0) {
           txResult = await uploadPendingBatches({
@@ -2192,18 +2491,62 @@ function kasirApp() {
           });
         }
 
-        if (txResult.stoppedEarly || stockResult.stoppedEarly) {
-          const confirmed = txResult.totalConfirmed + stockResult.totalConfirmed;
-          const errMsg = txResult.errorMessage || stockResult.errorMessage;
+        if (
+          !txResult.stoppedEarly &&
+          !stockResult.stoppedEarly &&
+          pendingSetoran.length > 0
+        ) {
+          setorResult = await uploadPendingSetoranBatches({
+            url: this.settingsForm.appsScriptUrl,
+            syncKey: this.settingsForm.syncKey,
+            pendingSetoranLogs: pendingSetoran,
+            onBatchProgress: (progress) => {
+              const overallDone =
+                pendingTx.length + pendingStock.length + progress.processedCount;
+              this.uploadProgress = {
+                ...progress,
+                totalCount: totalItemsToUpload,
+                processedCount: overallDone,
+                percent: Math.round((overallDone / totalItemsToUpload) * 100)
+              };
+            },
+            onBatchConfirmed: async (confirmedIds) => {
+              await markSetoranLogsSynced(confirmedIds);
+              await this.loadAllFromDb();
+            }
+          });
+        }
+
+        if (
+          txResult.stoppedEarly ||
+          stockResult.stoppedEarly ||
+          setorResult.stoppedEarly
+        ) {
+          const confirmed =
+            txResult.totalConfirmed +
+            stockResult.totalConfirmed +
+            setorResult.totalConfirmed;
+          const errMsg =
+            txResult.errorMessage ||
+            stockResult.errorMessage ||
+            setorResult.errorMessage;
           this.showToast(
             `Update berhenti di tengah (${confirmed}/${totalItemsToUpload} masuk). Error: ${errMsg}`,
             "warning"
           );
         } else {
-          const totalInserted = txResult.totalInserted + stockResult.totalInserted;
-          const totalDup = txResult.totalDuplicates + stockResult.totalDuplicates;
+          const totalInserted =
+            txResult.totalInserted +
+            stockResult.totalInserted +
+            setorResult.totalInserted;
+          const totalDup =
+            txResult.totalDuplicates +
+            stockResult.totalDuplicates +
+            setorResult.totalDuplicates;
           const totalSkip =
-            txResult.skippedErrors.length + stockResult.skippedErrors.length;
+            txResult.skippedErrors.length +
+            stockResult.skippedErrors.length +
+            setorResult.skippedErrors.length;
           const extraHeld =
             heldPaymentCount > 0
               ? ` (${heldPaymentCount} Pending Bayar tetap menunggu konfirmasi lokal)`
@@ -2214,6 +2557,9 @@ function kasirApp() {
           }
           if (pendingStock.length > 0) {
             parts.push(`${stockResult.totalInserted} mutasi stok`);
+          }
+          if (pendingSetoran.length > 0) {
+            parts.push(`${setorResult.totalInserted} setoran tahu`);
           }
 
           if (totalSkip > 0) {

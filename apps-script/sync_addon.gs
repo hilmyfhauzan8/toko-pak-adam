@@ -37,6 +37,8 @@ const PWA_CONFIG = {
   UTANG_SHEET: "Utang",
   STOK_TELUR_SHEET: "Stok_Telur",
   STOK_TAHU_SHEET: "Stok_Tahu",
+  ARUS_KAS_SHEET: "Arus_Kas",
+  SETORAN_TAHU_SHEET: "Setoran_Tahu",
   START_ROW: 3,
   LOCK_TIMEOUT_MS: 15000
 };
@@ -134,6 +136,10 @@ function pwaHandleRequest_(payload) {
 
   if (action === "batch_upload_stock") {
     return pwaJsonResponse_(pwaBatchUploadStock_(ss, payload.stockLogs));
+  }
+
+  if (action === "batch_upload_setoran") {
+    return pwaJsonResponse_(pwaBatchUploadSetoran_(ss, payload.setoranLogs));
   }
 
   if (action === "inspect_sheet") {
@@ -390,6 +396,36 @@ function pwaSyncMaster_(ss) {
     return String(b.stock_date || "").localeCompare(String(a.stock_date || ""));
   });
 
+  // 5. Riwayat Setoran Tahu (jika tab Setoran_Tahu sudah ada)
+  const setoranLogs = [];
+  const shSetor = ss.getSheetByName(PWA_CONFIG.SETORAN_TAHU_SHEET);
+  if (shSetor) {
+    const setorLastRow = Math.min(shSetor.getLastRow(), 502);
+    if (setorLastRow >= 3) {
+      const sRows = shSetor.getRange(3, 2, setorLastRow - 2, 11).getValues();
+      for (let i = 0; i < sRows.length; i++) {
+        const dtStr = pwaFormatIsoDate_(sRows[i][0], tz);
+        if (!dtStr) continue;
+        setoranLogs.push({
+          client_setor_id: String(sRows[i][10] || "").trim() || ("sheet-setor-r" + (i + 3)),
+          setor_date: dtStr,
+          tahu_dibawa: Number(sRows[i][1]) || 0,
+          tahu_pulang: Number(sRows[i][2]) || 0,
+          tahu_terjual: Number(sRows[i][3]) || 0,
+          kasir_terjual: Number(sRows[i][4]) || 0,
+          modal_kotor: Number(sRows[i][5]) || 0,
+          gaji_antar: Number(sRows[i][6]) || 0,
+          celengan: Number(sRows[i][7]) || 0,
+          total_setor: Number(sRows[i][8]) || 0,
+          note: String(sRows[i][9] || "").trim()
+        });
+      }
+    }
+  }
+  setoranLogs.sort(function (a, b) {
+    return String(b.setor_date || "").localeCompare(String(a.setor_date || ""));
+  });
+
   return {
     ok: true,
     syncedAt: new Date().toISOString(),
@@ -400,7 +436,8 @@ function pwaSyncMaster_(ss) {
     aliases: aliases,
     debts: debts,
     stocks: stocks,
-    stockLogs: stockLogs.slice(0, 120)
+    stockLogs: stockLogs.slice(0, 120),
+    setoranLogs: setoranLogs.slice(0, 120)
   };
 }
 
@@ -779,6 +816,239 @@ function pwaWriteStockLogsToSheet_(
     const writeStartRow = lastFilledRow + 1;
     sheet.getRange(writeStartRow, 2, rowsBF.length, 5).setValues(rowsBF);
     sheet.getRange(writeStartRow, 15, rowsO.length, 1).setValues(rowsO);
+  }
+}
+
+/**
+ * Pastikan tab Setoran_Tahu ada beserta header & ringkasan celengan otomatis.
+ */
+function pwaEnsureSetoranTahuSheet_(ss) {
+  let sh = ss.getSheetByName(PWA_CONFIG.SETORAN_TAHU_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(PWA_CONFIG.SETORAN_TAHU_SHEET);
+    const headers = [[
+      "No.",
+      "Tanggal",
+      "Tahu Dibawa (Bks)",
+      "Tahu Pulang (Bks)",
+      "Terjual Fisik (Bks)",
+      "Terjual Kasir (Bks)",
+      "Modal Kotor (Rp)",
+      "Gaji Antar (Rp)",
+      "Celengan (Rp)",
+      "Total Setor Bersih (Rp)",
+      "Keterangan",
+      "Client_Setor_ID"
+    ]];
+    sh.getRange(2, 1, 1, 12).setValues(headers)
+      .setBackground("#1e3a5f")
+      .setFontColor("#ffffff")
+      .setFontWeight("bold");
+    sh.setFrozenRows(2);
+    sh.getRange("N2:O2").setValues([["Ringkasan Setoran Tahu", "Total (Rp)"]])
+      .setBackground("#1e3a5f")
+      .setFontColor("#ffffff")
+      .setFontWeight("bold");
+    sh.getRange("N3:O5").setValues([
+      ["Total Setor Bersih", "=SUM(J3:J)"],
+      ["Total Celengan Penggoreng", "=SUM(I3:I)"],
+      ["Total Gaji Antar", "=SUM(H3:H)"]
+    ]);
+    sh.getRange("O3:O5").setNumberFormat('"Rp"#,##0');
+    sh.getRange("G3:J1000").setNumberFormat('"Rp"#,##0');
+    sh.getRange("B3:B1000").setNumberFormat("dddd, dd/mm/yyyy");
+  }
+  return sh;
+}
+
+/**
+ * Tulis batch Setoran Tahu ke tab Setoran_Tahu dan catat arus kas keluar ke Arus_Kas secara idempoten.
+ * KRITIS untuk Arus_Kas:
+ * - JANGAN tulis kolom A (rumus =IF(B3="","",ROW()-2)) maupun summary I:J.
+ * - Tulis ke B:G + Client_Kas_ID di kolom L.
+ */
+function pwaBatchUploadSetoran_(ss, setoranLogs) {
+  if (!Array.isArray(setoranLogs) || setoranLogs.length === 0) {
+    return {
+      ok: true,
+      insertedIds: [],
+      duplicateIds: [],
+      skippedErrors: []
+    };
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(PWA_CONFIG.LOCK_TIMEOUT_MS);
+
+  try {
+    const shSetor = pwaEnsureSetoranTahuSheet_(ss);
+    const shKas = ss.getSheetByName(PWA_CONFIG.ARUS_KAS_SHEET);
+
+    // Scan Setoran_Tahu
+    const setorMaxRow = Math.max(shSetor.getLastRow(), 3);
+    const setorScanLen = setorMaxRow - 2;
+    const setorRows = shSetor.getRange(3, 2, setorScanLen, 11).getValues();
+    let setorLastRow = 2;
+    const existingSetorIds = {};
+    for (let i = 0; i < setorRows.length; i++) {
+      if (
+        String(setorRows[i][0] || "").trim() !== "" ||
+        String(setorRows[i][1] || "").trim() !== ""
+      ) {
+        setorLastRow = 3 + i;
+      }
+      const eid = String(setorRows[i][10] || "").trim();
+      if (eid !== "") {
+        existingSetorIds[eid] = true;
+      }
+    }
+
+    // Scan Arus_Kas (hindari kolom A & F yang berisi rumus sampai baris 20.002)
+    let kasLastRow = 2;
+    const existingKasIds = {};
+    if (shKas) {
+      const headerL2 = String(shKas.getRange("L2").getValue() || "").trim();
+      if (headerL2 === "") {
+        shKas.getRange("L2").setValue("Client_Kas_ID");
+      }
+      const kasMaxRow = Math.max(shKas.getLastRow(), 3);
+      const kasScanLen = kasMaxRow - 2;
+      const kasColBE = shKas.getRange(3, 2, kasScanLen, 4).getValues();
+      const kasColL = shKas.getRange(3, 12, kasScanLen, 1).getValues();
+      for (let i = 0; i < kasScanLen; i++) {
+        const hasKasData =
+          String(kasColBE[i][0] || "").trim() !== "" ||
+          String(kasColBE[i][1] || "").trim() !== "" ||
+          String(kasColBE[i][2] || "").trim() !== "";
+        if (hasKasData) {
+          kasLastRow = 3 + i;
+        }
+        const kid = String(kasColL[i][0] || "").trim();
+        if (kid !== "") {
+          existingKasIds[kid] = true;
+        }
+      }
+    }
+
+    const insertedIds = [];
+    const duplicateIds = [];
+    const skippedErrors = [];
+    const rowsSetor = [];
+    const rowsKasBG = [];
+    const rowsKasL = [];
+    let nextSetorRow = setorLastRow + 1;
+
+    for (let i = 0; i < setoranLogs.length; i++) {
+      const log = setoranLogs[i] || {};
+      const id = String(log.client_setor_id || "").trim();
+      if (!id) {
+        skippedErrors.push({ index: i, reason: "client_setor_id kosong" });
+        continue;
+      }
+
+      if (existingSetorIds[id]) {
+        duplicateIds.push(id);
+        continue;
+      }
+
+      const dtObj = pwaParseIsoDate_(log.setor_date);
+      const dibawa = Math.max(0, Math.round(Number(log.tahu_dibawa) || 0));
+      const pulang = Math.max(0, Math.round(Number(log.tahu_pulang) || 0));
+      const terjual = Math.max(0, Math.round(Number(log.tahu_terjual) || 0));
+      const kasirTerjual = Math.max(0, Math.round(Number(log.kasir_terjual) || 0));
+      const modalKotor = Math.max(0, Math.round(Number(log.modal_kotor) || 0));
+      const gajiAntar = Math.max(0, Math.round(Number(log.gaji_antar) || 0));
+      const celengan = Math.max(0, Math.round(Number(log.celengan) || 0));
+      const totalSetor = Math.max(0, Math.round(Number(log.total_setor) || 0));
+      const note = String(log.note || "").trim();
+
+      rowsSetor.push([
+        nextSetorRow - 2,
+        dtObj,
+        dibawa,
+        pulang,
+        terjual,
+        kasirTerjual,
+        modalKotor,
+        gajiAntar,
+        celengan,
+        totalSetor,
+        note,
+        id
+      ]);
+      nextSetorRow++;
+
+      if (shKas) {
+        const kasEntries = [
+          {
+            key: id + "-setor",
+            cat: "Kulakan",
+            item: "Setor Tahu",
+            nominal: totalSetor,
+            ket: "Setor tahu " + terjual + " bks (" + dibawa + " dibawa, " + pulang + " pulang)"
+          },
+          {
+            key: id + "-gaji",
+            cat: "Biaya",
+            item: "Gaji Antar Tahu",
+            nominal: gajiAntar,
+            ket: "Upah antar " + terjual + " bks tahu"
+          },
+          {
+            key: id + "-celengan",
+            cat: "Celengan",
+            item: "Celengan Penggoreng Tahu",
+            nominal: celengan,
+            ket: "Sisihan celengan harian tahu"
+          }
+        ];
+
+        for (let k = 0; k < kasEntries.length; k++) {
+          const ke = kasEntries[k];
+          if (ke.nominal > 0 && !existingKasIds[ke.key]) {
+            rowsKasBG.push([
+              dtObj,
+              ke.cat,
+              ke.item,
+              "Keluar",
+              ke.nominal,
+              ke.ket
+            ]);
+            rowsKasL.push([ke.key]);
+            existingKasIds[ke.key] = true;
+          }
+        }
+      }
+
+      existingSetorIds[id] = true;
+      insertedIds.push(id);
+    }
+
+    if (rowsSetor.length > 0) {
+      shSetor
+        .getRange(setorLastRow + 1, 1, rowsSetor.length, 12)
+        .setValues(rowsSetor);
+    }
+    if (shKas && rowsKasBG.length > 0) {
+      shKas
+        .getRange(kasLastRow + 1, 2, rowsKasBG.length, 6)
+        .setValues(rowsKasBG);
+      shKas
+        .getRange(kasLastRow + 1, 12, rowsKasL.length, 1)
+        .setValues(rowsKasL);
+    }
+    if (rowsSetor.length > 0 || rowsKasBG.length > 0) {
+      SpreadsheetApp.flush();
+    }
+
+    return {
+      ok: true,
+      insertedIds: insertedIds,
+      duplicateIds: duplicateIds,
+      skippedErrors: skippedErrors
+    };
+  } finally {
+    lock.releaseLock();
   }
 }
 

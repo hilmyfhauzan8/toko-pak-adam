@@ -265,3 +265,53 @@ export async function uploadPendingStockBatches({
     fallbackErrorMessage: "Koneksi terputus saat upload stok."
   });
 }
+
+export function serializeSetoranForUpload(log) {
+  return {
+    client_setor_id: log.client_setor_id,
+    setor_date: log.setor_date,
+    tahu_dibawa: Math.round(Number(log.tahu_dibawa) || 0),
+    tahu_pulang: Math.round(Number(log.tahu_pulang) || 0),
+    tahu_terjual: Math.round(Number(log.tahu_terjual) || 0),
+    kasir_terjual: Math.round(Number(log.kasir_terjual) || 0),
+    modal_kotor: Math.round(Number(log.modal_kotor) || 0),
+    gaji_antar: Math.round(Number(log.gaji_antar) || 0),
+    celengan: Math.round(Number(log.celengan) || 0),
+    total_setor: Math.round(Number(log.total_setor) || 0),
+    note: String(log.note || "").trim(),
+    created_at: log.created_at
+  };
+}
+
+export function buildBatchUploadSetoranPayload(setoranLogs, syncKey = "") {
+  return {
+    source: APP_SOURCE_ID,
+    action: "batch_upload_setoran",
+    syncKey: String(syncKey || "").trim(),
+    setoranLogs: (setoranLogs || []).map(serializeSetoranForUpload)
+  };
+}
+
+export async function uploadPendingSetoranBatches({
+  url,
+  syncKey = "",
+  pendingSetoranLogs = [],
+  batchSize = MAX_BATCH_SIZE,
+  onBatchProgress = null,
+  onBatchConfirmed = null,
+  fetchImpl = fetch
+}) {
+  const validLogs = (pendingSetoranLogs || []).filter(
+    (l) => l && l.client_setor_id && Number(l.tahu_terjual) >= 0
+  );
+  return runBatchUploadLoop({
+    url,
+    items: validLogs,
+    batchSize,
+    buildPayload: (chunk) => buildBatchUploadSetoranPayload(chunk, syncKey),
+    onBatchProgress,
+    onBatchConfirmed,
+    fetchImpl,
+    fallbackErrorMessage: "Koneksi terputus saat upload setoran tahu."
+  });
+}

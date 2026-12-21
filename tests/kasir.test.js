@@ -23,7 +23,9 @@ import {
   buildBatchUploadPayload,
   uploadPendingBatches,
   buildBatchUploadStockPayload,
-  uploadPendingStockBatches
+  uploadPendingStockBatches,
+  buildBatchUploadSetoranPayload,
+  uploadPendingSetoranBatches
 } from "../src/lib/sync.js";
 import {
   convertRakToButir,
@@ -32,6 +34,13 @@ import {
   buildStockLogEntry,
   computeLiveStocks
 } from "../src/lib/stock.js";
+import {
+  formatIndonesianLongDate,
+  getDailySoldBreakdown,
+  calculateSetoranTahu,
+  buildSetoranReportText,
+  buildSetoranEntry
+} from "../src/lib/setoran.js";
 
 function findSku(name) {
   return DEFAULT_PRODUCTS.find((p) => p.name === name);
@@ -626,5 +635,142 @@ describe("Stok Telur & Tahu (Stok_Telur & Stok_Tahu)", () => {
 
     expect(res.totalInserted).toBe(1);
     expect(confirmed).toEqual(["stk-up-1"]);
+  });
+});
+
+describe("Terjual Hari Ini & Setor Uang Tahu", () => {
+  it("getDailySoldBreakdown menghitung seluruh penjualan (termasuk Utang) & mengecualikan Tahu (G) dari wajib setor", () => {
+    const txs = [
+      buildSaleTransaction({
+        clientTxId: "t1",
+        txDate: "2026-12-21",
+        customerName: "Pak A",
+        product: findSku("Tahu (B)"),
+        qty: 50,
+        paidAmount: 0 // utang penuh tetap dihitung terjual & wajib setor
+      }),
+      buildSaleTransaction({
+        clientTxId: "t2",
+        txDate: "2026-12-21",
+        customerName: "Pak B",
+        product: findSku("Tahu (K)"),
+        qty: 65
+      }),
+      buildSaleTransaction({
+        clientTxId: "t3",
+        txDate: "2026-12-21",
+        customerName: "Bu C",
+        product: findSku("Tahu (G)"),
+        qty: 4
+      }),
+      buildSaleTransaction({
+        clientTxId: "t4",
+        txDate: "2026-12-21",
+        customerName: "-",
+        product: findSku("Telur (K)"),
+        qty: 45
+      })
+    ];
+
+    const summary = getDailySoldBreakdown(txs, "2026-12-21");
+    expect(summary.telurTotalButir).toBe(45);
+    expect(summary.telurPhysicalDisplay).toBe("1 Rak 15 Butir");
+    expect(summary.tahuSetoranBungkus).toBe(115);
+    expect(summary.tahuGilinganBungkus).toBe(4);
+    expect(summary.tahuAllBungkus).toBe(119);
+  });
+
+  it("Kalkulasi Setoran Tahu cocok persis dengan contoh laporan harian (habis semua vs ada sisa pulang)", () => {
+    // Contoh 1: 152 bks habis semua, bulat atas Rp40.000 + celengan Rp20.000 = Rp1.308.000
+    const habis = calculateSetoranTahu({
+      dibawa: 152,
+      pulang: 0,
+      roundingMode: "ceil",
+      celengan: 20000
+    });
+    expect(habis.tahuTerjual).toBe(152);
+    expect(habis.modalKotor).toBe(1368000);
+    expect(habis.gajiFloor).toBe(35000);
+    expect(habis.gajiCeil).toBe(40000);
+    expect(habis.gajiAntar).toBe(40000);
+    expect(habis.totalSetor).toBe(1308000);
+
+    const textHabis = buildSetoranReportText({
+      setorDate: "2026-12-19",
+      ...habis
+    });
+    expect(formatIndonesianLongDate("2026-12-19")).toBe("Sabtu, 19 Desember 2026");
+    expect(textHabis).toBe(
+      "*Sabtu, 19 Desember 2026*\n\nTahu terjual: 152 bks\nRp1.368.000\n\nPotong: Rp40.000 + Rp20.000\n*Total: Rp1.308.000*"
+    );
+
+    // Contoh 2: 160 dibawa - 45 pulang = 115 bks terjual; default floor Rp25.000, ceil Rp30.000 -> Rp985.000
+    const sisaFloor = calculateSetoranTahu({
+      dibawa: 160,
+      pulang: 45,
+      roundingMode: "floor",
+      celengan: 20000
+    });
+    expect(sisaFloor.tahuTerjual).toBe(115);
+    expect(sisaFloor.modalKotor).toBe(1035000);
+    expect(sisaFloor.gajiFloor).toBe(25000);
+    expect(sisaFloor.gajiAntar).toBe(25000);
+    expect(sisaFloor.totalSetor).toBe(990000);
+
+    const sisaCeil = calculateSetoranTahu({
+      dibawa: 160,
+      pulang: 45,
+      roundingMode: "ceil",
+      celengan: 20000
+    });
+    expect(sisaCeil.gajiAntar).toBe(30000);
+    expect(sisaCeil.totalSetor).toBe(985000);
+
+    const textSisa = buildSetoranReportText({
+      setorDate: "2023-12-08",
+      ...sisaCeil
+    });
+    expect(textSisa).toContain("- Tahu yang dibawa ke pasar: 160 bks");
+    expect(textSisa).toContain("- Tahu pulang: 45 bks");
+    expect(textSisa).toContain("Tahu terjual: 115 bks\nRp1.035.000\n\nPotong: Rp30.000 + Rp20.000\n*Total: Rp985.000*");
+  });
+
+  it("uploadPendingSetoranBatches mengirim action batch_upload_setoran", async () => {
+    const entry = buildSetoranEntry({
+      clientSetorId: "setor-1",
+      setorDate: "2026-12-21",
+      tahuDibawa: 160,
+      tahuPulang: 45,
+      kasirTerjual: 115,
+      roundingMode: "ceil",
+      celengan: 20000
+    });
+
+    const payload = buildBatchUploadSetoranPayload([entry], "sec2");
+    expect(payload.action).toBe("batch_upload_setoran");
+    expect(payload.setoranLogs[0].total_setor).toBe(985000);
+
+    const confirmed = [];
+    const mockFetch = vi.fn(async () => ({
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          ok: true,
+          insertedIds: ["setor-1"],
+          duplicateIds: [],
+          skippedErrors: []
+        })
+    }));
+
+    const res = await uploadPendingSetoranBatches({
+      url: "https://example.com/exec",
+      syncKey: "sec2",
+      pendingSetoranLogs: [entry],
+      onBatchConfirmed: async (ids) => confirmed.push(...ids),
+      fetchImpl: mockFetch
+    });
+
+    expect(res.totalInserted).toBe(1);
+    expect(confirmed).toEqual(["setor-1"]);
   });
 });

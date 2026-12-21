@@ -67,6 +67,24 @@ db.version(4).stores({
   settings: "key"
 });
 
+db.version(5).stores({
+  transactions:
+    "client_tx_id, sync_status, tx_date, category, customer_name, created_at",
+  products: "name, jenis, order",
+  customers: "name",
+  customerProfiles: "nama, statusLoyalitas, totalOmzet",
+  topThr: "rank, nama",
+  localCustomers: "id, nama",
+  aliases: "++id, lama, resmi",
+  debts: "++id, nama, jenis",
+  stocks: "name, jenis, order",
+  stockLogs:
+    "client_stock_id, sync_status, stock_date, item_name, status, created_at",
+  setoranLogs: "client_setor_id, sync_status, setor_date, created_at",
+  dailyOpenings: "date",
+  settings: "key"
+});
+
 const DEFAULT_SETTINGS = {
   appsScriptUrl: "",
   syncKey: "",
@@ -456,6 +474,106 @@ export async function clearSyncedTransactions() {
   return db.transactions.where("sync_status").equals("synced").delete();
 }
 
+export async function getDailyOpening(dateStr) {
+  return db.dailyOpenings.get(dateStr);
+}
+
+export async function saveDailyOpening(dateStr, data) {
+  const existing = (await db.dailyOpenings.get(dateStr)) || {};
+  const next = {
+    date: dateStr,
+    tahuDibawa:
+      data.tahuDibawa !== undefined
+        ? Math.max(0, Math.round(Number(data.tahuDibawa) || 0))
+        : existing.tahuDibawa || 0,
+    updatedAt: new Date().toISOString()
+  };
+  await db.dailyOpenings.put(next);
+  return next;
+}
+
+export async function getSetoranLogs() {
+  const rows = await db.setoranLogs.toArray();
+  return rows.sort((a, b) =>
+    String(b.setor_date || b.created_at || "").localeCompare(
+      String(a.setor_date || a.created_at || "")
+    )
+  );
+}
+
+export async function addSetoranLog(entry) {
+  await db.setoranLogs.put(entry);
+  return entry;
+}
+
+export async function updateSetoranLog(clientSetorId, updatedEntry) {
+  await db.setoranLogs.put({
+    ...updatedEntry,
+    client_setor_id: clientSetorId,
+    updated_at: new Date().toISOString()
+  });
+}
+
+export async function deleteSetoranLog(clientSetorId) {
+  await db.setoranLogs.delete(clientSetorId);
+}
+
+export async function markSetoranLogsSynced(
+  clientSetorIds,
+  syncedAt = new Date().toISOString()
+) {
+  if (!Array.isArray(clientSetorIds) || clientSetorIds.length === 0) return 0;
+  const idSet = new Set(clientSetorIds);
+  let count = 0;
+  await db.transaction("rw", db.setoranLogs, async () => {
+    for (const id of idSet) {
+      const existing = await db.setoranLogs.get(id);
+      if (existing && existing.sync_status !== "synced") {
+        await db.setoranLogs.update(id, {
+          sync_status: "synced",
+          synced_at: syncedAt,
+          updated_at: syncedAt
+        });
+        count++;
+      }
+    }
+  });
+  return count;
+}
+
+export async function replaceSyncedSetoranLogs(remoteLogs) {
+  if (!Array.isArray(remoteLogs)) return;
+  const nowIso = new Date().toISOString();
+  const clean = remoteLogs
+    .map((l, idx) => ({
+      client_setor_id:
+        String(l.client_setor_id || "").trim() ||
+        `sheet-setor-${l.setor_date || "d"}-${idx + 1}`,
+      setor_date: String(l.setor_date || "").trim(),
+      tahu_dibawa: Math.round(Number(l.tahu_dibawa) || 0),
+      tahu_pulang: Math.round(Number(l.tahu_pulang) || 0),
+      tahu_terjual: Math.round(Number(l.tahu_terjual) || 0),
+      kasir_terjual: Math.round(Number(l.kasir_terjual) || 0),
+      modal_kotor: Math.round(Number(l.modal_kotor) || 0),
+      gaji_antar: Math.round(Number(l.gaji_antar) || 0),
+      celengan: Math.round(Number(l.celengan) || 0),
+      total_setor: Math.round(Number(l.total_setor) || 0),
+      note: String(l.note || "").trim(),
+      sync_status: "synced",
+      created_at: String(l.created_at || l.setor_date || nowIso),
+      updated_at: nowIso,
+      synced_at: nowIso
+    }))
+    .filter((l) => l.setor_date);
+
+  await db.transaction("rw", db.setoranLogs, async () => {
+    await db.setoranLogs.where("sync_status").equals("synced").delete();
+    if (clean.length > 0) {
+      await db.setoranLogs.bulkPut(clean);
+    }
+  });
+}
+
 export async function getSettings() {
   const rows = await db.settings.toArray();
   const merged = { ...DEFAULT_SETTINGS };
@@ -486,6 +604,8 @@ export async function exportBackup({ includeSecret = false } = {}) {
     debts,
     stocks,
     stockLogs,
+    setoranLogs,
+    dailyOpenings,
     settings
   ] = await Promise.all([
     db.transactions.toArray(),
@@ -498,6 +618,8 @@ export async function exportBackup({ includeSecret = false } = {}) {
     db.debts.toArray(),
     db.stocks.toArray(),
     db.stockLogs.toArray(),
+    db.setoranLogs.toArray(),
+    db.dailyOpenings.toArray(),
     getSettings()
   ]);
 
@@ -508,7 +630,7 @@ export async function exportBackup({ includeSecret = false } = {}) {
 
   return {
     app: "toko_pak_adam_pwa",
-    version: 3,
+    version: 4,
     exported_at: new Date().toISOString(),
     transactions,
     products,
@@ -520,6 +642,8 @@ export async function exportBackup({ includeSecret = false } = {}) {
     debts,
     stocks,
     stockLogs,
+    setoranLogs,
+    dailyOpenings,
     settings: safeSettings
   };
 }
@@ -607,6 +731,30 @@ export async function importBackup(backupData) {
         await db.stockLogs.bulkAdd(toAdd);
       }
     });
+  }
+  if (Array.isArray(backupData.setoranLogs) && backupData.setoranLogs.length > 0) {
+    await db.transaction("rw", db.setoranLogs, async () => {
+      const existingKeys = new Set(
+        await db.setoranLogs.toCollection().primaryKeys()
+      );
+      const toAdd = [];
+      for (const l of backupData.setoranLogs) {
+        if (!l || !l.client_setor_id || existingKeys.has(l.client_setor_id)) {
+          continue;
+        }
+        existingKeys.add(l.client_setor_id);
+        toAdd.push({
+          ...l,
+          sync_status: l.sync_status === "synced" ? "synced" : "pending"
+        });
+      }
+      if (toAdd.length > 0) {
+        await db.setoranLogs.bulkAdd(toAdd);
+      }
+    });
+  }
+  if (Array.isArray(backupData.dailyOpenings) && backupData.dailyOpenings.length > 0) {
+    await db.dailyOpenings.bulkPut(backupData.dailyOpenings);
   }
 
   if (backupData.settings && typeof backupData.settings === "object") {

@@ -288,6 +288,27 @@
 
                 <button
                   type="button"
+                  @click="showMenuDrawer = false; openSetoranScreen()"
+                  class="flex w-full items-start gap-3 rounded-xl border border-amber-300 bg-amber-50/80 p-2.5 text-left transition hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-950/30 dark:hover:bg-amber-950/50"
+                >
+                  <span class="mt-0.5 text-base">💵</span>
+                  <div class="flex-1">
+                    <div class="flex items-center justify-between">
+                      <span class="text-xs font-black text-slate-900 dark:text-white">Setor Uang Tahu</span>
+                      <span
+                        x-show="pendingSetoranLogs.length > 0"
+                        class="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950"
+                        x-text="pendingSetoranLogs.length + ' pending'"
+                      ></span>
+                    </div>
+                    <p class="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                      Hitung dibawa subuh, tahu pulang, potongan gaji/celengan &amp; laporan WA.
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
                   @click="showMenuDrawer = false; showBackupModal = true"
                   class="flex w-full items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-left transition hover:bg-slate-100 dark:border-[#262a3a] dark:bg-[#12141c] dark:hover:bg-[#1f2332]"
                 >
@@ -988,6 +1009,99 @@
         </div>
       </div>
 
+      <!-- Strip Terjual Hari Ini (Telur & Tahu) — Tap untuk Lihat Rincian per Jenis -->
+      <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <!-- Telur Terjual Hari Ini -->
+        <div
+          @click="showSoldTelurDetail = !showSoldTelurDetail"
+          role="button"
+          tabindex="0"
+          class="cursor-pointer rounded-2xl border border-blue-300 bg-blue-50/70 p-3.5 shadow-sm transition hover:border-blue-500 dark:border-blue-500/40 dark:bg-blue-950/20 dark:shadow-none dark:hover:border-blue-400"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-1.5 text-[11px] font-extrabold uppercase text-blue-800 dark:text-blue-300">
+                <span>🥚 Telur Terjual (<span x-text="formatIndonesianFullDate(stickyDate)"></span>)</span>
+                <span class="rounded bg-blue-200/80 px-1.5 py-0.5 text-[10px] text-blue-900 dark:bg-blue-900/60 dark:text-blue-200" x-text="showSoldTelurDetail ? '▲ Tutup' : '▼ Rincian'"></span>
+              </div>
+              <div class="mt-1 flex flex-wrap items-baseline gap-2">
+                <span class="font-mono text-xl font-black text-blue-700 dark:text-[#9db7f5]" x-text="dailySoldBreakdown.telurTotalButir + ' Butir'"></span>
+                <span class="text-xs font-bold text-slate-600 dark:text-slate-300" x-text="'(' + dailySoldBreakdown.telurPhysicalDisplay + ')'"></span>
+              </div>
+            </div>
+          </div>
+
+          <div
+            x-show="showSoldTelurDetail"
+            x-cloak
+            @click.stop
+            class="mt-3 grid grid-cols-2 gap-1.5 border-t border-blue-200 pt-2.5 text-xs dark:border-blue-500/30 sm:grid-cols-3"
+          >
+            <template x-for="sku in dailySoldBreakdown.telurBySku" :key="'sold-telur-' + sku.name">
+              <div class="flex items-center justify-between rounded-xl bg-white/90 px-2.5 py-1.5 dark:bg-[#141722]">
+                <span class="font-bold text-slate-700 dark:text-slate-300" x-text="sku.name"></span>
+                <span class="font-mono font-black text-blue-700 dark:text-[#9db7f5]" x-text="sku.qty + ' btr'"></span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- Tahu Terjual Hari Ini -->
+        <div
+          @click="showSoldTahuDetail = !showSoldTahuDetail"
+          role="button"
+          tabindex="0"
+          class="cursor-pointer rounded-2xl border border-emerald-300 bg-emerald-50/70 p-3.5 shadow-sm transition hover:border-emerald-500 dark:border-emerald-500/40 dark:bg-emerald-950/20 dark:shadow-none dark:hover:border-emerald-400"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-1.5 text-[11px] font-extrabold uppercase text-emerald-800 dark:text-emerald-300">
+                <span>🟨 Tahu Terjual (<span x-text="formatIndonesianFullDate(stickyDate)"></span>)</span>
+                <span class="rounded bg-emerald-200/80 px-1.5 py-0.5 text-[10px] text-emerald-900 dark:bg-emerald-900/60 dark:text-emerald-200" x-text="showSoldTahuDetail ? '▲ Tutup' : '▼ Rincian'"></span>
+              </div>
+              <div class="mt-1 flex flex-wrap items-baseline gap-2">
+                <span class="font-mono text-xl font-black text-emerald-700 dark:text-emerald-400" x-text="dailySoldBreakdown.tahuAllBungkus + ' Bungkus'"></span>
+                <span
+                  x-show="dailySoldBreakdown.tahuGilinganBungkus > 0"
+                  class="text-xs font-bold text-slate-600 dark:text-slate-300"
+                  x-text="'(Setor: ' + dailySoldBreakdown.tahuSetoranBungkus + ' · Gilingan Gratis: ' + dailySoldBreakdown.tahuGilinganBungkus + ')'"
+                ></span>
+                <span
+                  x-show="setorForm.dibawa > 0"
+                  class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
+                  x-text="'Dibawa: ' + setorForm.dibawa + ' bks'"
+                ></span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              @click.stop="openSetoranScreen()"
+              class="min-h-[40px] rounded-xl bg-amber-400 px-3 text-xs font-black text-slate-950 shadow-sm hover:bg-amber-300"
+            >
+              💵 Setor Uang Tahu
+            </button>
+          </div>
+
+          <div
+            x-show="showSoldTahuDetail"
+            x-cloak
+            @click.stop
+            class="mt-3 grid grid-cols-2 gap-1.5 border-t border-emerald-200 pt-2.5 text-xs dark:border-emerald-500/30"
+          >
+            <template x-for="sku in dailySoldBreakdown.tahuBySku" :key="'sold-tahu-' + sku.name">
+              <div class="flex items-center justify-between rounded-xl bg-white/90 px-2.5 py-1.5 dark:bg-[#141722]">
+                <span class="font-bold text-slate-700 dark:text-slate-300">
+                  <span x-text="sku.name"></span>
+                  <span x-show="sku.isGratis" class="ml-1 rounded bg-teal-100 px-1 text-[9px] font-extrabold text-teal-800 dark:bg-teal-900/60 dark:text-teal-300">Gratis</span>
+                </span>
+                <span class="font-mono font-black text-emerald-700 dark:text-emerald-400" x-text="sku.qty + ' bks'"></span>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+
       <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-3 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
         <div class="flex flex-wrap items-center gap-2">
           <button
@@ -1469,6 +1583,13 @@
           >
             ➕ Catat Stok Masuk / Keluar
           </button>
+          <button
+            type="button"
+            @click="openSetoranScreen()"
+            class="min-h-[42px] rounded-xl bg-amber-400 px-3.5 text-xs font-black text-slate-950 shadow hover:bg-amber-300"
+          >
+            💵 Setor Uang Tahu
+          </button>
         </div>
       </div>
 
@@ -1766,6 +1887,390 @@
             </div>
           </template>
         </div>
+      </div>
+    </main>
+
+    <!-- ==================== LAYAR 7: SETOR UANG TAHU (SUBUH → PULANG) ==================== -->
+    <main
+      x-show="activeScreen === 'setoran'"
+      x-cloak
+      class="mx-auto w-full max-w-[1400px] flex-1 space-y-4 p-4"
+    >
+      <!-- Header Bar Setoran -->
+      <div class="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
+        <div class="flex items-center gap-3">
+          <button
+            type="button"
+            @click="activeScreen = 'riwayat'"
+            class="min-h-[40px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-extrabold text-slate-800 hover:bg-slate-200 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
+          >
+            ← Kembali
+          </button>
+          <div>
+            <h2 class="text-base font-black text-slate-900 dark:text-white">
+              💵 Setor Uang Tahu (<span x-text="formatIndonesianFullDate(stickyDate)"></span>)
+            </h2>
+            <p class="text-xs text-slate-600 dark:text-slate-400">
+              Modal penggoreng Rp9.000/bks (kecuali <code>Tahu (G)</code> gratis), gaji antar Rp5.000 / 20 bks, celengan harian, &amp; masuk ke <code>Setoran_Tahu</code> + <code>Arus_Kas</code>.
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-right dark:border-teal-500/40 dark:bg-teal-950/30">
+            <div class="text-[10px] font-bold uppercase text-teal-800 dark:text-teal-300">Total Celengan Terkumpul</div>
+            <div class="font-mono text-sm font-black text-teal-700 dark:text-teal-300" x-text="formatRupiah(totalCelenganAccumulated)"></div>
+          </div>
+          <button
+            type="button"
+            @click="uploadPendingToSheets()"
+            :disabled="totalPendingUploadCount === 0 || isUploading"
+            class="min-h-[44px] rounded-xl bg-emerald-600 px-3.5 text-xs font-black text-white shadow hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 dark:disabled:bg-[#232736] dark:disabled:text-slate-500"
+          >
+            <span
+              x-text="
+                isUploading
+                  ? '⏳ Upload ' + uploadProgress.percent + '%'
+                  : '☁️ Update ke Sheets (' + totalPendingUploadCount + ')'
+              "
+            ></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <!-- Kolom Kiri: Hitungan Subuh, Pulang, & Kalkulator Potongan -->
+        <section class="space-y-4 lg:col-span-7">
+          <!-- Step 1: Hitungan Tahu Dibawa & Pulang -->
+          <div class="rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-black text-slate-900 dark:text-white">
+                1. Hitungan Stok Pasar (Subuh → Pulang)
+              </h3>
+              <button
+                type="button"
+                @click="fillDibawaFromKasir()"
+                class="rounded-lg bg-blue-100 px-2.5 py-1 text-[11px] font-extrabold text-blue-800 hover:bg-blue-200 dark:bg-[#2a3859] dark:text-[#dbe7ff]"
+              >
+                Isi dari Kasir (<span x-text="dailySoldBreakdown.tahuSetoranBungkus"></span> bks)
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <div class="mb-1 flex items-center justify-between">
+                  <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                    Tahu Dibawa Subuh (Bks)
+                  </label>
+                  <button
+                    type="button"
+                    @click="saveSetorDibawaOpening()"
+                    class="rounded bg-slate-200 px-2 py-0.5 text-[10px] font-extrabold text-slate-800 dark:bg-[#252a3a] dark:text-slate-200"
+                  >
+                    💾 Simpan Subuh
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  inputmode="numeric"
+                  x-model.number="setorForm.dibawa"
+                  @input.debounce.400ms="saveDailyOpeningSilent()"
+                  placeholder="Mis. 160"
+                  class="min-h-[50px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 font-mono text-xl font-black text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+                />
+              </div>
+
+              <div>
+                <div class="mb-1 flex items-center justify-between">
+                  <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                    Tahu Pulang / Sisa (Bks)
+                  </label>
+                  <button
+                    type="button"
+                    @click="triggerHabisSemua()"
+                    class="rounded-lg bg-emerald-600 px-2.5 py-0.5 text-[11px] font-black text-white shadow-sm hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950"
+                  >
+                    🎉 Habis Semua
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  inputmode="numeric"
+                  x-model.number="setorForm.pulang"
+                  placeholder="0 jika habis semua"
+                  class="min-h-[50px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 font-mono text-xl font-black text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+                />
+              </div>
+            </div>
+
+            <!-- Pembanding Real-Time Fisik vs Kasir -->
+            <div class="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-[#252938] dark:bg-[#11131a] sm:grid-cols-3">
+              <div>
+                <div class="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Terjual Fisik (Dibawa - Pulang)</div>
+                <div class="font-mono text-lg font-black text-emerald-700 dark:text-emerald-400" x-text="setoranCalculation.tahuTerjual + ' bks'"></div>
+              </div>
+              <div>
+                <div class="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Tercatat di Kasir (Non-G)</div>
+                <div class="font-mono text-lg font-black text-blue-700 dark:text-[#9db7f5]" x-text="dailySoldBreakdown.tahuSetoranBungkus + ' bks'"></div>
+              </div>
+              <div class="col-span-2 sm:col-span-1 sm:text-right">
+                <div class="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Cek Selisih</div>
+                <div
+                  class="font-mono text-sm font-black"
+                  :class="setoranKasirDiff === 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'"
+                  x-text="
+                    setoranKasirDiff === 0
+                      ? '✅ Pas dengan Kasir'
+                      : (setoranKasirDiff > 0 ? '+' : '') + setoranKasirDiff + ' bks vs Kasir'
+                  "
+                ></div>
+              </div>
+            </div>
+
+            <div
+              x-show="setorForm.dibawa > 0 && setoranKasirDiff !== 0"
+              class="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-200"
+            >
+              ⚠️ Catatan: Ada selisih <strong x-text="Math.abs(setoranKasirDiff) + ' bks'"></strong> antara hitungan fisik (<strong>Dibawa - Pulang = <span x-text="setoranCalculation.tahuTerjual"></span> bks</strong>) dengan input Kasir (<strong><span x-text="dailySoldBreakdown.tahuSetoranBungkus"></span> bks</strong>). Hitungan setoran di bawah tetap memakai <strong><span x-text="setoranCalculation.tahuTerjual"></span> bks</strong>.
+            </div>
+            <div
+              x-show="dailySoldBreakdown.tahuGilinganBungkus > 0"
+              class="mt-2 rounded-xl border border-teal-300 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-900 dark:border-teal-500/40 dark:bg-teal-950/30 dark:text-teal-200"
+            >
+              ℹ️ Tercatat <strong x-text="dailySoldBreakdown.tahuGilinganBungkus + ' bks Tahu (G)'"></strong> terjual hari ini (Gratis dari penggoreng / Laba 100%, tidak masuk setoran).
+            </div>
+          </div>
+
+          <!-- Step 2: Kalkulasi Uang & Potongan -->
+          <div class="space-y-3 rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-black text-slate-900 dark:text-white">
+                2. Hitungan Modal &amp; Potongan
+              </h3>
+              <span class="font-mono text-sm font-black text-blue-700 dark:text-[#9db7f5]" x-text="'Modal: ' + formatRupiah(setoranCalculation.modalKotor)"></span>
+            </div>
+
+            <!-- Potongan 1: Gaji Antar -->
+            <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#252938] dark:bg-[#11131a]">
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div class="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                    Potongan 1: Gaji Antar (Rp5.000 / 20 bks)
+                  </div>
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400">
+                    Dari <span x-text="setoranCalculation.tahuTerjual"></span> bks: bawah <strong x-text="formatRupiah(setoranCalculation.gajiFloor)"></strong> · atas <strong x-text="formatRupiah(setoranCalculation.gajiCeil)"></strong>
+                  </div>
+                </div>
+                <div class="font-mono text-base font-black text-slate-900 dark:text-white" x-text="formatRupiah(setoranCalculation.gajiAntar)"></div>
+              </div>
+
+              <div class="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  @click="setSetorRounding('floor')"
+                  class="min-h-[38px] rounded-lg border px-2 text-xs font-extrabold transition"
+                  :class="setorForm.roundingMode === 'floor' ? 'border-blue-600 bg-blue-600 text-white dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]' : 'border-slate-300 bg-white text-slate-700 dark:border-[#2e3242] dark:bg-[#171a24] dark:text-slate-300'"
+                >
+                  Bulat Bawah (<span x-text="formatRupiah(setoranCalculation.gajiFloor)"></span>)
+                </button>
+                <button
+                  type="button"
+                  @click="setSetorRounding('ceil')"
+                  class="min-h-[38px] rounded-lg border px-2 text-xs font-extrabold transition"
+                  :class="setorForm.roundingMode === 'ceil' ? 'border-blue-600 bg-blue-600 text-white dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]' : 'border-slate-300 bg-white text-slate-700 dark:border-[#2e3242] dark:bg-[#171a24] dark:text-slate-300'"
+                >
+                  Bulat Atas (<span x-text="formatRupiah(setoranCalculation.gajiCeil)"></span>)
+                </button>
+                <button
+                  type="button"
+                  @click="setSetorRounding('custom')"
+                  class="min-h-[38px] rounded-lg border px-2 text-xs font-extrabold transition"
+                  :class="setorForm.roundingMode === 'custom' ? 'border-blue-600 bg-blue-600 text-white dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]' : 'border-slate-300 bg-white text-slate-700 dark:border-[#2e3242] dark:bg-[#171a24] dark:text-slate-300'"
+                >
+                  Edit Manual
+                </button>
+              </div>
+
+              <div x-show="setorForm.roundingMode === 'custom'" x-cloak class="mt-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="1000"
+                  inputmode="numeric"
+                  x-model.number="setorForm.customGajiAntar"
+                  class="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3 font-mono text-base font-black text-slate-900 dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white"
+                />
+              </div>
+            </div>
+
+            <!-- Potongan 2: Celengan -->
+            <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#252938] dark:bg-[#11131a]">
+              <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <label class="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                  Potongan 2: Uang Celengan Penggoreng (Rp)
+                </label>
+                <div class="flex gap-1.5">
+                  <button type="button" @click="setorForm.celengan = 20000" class="rounded-lg bg-teal-100 px-2.5 py-0.5 text-[11px] font-black text-teal-800 dark:bg-teal-900/50 dark:text-teal-300">Rp20.000</button>
+                  <button type="button" @click="setorForm.celengan = 0" class="rounded-lg bg-slate-200 px-2.5 py-0.5 text-[11px] font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-300">Rp0</button>
+                </div>
+              </div>
+              <input
+                type="number"
+                min="0"
+                step="1000"
+                inputmode="numeric"
+                x-model.number="setorForm.celengan"
+                class="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 font-mono text-base font-black text-slate-900 dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white"
+              />
+            </div>
+
+            <!-- Hasil Akhir Setoran & Estimasi Untung Toko -->
+            <div class="grid grid-cols-1 gap-2 rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-3.5 dark:border-emerald-500/70 dark:bg-emerald-950/30 sm:grid-cols-2">
+              <div>
+                <div class="text-[11px] font-extrabold uppercase text-emerald-900 dark:text-emerald-300">Total Setor ke Penggoreng</div>
+                <div class="font-mono text-2xl font-black text-emerald-700 dark:text-emerald-400" x-text="formatRupiah(setoranCalculation.totalSetor)"></div>
+              </div>
+              <div class="sm:text-right">
+                <div class="text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">Estimasi Untung Toko (Tahu)</div>
+                <div
+                  class="font-mono text-lg font-black text-teal-700 dark:text-teal-300"
+                  x-text="formatRupiah(setoranCalculation.estimasiMarginToko + (dailySoldBreakdown.tahuGilinganBungkus * 10000))"
+                ></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Kolom Kanan: Preview Laporan WhatsApp + Simpan & Riwayat -->
+        <section class="space-y-4 lg:col-span-5">
+          <div class="space-y-3 rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-black text-slate-900 dark:text-white">
+                3. Laporan Siap Kirim (WhatsApp)
+              </h3>
+              <button
+                type="button"
+                x-show="editingSetoranId !== null"
+                @click="cancelEditSetoran()"
+                class="rounded-lg bg-rose-100 px-2.5 py-1 text-[11px] font-black text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+              >
+                Batal Edit
+              </button>
+            </div>
+
+            <pre
+              class="whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-3.5 font-mono text-xs leading-relaxed text-slate-900 dark:border-[#252938] dark:bg-[#11131a] dark:text-slate-100"
+              x-text="setoranReportPreview"
+            ></pre>
+
+            <div>
+              <input
+                type="text"
+                x-model="setorForm.note"
+                placeholder="Catatan tambahan opsional (kosongkan = otomatis)"
+                class="min-h-[42px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-bold text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+              />
+            </div>
+
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                @click="copySetoranReport()"
+                class="min-h-[50px] rounded-2xl border border-emerald-400 bg-emerald-50 px-4 text-sm font-black text-emerald-900 hover:bg-emerald-100 dark:border-emerald-500/60 dark:bg-emerald-950/50 dark:text-emerald-200"
+              >
+                📋 Salin Laporan WA
+              </button>
+              <button
+                type="button"
+                @click="saveSetoranToQueue()"
+                class="min-h-[50px] rounded-2xl bg-blue-600 px-4 text-sm font-black text-white shadow-lg hover:bg-blue-700 dark:bg-[#b8ccf8] dark:text-[#172554] dark:hover:bg-[#c8d8fb]"
+              >
+                <span x-text="editingSetoranId ? '💾 Update Setoran' : '💾 Simpan ke Sheets'"></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Riwayat Setoran Tahu -->
+          <div class="space-y-2.5 rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-black text-slate-900 dark:text-white">Riwayat Setoran Tahu</h3>
+              <div class="flex gap-1.5">
+                <button
+                  type="button"
+                  @click="setoranLogTab = 'pending'"
+                  class="rounded-lg px-2.5 py-1 text-[11px] font-extrabold"
+                  :class="setoranLogTab === 'pending' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'bg-slate-100 text-slate-600 dark:bg-[#11131a] dark:text-slate-400'"
+                >
+                  Pending (<span x-text="pendingSetoranLogs.length"></span>)
+                </button>
+                <button
+                  type="button"
+                  @click="setoranLogTab = 'synced'"
+                  class="rounded-lg px-2.5 py-1 text-[11px] font-extrabold"
+                  :class="setoranLogTab === 'synced' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'bg-slate-100 text-slate-600 dark:bg-[#11131a] dark:text-slate-400'"
+                >
+                  Di Sheets (<span x-text="syncedSetoranLogs.length"></span>)
+                </button>
+              </div>
+            </div>
+
+            <template x-if="filteredSetoranLogs.length === 0">
+              <div class="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5 text-center text-xs font-semibold text-slate-500 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-400">
+                Belum ada riwayat setoran pada tab ini.
+              </div>
+            </template>
+
+            <div class="max-h-80 space-y-2 overflow-y-auto pr-1">
+              <template x-for="sl in filteredSetoranLogs" :key="sl.client_setor_id">
+                <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-[#252938] dark:bg-[#11131a]">
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <div class="font-black text-slate-900 dark:text-white" x-text="formatIndonesianFullDate(sl.setor_date)"></div>
+                      <div class="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                        <span x-text="sl.tahu_terjual + ' bks terjual'"></span>
+                        <span x-show="sl.tahu_pulang > 0" x-text="' (' + sl.tahu_dibawa + ' bawa - ' + sl.tahu_pulang + ' pulang)'"></span>
+                        <span x-show="sl.tahu_pulang === 0"> (Habis)</span>
+                      </div>
+                      <div class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        Potong: <span x-text="formatRupiah(sl.gaji_antar)"></span> + Celengan <span x-text="formatRupiah(sl.celengan)"></span>
+                      </div>
+                    </div>
+                    <div class="text-right">
+                      <div class="font-mono text-sm font-black text-emerald-700 dark:text-emerald-400" x-text="formatRupiah(sl.total_setor)"></div>
+                      <div class="mt-1 flex justify-end gap-1">
+                        <button
+                          type="button"
+                          @click="copySetoranReport(buildReportFromSavedLog(sl))"
+                          class="rounded-lg bg-emerald-100 px-2 py-1 text-[10px] font-black text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300"
+                        >
+                          📋 WA
+                        </button>
+                        <button
+                          type="button"
+                          x-show="sl.sync_status === 'pending'"
+                          @click="editPendingSetoran(sl)"
+                          class="rounded-lg bg-slate-200 px-2 py-1 text-[10px] font-bold text-slate-800 dark:bg-[#252a3a] dark:text-slate-200"
+                        >
+                          ✏️
+                        </button>
+                        <button
+                          type="button"
+                          x-show="sl.sync_status === 'pending'"
+                          @click="removePendingSetoran(sl)"
+                          class="rounded-lg bg-rose-100 px-2 py-1 text-[10px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                        >
+                          🗑️
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </section>
       </div>
     </main>
 
