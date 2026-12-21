@@ -151,7 +151,7 @@ const HELP_KEYWORDS = [
   "list", "perintah", "panduan", "cek", "info", "?"
 ];
 
-function doPost(e) {
+function handleTelegramWebhook_(e) {
   let chatId = null;
   try {
     if (!e || !e.postData || !e.postData.contents) return;
@@ -297,10 +297,10 @@ function botHandleUtang_(ss, namaQuery, skipAliasBanner) {
   const tz = ss.getSpreadsheetTimeZone();
   const resolved = botResolveCustomerQuery_(ss, namaQuery);
 
-  // Baca Piutang Baru (Kolom A-H, mulai baris 3; hindari getDataRange() karena lastRow Utang 25.000+ baris)
-  // Perbesar batas A3:H1000 jika piutang aktif melebihi 1000 baris.
-  const baruRows = sheet.getRange("A3:H1000").getValues();
+  // Hindari getDataRange() karena lastRow tab Utang mencapai 25.000+ akibat ARRAYFORMULA.
+  // Baca Piutang Baru (Kolom A-H, mulai baris 3, stop di baris kosong pertama kolom C)
   const piutangBaru = [];
+  const baruRows = sheet.getRange("A3:H5000").getValues();
   for (let i = 0; i < baruRows.length; i++) {
     const nama = String(baruRows[i][2] || "").trim();
     if (!nama) break;
@@ -316,10 +316,9 @@ function botHandleUtang_(ss, namaQuery, skipAliasBanner) {
     });
   }
 
-  // Baca Utang Lama (Header di baris 8 J8:P8, data mulai baris 9 J9:P500)
-  // Perbesar batas J9:P500 jika daftar utang lama melebihi 500 baris.
-  const lamaRows = sheet.getRange("J9:P500").getValues();
+  // Baca Utang Lama 2023-2025 (Header di J8:P8, data mulai baris 9: J9:P500)
   const utangLama = [];
+  const lamaRows = sheet.getRange("J9:P500").getValues();
   for (let i = 0; i < lamaRows.length; i++) {
     const nama = String(lamaRows[i][1] || "").trim();
     if (!nama) break;
@@ -818,3 +817,4 @@ function setWebhook() {
   );
   Logger.log("Commands: " + cmdRes.getContentText());
 }
+

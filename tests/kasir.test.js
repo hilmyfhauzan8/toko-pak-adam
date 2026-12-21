@@ -969,7 +969,7 @@ function createFakeSheet(name, initialRows = []) {
 
 function loadAppsScriptSandbox(sheetsMap) {
   const code = fs.readFileSync(
-    path.resolve("apps-script/sync_addon.gs"),
+    path.resolve("apps-script/SyncPWA.gs"),
     "utf8"
   );
   const ss = {
@@ -1160,7 +1160,7 @@ describe("Pengeluaran Harian (Arus_Kas Tipe = Keluar) & Revisi Setoran ke 0", ()
   });
 });
 
-describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris, & app-script-code.txt", () => {
+describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris, & apps-script/Code.gs", () => {
   it("recalculatePendingProfitFromMaster memperbarui net_profit memakai modal baru tanpa mengubah bayar/utang", () => {
     const oldProducts = DEFAULT_PRODUCTS.map((p) => {
       if (p.name === "Telur (S)") return { ...p, modalRakBks: 45000, modalButir: 1500 };
@@ -1310,8 +1310,8 @@ describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris,
     expect(synced.setoranLogs.some((s) => s.client_setor_id === "setor-r402")).toBe(true);
   });
 
-  it("app-script-code.txt memakai Referensi_Harga!$B$3:$F$11 & botHandleBonus_/CekPelanggan_ tidak pakai getDataRange", () => {
-    const botCode = fs.readFileSync(path.resolve("app-script-code.txt"), "utf8");
+  it("apps-script/Code.gs memakai Referensi_Harga!$B$3:$F$11 & bot bebas getDataRange serta tepat baris Utang/THR", () => {
+    const botCode = fs.readFileSync(path.resolve("apps-script/Code.gs"), "utf8");
     expect(botCode).toContain('REF_RANGE: "Referensi_Harga!$B$3:$F$11"');
     expect(botCode).not.toContain('REF_RANGE: "Referensi_Harga!$B$3:$F$10"');
 
@@ -1320,15 +1320,50 @@ describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris,
       ["No.", "Nama", "Hari", "Telur", "Tahu", "Info", "Status", "Omzet", "Laba", "Terakhir", "Tier"],
       [1, "Mas Andi", 2, 300, 0, "🎁 Dapat Bonus", "⚠️ Belum Diberi (5 Butir Telur)", 480000, 70000, "20/12/2026", "👑 VIP / Grosir"]
     ]);
+    // Simulasikan Top 30 THR: Header di M12:Q12, Data di M13:Q42 (termasuk #30 di baris 42)
+    while (shLoyal.grid.length < 43) shLoyal.grid.push([]);
+    const ensureCols = (rowIdx, colCount) => {
+      while (shLoyal.grid[rowIdx].length < colCount) shLoyal.grid[rowIdx].push("");
+    };
+    ensureCols(11, 17);
+    shLoyal.grid[11][12] = "Top 30 Pelanggan (THR)";
+    ensureCols(12, 17);
+    shLoyal.grid[12][12] = "Mas Andi";
+    shLoyal.grid[12][13] = 480000;
+    shLoyal.grid[12][16] = "👑 VIP / Grosir";
+    ensureCols(41, 17);
+    shLoyal.grid[41][12] = "Pelanggan Ke-30";
+    shLoyal.grid[41][13] = 10000;
+    shLoyal.grid[41][16] = "🆕 Baru / Sekali Beli";
+
     shLoyal.getDataRange = () => {
       throw new Error("getDataRange() dilarang dipanggil!");
     };
-    const shAlias = shLoyal; // sama tab Monitoring_Loyalitas
-    const shUtang = createFakeSheet("Utang", [[], ["No.", "Tgl", "Nama", "Barang", "Kredit", "Debit", "Total", "Status"]]);
+
+    const shUtang = createFakeSheet("Utang", [
+      [],
+      ["No.", "Tgl", "Nama", "Barang", "Kredit", "Debit", "Total", "Status"],
+      [1, "14/05/2026", "Dg. Lau", "Telur (K)", 1000, 0, 1000, "⚠️ Belum Lunas"]
+    ]);
+    while (shUtang.grid.length < 10) shUtang.grid.push([]);
+    while (shUtang.grid[7].length < 16) shUtang.grid[7].push("");
+    shUtang.grid[7][9] = "Tanggal";
+    shUtang.grid[7][10] = "Nama Pelanggan";
+    shUtang.grid[7][14] = "Total";
+    while (shUtang.grid[8].length < 16) shUtang.grid[8].push("");
+    shUtang.grid[8][9] = "26/09/2023";
+    shUtang.grid[8][10] = "Dg. Nanring";
+    shUtang.grid[8][11] = "Sisa utang";
+    shUtang.grid[8][12] = 205000;
+    shUtang.grid[8][14] = 205000;
+    shUtang.grid[8][15] = "⚠️ Belum Lunas";
+    shUtang.getDataRange = () => {
+      throw new Error("getDataRange() dilarang dipanggil di Utang!");
+    };
 
     const ss = {
       getSpreadsheetTimeZone: () => "Asia/Makassar",
-      getSheetByName: (n) => (n === "Monitoring_Loyalitas" ? shAlias : shUtang)
+      getSheetByName: (n) => (n === "Monitoring_Loyalitas" ? shLoyal : shUtang)
     };
     const ctx = {
       Utilities: { formatDate: () => "20/12/2026" },
@@ -1344,5 +1379,15 @@ describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris,
     const cekMsg = ctx.botHandleCekPelanggan_(ss, "Mas Andi");
     expect(cekMsg).toContain("Mas Andi");
     expect(cekMsg).toContain("300 btr telur");
+
+    const utangMsg = ctx.botHandleUtang_(ss, "", false);
+    expect(utangMsg).toContain("Dg. Lau");
+    expect(utangMsg).toContain("Dg. Nanring");
+    expect(utangMsg).not.toContain("Nama Pelanggan");
+
+    const thrMsg = ctx.botHandleTopThr_(ss, "30");
+    expect(thrMsg).not.toContain("Top 30 Pelanggan (THR) —");
+    expect(thrMsg).toContain("Mas Andi");
+    expect(thrMsg).toContain("Pelanggan Ke-30");
   });
 });

@@ -28,21 +28,13 @@ npm run build
 
 ---
 
-## 2. Menggabungkan Backend Google Apps Script (`apps-script/sync_addon.gs`)
+## 2. Menggabungkan Backend Google Apps Script (`apps-script/Code.gs` & `apps-script/SyncPWA.gs`)
 
 Jangan hapus atau menimpa fungsi lama (`onOpen`, `kunciRekapSemua`, `formatRupiah_`, maupun seluruh fungsi Bot Telegram `@MaadaBot`).
 
 1. Buka Google Sheets **TOKO PAK ADAM** → menu **Extensions → Apps Script**.
-2. Di file skrip lama Anda (`Kode.gs`), ubah **hanya nama fungsi**:
-   ```javascript
-   function doPost(e) {
-   ```
-   menjadi:
-   ```javascript
-   function handleTelegramWebhook_(e) {
-   ```
-   *(Biarkan seluruh isi kode Bot Telegram di dalamnya tetap utuh).*
-3. Klik tanda **`+` → Script** di panel kiri editor Apps Script, beri nama `SyncPWA`, lalu tempel seluruh isi file [`apps-script/sync_addon.gs`](./apps-script/sync_addon.gs).
+2. Pada file **`Code.gs`**, paste isi terbaru dari [`apps-script/Code.gs`](./apps-script/Code.gs) *(sudah memakai `handleTelegramWebhook_(e)` agar tidak bentrok dengan `doPost(e)`)*.
+3. Pada file **`SyncPWA.gs`** (atau klik **`+` → Script**, beri nama `SyncPWA`), tempel seluruh isi file [`apps-script/SyncPWA.gs`](./apps-script/SyncPWA.gs).
 4. **(Sangat Disarankan)** Buka **Project Settings (ikon gerigi) → Script Properties → Add script property**:
    - **Property:** `PWA_SYNC_KEY`
    - **Value:** PIN/Secret rahasia Anda (mis. `pakadam-2026-aman`)
@@ -88,4 +80,5 @@ Repositori ini sudah dilengkapi workflow otomatis di [`.github/workflows/deploy.
 - `src/lib/db.js` — Penyimpanan lokal IndexedDB (Dexie.js), backup & restore JSON.
 - `src/lib/sync.js` — Layanan sinkronisasi anti-CORS (`text/plain;charset=utf-8`), batch uploader max 50 item, siap diarahkan ke REST API (mis. Laravel + MySQL) di masa depan.
 - `src/lib/customers.js` — Autocomplete pelanggan berbasis Nama Resmi & Kamus Alias, serta agregasi piutang lokal.
-- `apps-script/sync_addon.gs` — Add-on router `doPost(e)` untuk Apps Script tanpa mengganggu Bot Telegram dan `kunciRekapSemua()`.
+- `apps-script/Code.gs` — Skrip utama Google Sheets (`onOpen`, `kunciRekapSemua`, & Bot Telegram `@MaadaBot`).
+- `apps-script/SyncPWA.gs` — Add-on router `doPost(e)` untuk Apps Script tanpa mengganggu Bot Telegram dan `kunciRekapSemua()`.

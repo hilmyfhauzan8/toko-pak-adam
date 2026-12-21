@@ -6,15 +6,12 @@
  *   - onOpen(), kunciRekapSemua(), formatRupiah_()
  *   - Bot Telegram @MaadaBot (botHandleUtang_, botHandleBonus_, dll.)
  *
- * CARA MENGGABUNGKAN DENGAN SCRIPT LAMA (app-script-code.txt):
+ * CARA MENGGABUNGKAN DENGAN SCRIPT UTAMA (apps-script/Code.gs):
  * 1. Buka Google Sheets "TOKO PAK ADAM" -> Extensions -> Apps Script.
- * 2. Pada file script lama Anda, UBAH nama fungsi:
- *      function doPost(e) {
- *    menjadi:
- *      function handleTelegramWebhook_(e) {
- *    (Jangan ubah isi di dalamnya agar Bot Telegram tetap berjalan normal!)
- * 3. Buat file baru di Apps Script (klik tanda + -> Script, beri nama "SyncPWA")
- *    lalu paste SELURUH isi file sync_addon.gs ini.
+ * 2. Pada file "Code.gs", paste isi terbaru dari apps-script/Code.gs
+ *    (sudah memakai handleTelegramWebhook_(e) dan REF_RANGE B3:F11).
+ * 3. Pada file "SyncPWA.gs" (atau tanda + -> Script -> beri nama "SyncPWA"),
+ *    paste SELURUH isi file apps-script/SyncPWA.gs ini.
  * 4. (Sangat Disarankan) Buka Project Settings -> Script Properties, tambahkan:
  *      Property: PWA_SYNC_KEY
  *      Value   : PIN/Secret pilihan Anda (mis. adam2026rahasiaku)
