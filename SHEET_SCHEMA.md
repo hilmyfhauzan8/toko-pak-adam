@@ -119,7 +119,13 @@ Semua area di tab ini digerakkan rumus (`QUERY`, `BYROW`, `ARRAYFORMULA`), **kec
   - `A3:A20002`: **rumus per baris** `=IF(B3="","",ROW()-2)` (bukan `ARRAYFORMULA`; **dilarang menimpa** atau menjadikannya `ARRAYFORMULA` agar tidak `#REF!`).
   - `F3:F20002`: **rumus per baris** `=IF(B3="", "", SUMIFS(Input_Harian!$H$3:$H, Input_Harian!$B$3:$B, B3, Input_Harian!$M$3:$M, C3, Input_Harian!$J$3:$J, "Tunai"))` terpasang hingga baris `20.002`.
     - Untuk baris rekap `"Penjualan"` / `"Pelunasan Utang"` (`Tipe = "Masuk"`), tulis hanya `B:E` & `G` agar rumus `F` tetap menarik dari `Input_Harian`.
-    - Untuk baris `"Keluar"` (setoran/biaya/celengan) atau `"Modal Awal"` (`Tipe = "Masuk"`, `Kategori = "Modal Awal"`), aman menulis nilai nominal statis ke `F` (karena per-row formula, bukan `ARRAYFORMULA`).
+    - Untuk baris `"Keluar"` (setoran/biaya/celengan/pengeluaran) atau `"Modal Awal"` (`Tipe = "Masuk"`, `Kategori = "Modal Awal"`), aman menulis nilai nominal statis ke `F` (karena per-row formula, bukan `ARRAYFORMULA`).
+  - **Konvensi Pengeluaran dari PWA (`batch_upload_pengeluaran`, Dexie `version(7)` tabel `pengeluaranLogs`):**
+    - **Kategori:** `Kulakan Telur`, `Plastik / Kemasan`, `Bensin / Transport`, `Parkir / Retribusi`, `Operasional Lain`, `Prive / Pribadi`, `Lainnya`.
+    - **Kolom `E`:** wajib `"Keluar"` agar terhitung di `J5` (`Total Kas Keluar`).
+    - **Tag Metode Bayar di Kolom `G` (`Keterangan`):** diawali `[Tunai]`, `[Transfer]`, atau `[QRIS]` untuk memisahkan kas laci tunai vs non-tunai (karena `J3` hanya menghitung kas masuk `Tunai`, sedangkan `J5` menjumlah seluruh baris `Keluar`).
+    - **Prefix ID di Kolom `L` (`Client_TX_ID`):** `exp-<uuid>` (terpisah dari `:setor`, `:gaji`, `:celengan` milik `batch_upload_setoran`).
+  - **Batas Baca `Utang` (`pwaSyncMaster_`):** Piutang Baru memindai `Utang!A3:H5000` (berhenti di baris kosong pertama kolom `C`).
 - **Ringkasan Arus Kas (`I2:J7`):** Header `I2:J2`, nilai di `J3:J7` (`J3` Kas Masuk Jual & Pelunasan, `J4` Modal/Masuk Lainnya, `J5` Kas Keluar `E="Keluar"`, `J6 = J3 + J4 - J5` Saldo Kas Tunai, `J7` Cek Selisih vs `Input_Harian`).
 
 ### `Stok_Telur`

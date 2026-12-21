@@ -131,6 +131,19 @@
           </button>
           <button
             type="button"
+            @click="openPengeluaranScreen()"
+            class="flex min-h-[34px] items-center gap-1 rounded-lg px-2.5 text-xs font-extrabold transition"
+            :class="activeScreen === 'pengeluaran' ? 'bg-blue-600 text-white shadow-sm dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-700 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-[#1e2230]'"
+          >
+            <span>Pengeluaran</span>
+            <span
+              x-show="pendingPengeluaranLogs.length > 0"
+              class="rounded-full bg-rose-600 px-1.5 text-[10px] font-black text-white dark:bg-rose-500/90"
+              x-text="pendingPengeluaranLogs.length"
+            ></span>
+          </button>
+          <button
+            type="button"
             @click="activeScreen = 'pelanggan'"
             class="flex min-h-[34px] items-center gap-1 rounded-lg px-2.5 text-xs font-extrabold transition"
             :class="activeScreen === 'pelanggan' ? 'bg-blue-600 text-white shadow-sm dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-700 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-[#1e2230]'"
@@ -303,6 +316,27 @@
                     </div>
                     <p class="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
                       Hitung dibawa subuh, tahu pulang, potongan gaji/celengan &amp; laporan WA.
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  @click="showMenuDrawer = false; openPengeluaranScreen()"
+                  class="flex w-full items-start gap-3 rounded-xl border border-rose-200 bg-rose-50/70 p-2.5 text-left transition hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-950/25 dark:hover:bg-rose-950/45"
+                >
+                  <span class="mt-0.5 text-base">💸</span>
+                  <div class="flex-1">
+                    <div class="flex items-center justify-between">
+                      <span class="text-xs font-black text-slate-900 dark:text-white">Catat Pengeluaran</span>
+                      <span
+                        x-show="pendingPengeluaranLogs.length > 0"
+                        class="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white"
+                        x-text="pendingPengeluaranLogs.length + ' pending'"
+                      ></span>
+                    </div>
+                    <p class="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                      Biaya toko, kulakan telur, bensin, parkir, &amp; prive langsung ke <code>Arus_Kas</code>.
                     </p>
                   </div>
                 </button>
@@ -2358,6 +2392,321 @@
                 </div>
               </template>
             </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- ==================== LAYAR 8: CATAT PENGELUARAN (LANGSUNG KE ARUS_KAS) ==================== -->
+    <main
+      x-show="activeScreen === 'pengeluaran'"
+      x-cloak
+      class="mx-auto w-full max-w-[1400px] flex-1 space-y-4 p-4"
+    >
+      <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <!-- Kolom Kiri: Form Ringan Pengeluaran -->
+        <section class="lg:col-span-5">
+          <div class="space-y-3.5 rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h2 class="text-base font-black text-slate-900 dark:text-white">
+                  <span x-text="editingPengeluaranId ? '✏️ Edit Pengeluaran' : '💸 Catat Pengeluaran'"></span>
+                </h2>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                  Masuk ke tab <code>Arus_Kas</code> (<code>Tipe = Keluar</code>), tidak menulis ke <code>Input_Harian</code>.
+                </p>
+              </div>
+              <button
+                type="button"
+                x-show="editingPengeluaranId !== null"
+                @click="cancelEditPengeluaran()"
+                class="rounded-xl bg-rose-100 px-3 py-1.5 text-xs font-black text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+              >
+                Batal Edit
+              </button>
+            </div>
+
+            <!-- Pengingat Anti Double-Counting -->
+            <div class="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-200">
+              ℹ️ Pengingat: <strong>Setor Tahu</strong>, <strong>Gaji Antar Tahu</strong>, dan <strong>Celengan Penggoreng Tahu</strong> tidak perlu dicatat di sini karena sudah otomatis dicatat lewat fitur <strong>Setor Uang Tahu</strong>.
+            </div>
+
+            <!-- Tanggal -->
+            <div>
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                Tanggal Pengeluaran
+              </label>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" @click="shiftExpenseDate(-1)" class="min-h-[38px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-800 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200">-1h</button>
+                <div class="relative flex min-h-[38px] flex-1 items-center justify-center rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-bold text-slate-900 dark:border-[#32374a] dark:bg-[#11131a] dark:text-white">
+                  <span class="pointer-events-none whitespace-nowrap" x-text="formatIndonesianFullDate(expenseForm.expenseDate)"></span>
+                  <span class="pointer-events-none ml-1.5 text-[11px]">📅</span>
+                  <input type="date" x-model="expenseForm.expenseDate" aria-label="Pilih tanggal pengeluaran" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+                </div>
+                <button type="button" @click="shiftExpenseDate(1)" class="min-h-[38px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-800 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200">+1h</button>
+                <button type="button" @click="setExpenseDateToday()" class="min-h-[38px] rounded-xl border border-blue-300 bg-blue-50 px-3 text-xs font-bold text-blue-800 dark:border-[#324a7d] dark:bg-[#1d2538] dark:text-[#b8ccf8]">Hari Ini</button>
+              </div>
+            </div>
+
+            <!-- Kategori Cepat -->
+            <div>
+              <label class="mb-1.5 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                Kategori
+              </label>
+              <div class="flex flex-wrap gap-1.5">
+                <template x-for="cat in pengeluaranCategories" :key="'exp-cat-' + cat">
+                  <button
+                    type="button"
+                    @click="expenseForm.category = cat"
+                    class="min-h-[36px] rounded-xl border px-3 text-xs font-extrabold transition"
+                    :class="
+                      expenseForm.category === cat
+                        ? (cat === 'Prive / Pribadi'
+                            ? 'border-purple-600 bg-purple-600 text-white shadow-sm'
+                            : 'border-blue-600 bg-blue-600 text-white shadow-sm dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]')
+                        : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-300'
+                    "
+                    x-text="cat"
+                  ></button>
+                </template>
+              </div>
+            </div>
+
+            <!-- Item / Deskripsi Singkat -->
+            <div>
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                Item / Deskripsi Singkat <span class="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                x-model="expenseForm.item"
+                placeholder="Mis. Beli kantong kresek 2 pack, Pertamax, Es batu"
+                class="min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-bold text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:placeholder:text-slate-500"
+              />
+            </div>
+
+            <!-- Nominal (Rp) -->
+            <div>
+              <div class="mb-1 flex items-center justify-between">
+                <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                  Nominal (Rp) <span class="text-rose-600">*</span>
+                </label>
+                <button
+                  type="button"
+                  @click="expenseForm.amount = 0"
+                  class="rounded bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-[#252a3a] dark:text-slate-300"
+                >
+                  Reset 0
+                </button>
+              </div>
+              <input
+                type="number"
+                min="0"
+                step="500"
+                inputmode="numeric"
+                x-model.number="expenseForm.amount"
+                placeholder="0"
+                class="min-h-[50px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 font-mono text-xl font-black text-rose-600 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-[#e57373]"
+              />
+              <div class="mt-1.5 flex flex-wrap gap-1.5">
+                <button type="button" @click="addExpenseQuickAmount(5000)" class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-black text-slate-800 dark:bg-[#212534] dark:text-slate-200">+5rb</button>
+                <button type="button" @click="addExpenseQuickAmount(10000)" class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-black text-slate-800 dark:bg-[#212534] dark:text-slate-200">+10rb</button>
+                <button type="button" @click="addExpenseQuickAmount(20000)" class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-black text-slate-800 dark:bg-[#212534] dark:text-slate-200">+20rb</button>
+                <button type="button" @click="addExpenseQuickAmount(50000)" class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-black text-slate-800 dark:bg-[#212534] dark:text-slate-200">+50rb</button>
+                <button type="button" @click="addExpenseQuickAmount(100000)" class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-black text-slate-800 dark:bg-[#212534] dark:text-slate-200">+100rb</button>
+              </div>
+            </div>
+
+            <!-- Metode Bayar -->
+            <div>
+              <div class="mb-1.5 flex items-center justify-between">
+                <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                  Metode Bayar
+                </label>
+                <span class="font-mono text-[10px] font-bold text-slate-500 dark:text-slate-400" x-text="'Tag Keterangan: [' + expenseForm.paymentMethod + ']'"></span>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <template x-for="m in paymentMethods" :key="'exp-m-' + m">
+                  <button
+                    type="button"
+                    @click="expenseForm.paymentMethod = m"
+                    class="min-h-[44px] rounded-xl border text-xs font-extrabold transition"
+                    :class="
+                      expenseForm.paymentMethod === m
+                        ? 'border-blue-600 bg-blue-600 text-white dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]'
+                        : 'border-slate-300 bg-slate-50 text-slate-700 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-300'
+                    "
+                    x-text="m"
+                  ></button>
+                </template>
+              </div>
+            </div>
+
+            <!-- Catatan Opsional -->
+            <div>
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                Catatan / Keterangan (Opsional)
+              </label>
+              <input
+                type="text"
+                x-model="expenseForm.note"
+                placeholder="Catatan tambahan (opsional)..."
+                class="min-h-[42px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-bold text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+              />
+            </div>
+
+            <button
+              type="button"
+              @click="savePengeluaranToQueue()"
+              class="min-h-[54px] w-full rounded-2xl bg-rose-600 px-4 text-base font-black text-white shadow-lg hover:bg-rose-700 active:scale-[0.99] dark:bg-rose-500 dark:hover:bg-rose-400"
+            >
+              <span x-text="editingPengeluaranId ? '💾 Update Pengeluaran' : '✅ Simpan Pengeluaran (Lokal)'"></span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Kolom Kanan: Ringkasan & Riwayat Pengeluaran -->
+        <section class="space-y-3.5 lg:col-span-7">
+          <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div class="rounded-2xl border border-slate-300 bg-white p-3.5 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
+              <div class="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">
+                Toko (Tunai Laci)
+              </div>
+              <div class="mt-1 font-mono text-base font-black text-rose-600 dark:text-[#e57373]" x-text="formatRupiah(dailyPengeluaranSummary.tokoTunai)"></div>
+            </div>
+            <div class="rounded-2xl border border-slate-300 bg-white p-3.5 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
+              <div class="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">
+                Toko (Non-Tunai)
+              </div>
+              <div class="mt-1 font-mono text-base font-black text-amber-700 dark:text-amber-300" x-text="formatRupiah(dailyPengeluaranSummary.tokoNonTunai)"></div>
+            </div>
+            <div class="rounded-2xl border border-slate-300 bg-white p-3.5 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
+              <div class="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">
+                Prive / Pribadi
+              </div>
+              <div class="mt-1 font-mono text-base font-black text-purple-700 dark:text-purple-300" x-text="formatRupiah(dailyPengeluaranSummary.priveTotal)"></div>
+            </div>
+            <div class="flex items-center">
+              <button
+                type="button"
+                @click="uploadPendingToSheets()"
+                :disabled="totalPendingUploadCount === 0 || isUploading"
+                class="min-h-[60px] w-full rounded-2xl bg-emerald-600 px-3 text-xs font-black text-white shadow-lg hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 dark:disabled:bg-[#232736] dark:disabled:text-slate-500"
+              >
+                <span
+                  x-text="
+                    isUploading
+                      ? '⏳ Upload ' + uploadProgress.percent + '%'
+                      : '☁️ Update ke Sheets (' + totalPendingUploadCount + ')'
+                  "
+                ></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-3 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                @click="pengeluaranTab = 'pending'"
+                class="min-h-[40px] rounded-xl px-3.5 text-xs font-extrabold"
+                :class="pengeluaranTab === 'pending' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
+              >
+                Pending Upload (<span x-text="pendingPengeluaranLogs.length"></span>)
+              </button>
+              <button
+                type="button"
+                @click="pengeluaranTab = 'synced'"
+                class="min-h-[40px] rounded-xl px-3.5 text-xs font-extrabold"
+                :class="pengeluaranTab === 'synced' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
+              >
+                Sudah di Sheets (<span x-text="syncedPengeluaranLogs.length"></span>)
+              </button>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <button
+                type="button"
+                @click="pengeluaranFilter = 'date'"
+                class="min-h-[36px] rounded-xl px-3 text-xs font-bold"
+                :class="pengeluaranFilter === 'date' ? 'bg-indigo-700 text-white dark:bg-[#324a7d]' : 'bg-slate-100 text-slate-600 dark:bg-[#11131a] dark:text-slate-400'"
+                x-text="formatIndonesianFullDate(stickyDate)"
+              ></button>
+              <button
+                type="button"
+                @click="pengeluaranFilter = 'all'"
+                class="min-h-[36px] rounded-xl px-3 text-xs font-bold"
+                :class="pengeluaranFilter === 'all' ? 'bg-indigo-700 text-white dark:bg-[#324a7d]' : 'bg-slate-100 text-slate-600 dark:bg-[#11131a] dark:text-slate-400'"
+              >
+                Semua Tanggal
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <template x-if="filteredPengeluaranList.length === 0">
+              <div class="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm font-semibold text-slate-500 dark:border-[#2e3242] dark:bg-[#14161f] dark:text-slate-400">
+                Belum ada catatan pengeluaran pada tampilan ini.
+              </div>
+            </template>
+
+            <template x-for="exp in filteredPengeluaranList" :key="exp.client_tx_id">
+              <div
+                class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-white p-3.5 shadow-sm dark:bg-[#171a24] dark:shadow-none"
+                :class="
+                  exp.category === 'Prive / Pribadi'
+                    ? 'border-purple-300 border-l-4 border-l-purple-600 dark:border-purple-500/40'
+                    : 'border-rose-300 border-l-4 border-l-rose-500 dark:border-rose-500/40'
+                "
+              >
+                <div>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span
+                      class="rounded-md px-2 py-0.5 text-[11px] font-extrabold"
+                      :class="
+                        exp.category === 'Prive / Pribadi'
+                          ? 'bg-purple-100 text-purple-900 dark:bg-purple-500/20 dark:text-purple-200'
+                          : 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200'
+                      "
+                      x-text="exp.category"
+                    ></span>
+                    <span
+                      class="rounded-md px-2 py-0.5 text-[10px] font-extrabold"
+                      :class="
+                        exp.payment_method === 'Tunai'
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                          : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                      "
+                      x-text="'[' + exp.payment_method + ']'"
+                    ></span>
+                    <span class="text-xs text-slate-500 dark:text-slate-400" x-text="formatIndonesianFullDate(exp.expense_date)"></span>
+                  </div>
+                  <div class="mt-1 text-sm font-black text-slate-900 dark:text-white" x-text="exp.item"></div>
+                  <div x-show="exp.note" class="mt-0.5 text-xs text-slate-600 dark:text-slate-400" x-text="exp.note"></div>
+                </div>
+
+                <div class="flex items-center gap-3">
+                  <div class="font-mono text-base font-black text-rose-600 dark:text-[#e57373]" x-text="'-' + formatRupiah(exp.amount)"></div>
+
+                  <div x-show="exp.sync_status === 'pending'" class="flex gap-1.5">
+                    <button
+                      type="button"
+                      @click="editPendingPengeluaran(exp)"
+                      class="min-h-[38px] rounded-xl border border-slate-300 bg-slate-100 px-2.5 text-xs font-bold text-slate-800 hover:bg-slate-200 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-100"
+                    >
+                      ✏️
+                    </button>
+                    <button
+                      type="button"
+                      @click="removePendingPengeluaran(exp)"
+                      class="min-h-[38px] rounded-xl border border-rose-300 bg-rose-50 px-2.5 text-xs font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-700/60 dark:bg-rose-950/50 dark:text-rose-300"
+                    >
+                      🗑️
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </template>
           </div>
         </section>
       </div>

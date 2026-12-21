@@ -142,6 +142,10 @@ function pwaHandleRequest_(payload) {
     return pwaJsonResponse_(pwaBatchUploadSetoran_(ss, payload.setoranLogs));
   }
 
+  if (action === "batch_upload_pengeluaran") {
+    return pwaJsonResponse_(pwaBatchUploadPengeluaran_(ss, payload.pengeluaranLogs));
+  }
+
   if (action === "inspect_sheet") {
     return pwaJsonResponse_(pwaInspectSheet_(ss, payload));
   }
@@ -301,8 +305,8 @@ function pwaSyncMaster_(ss) {
   const shUtang = ss.getSheetByName(PWA_CONFIG.UTANG_SHEET);
   if (shUtang) {
     // Piutang Baru: Kolom A-H mulai baris 3, stop di baris kosong pertama kolom C.
-    // Rentang A3:H2000 cukup aman untuk >1 tahun backfill sambil menjaga payload & kuota baca tetap ringan.
-    const baruRows = shUtang.getRange("A3:H2000").getValues();
+    // Rentang A3:H5000 aman menampung 1 tahun penuh transaksi kredit sambil tetap ringan.
+    const baruRows = shUtang.getRange("A3:H5000").getValues();
     for (let i = 0; i < baruRows.length; i++) {
       const nama = String(baruRows[i][2] || "").trim();
       if (nama === "") break;
@@ -429,6 +433,55 @@ function pwaSyncMaster_(ss) {
     return String(b.setor_date || "").localeCompare(String(a.setor_date || ""));
   });
 
+  // 6. Riwayat Pengeluaran terbaru dari Arus_Kas (Tipe === "Keluar" di luar baris Setoran Tahu)
+  const pengeluaranLogs = [];
+  const shKasSync = ss.getSheetByName(PWA_CONFIG.ARUS_KAS_SHEET);
+  if (shKasSync) {
+    const kasScanSyncRows = Math.min(Math.max(shKasSync.getLastRow() - 2, 0), 1000);
+    if (kasScanSyncRows > 0) {
+      const kBG = shKasSync.getRange(3, 2, kasScanSyncRows, 6).getValues();
+      const kL = shKasSync.getRange(3, 12, kasScanSyncRows, 1).getValues();
+      for (let i = 0; i < kBG.length; i++) {
+        const tipe = String(kBG[i][3] || "").trim();
+        if (tipe !== "Keluar") continue;
+        const kid = String(kL[i][0] || "").trim();
+        // Lewati baris otomatis setoran (:setor, :gaji, :celengan)
+        if (
+          kid.indexOf(":setor") !== -1 ||
+          kid.indexOf(":gaji") !== -1 ||
+          kid.indexOf(":celengan") !== -1 ||
+          kid.indexOf("-setor") !== -1 ||
+          kid.indexOf("-gaji") !== -1 ||
+          kid.indexOf("-celengan") !== -1
+        ) {
+          continue;
+        }
+        const dtStr = pwaFormatIsoDate_(kBG[i][0], tz);
+        const nominal = Number(kBG[i][4]) || 0;
+        if (!dtStr || nominal <= 0) continue;
+        const ket = String(kBG[i][5] || "").trim();
+        let method = "Tunai";
+        if (ket.indexOf("[Transfer]") === 0) method = "Transfer";
+        else if (ket.indexOf("[QRIS]") === 0) method = "QRIS";
+        const cleanNote = ket.replace(/^\[(Tunai|Transfer|QRIS)\]\s*/i, "");
+        pengeluaranLogs.push({
+          client_tx_id: kid || ("sheet-exp-r" + (i + 3)),
+          expense_date: dtStr,
+          category: String(kBG[i][1] || "Operasional Lain").trim(),
+          item: String(kBG[i][2] || "-").trim(),
+          tipe: "Keluar",
+          amount: Math.round(nominal),
+          payment_method: method,
+          note: cleanNote,
+          keterangan_sheet: ket
+        });
+      }
+    }
+  }
+  pengeluaranLogs.sort(function (a, b) {
+    return String(b.expense_date || "").localeCompare(String(a.expense_date || ""));
+  });
+
   return {
     ok: true,
     syncedAt: new Date().toISOString(),
@@ -440,7 +493,8 @@ function pwaSyncMaster_(ss) {
     debts: debts,
     stocks: stocks,
     stockLogs: stockLogs.slice(0, 120),
-    setoranLogs: setoranLogs.slice(0, 120)
+    setoranLogs: setoranLogs.slice(0, 120),
+    pengeluaranLogs: pengeluaranLogs.slice(0, 120)
   };
 }
 
@@ -869,6 +923,138 @@ function pwaEnsureSetoranTahuSheet_(ss) {
 }
 
 /**
+ * Pindai tab Arus_Kas pada kolom data nyata (B:G dan L) dengan mengabaikan rumus kolom A & F.
+ * Menjamin baris Modal Awal, manual, setoran, maupun pengeluaran tidak pernah tertimpa.
+ */
+function pwaScanArusKas_(shKas) {
+  const headerL2 = String(shKas.getRange("L2").getValue() || "").trim();
+  if (headerL2 === "") {
+    shKas.getRange("L2").setValue("Client_TX_ID");
+  }
+  const kasMaxRow = Math.max(shKas.getLastRow(), 3);
+  const kasScanLen = kasMaxRow - 2;
+  const kasColBG = shKas.getRange(3, 2, kasScanLen, 6).getValues();
+  const kasColL = shKas.getRange(3, 12, kasScanLen, 1).getValues();
+  let lastRow = 2;
+  const rowById = {};
+  for (let i = 0; i < kasScanLen; i++) {
+    const rowNum = 3 + i;
+    // Periksa B, C, D, E, G, dan L (abaikan kolom F karena berisi rumus SUMIFS sampai baris 20.002)
+    const hasKasData =
+      String(kasColBG[i][0] || "").trim() !== "" ||
+      String(kasColBG[i][1] || "").trim() !== "" ||
+      String(kasColBG[i][2] || "").trim() !== "" ||
+      String(kasColBG[i][3] || "").trim() !== "" ||
+      String(kasColBG[i][5] || "").trim() !== "";
+    const kid = String(kasColL[i][0] || "").trim();
+    if (hasKasData || kid !== "") {
+      lastRow = rowNum;
+    }
+    if (kid !== "") {
+      rowById[kid] = rowNum;
+    }
+  }
+  return { lastRow: lastRow, rowById: rowById };
+}
+
+/**
+ * Tulis batch Pengeluaran langsung ke tab Arus_Kas (Tipe = "Keluar") secara idempoten.
+ * KRITIS:
+ * - JANGAN menulis ke Input_Harian dan JANGAN sentuh Arus_Kas!A (rumus A3:A20002), I:J, atau K.
+ * - Tulis hanya B:G + Client_TX_ID unik (`exp-...`) di kolom L.
+ */
+function pwaBatchUploadPengeluaran_(ss, pengeluaranLogs) {
+  if (!Array.isArray(pengeluaranLogs) || pengeluaranLogs.length === 0) {
+    return {
+      ok: true,
+      insertedIds: [],
+      duplicateIds: [],
+      skippedErrors: []
+    };
+  }
+
+  const shKas = ss.getSheetByName(PWA_CONFIG.ARUS_KAS_SHEET);
+  if (!shKas) {
+    return {
+      ok: false,
+      error: 'Tab "' + PWA_CONFIG.ARUS_KAS_SHEET + '" tidak ditemukan.'
+    };
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(PWA_CONFIG.LOCK_TIMEOUT_MS);
+
+  try {
+    const scan = pwaScanArusKas_(shKas);
+    let kasLastRow = scan.lastRow;
+    const kasRowById = scan.rowById;
+
+    const insertedIds = [];
+    const duplicateIds = [];
+    const skippedErrors = [];
+    const rowsAppendBG = [];
+    const rowsAppendL = [];
+
+    for (let i = 0; i < pengeluaranLogs.length; i++) {
+      const log = pengeluaranLogs[i] || {};
+      const id = String(log.client_tx_id || "").trim();
+      if (!id) {
+        skippedErrors.push({ index: i, reason: "client_tx_id kosong" });
+        continue;
+      }
+
+      if (kasRowById[id]) {
+        duplicateIds.push(id);
+        continue;
+      }
+
+      const category = String(log.category || "Operasional Lain").trim() || "Operasional Lain";
+      const item = String(log.item || "").trim();
+      const amount = Math.max(0, Math.round(Number(log.amount) || 0));
+      if (!item || amount <= 0) {
+        skippedErrors.push({ client_tx_id: id, reason: "item atau nominal tidak valid" });
+        continue;
+      }
+
+      const dtObj = pwaParseIsoDate_(log.expense_date);
+      const method = String(log.payment_method || "Tunai").trim() || "Tunai";
+      const cleanNote = String(log.note || "").trim();
+      let ket = String(log.keterangan_sheet || "").trim();
+      if (!ket) {
+        ket = cleanNote ? "[" + method + "] " + cleanNote : "[" + method + "]";
+      }
+
+      rowsAppendBG.push([
+        dtObj,
+        category,
+        item,
+        "Keluar",
+        amount,
+        ket
+      ]);
+      rowsAppendL.push([id]);
+      kasRowById[id] = kasLastRow + rowsAppendBG.length;
+      insertedIds.push(id);
+    }
+
+    if (rowsAppendBG.length > 0) {
+      shKas.getRange(kasLastRow + 1, 2, rowsAppendBG.length, 6).setValues(rowsAppendBG);
+      shKas.getRange(kasLastRow + 1, 12, rowsAppendL.length, 1).setValues(rowsAppendL);
+      SpreadsheetApp.flush();
+    }
+
+    return {
+      ok: true,
+      insertedIds: insertedIds,
+      duplicateIds: duplicateIds,
+      skippedErrors: skippedErrors
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
  * Tulis batch Setoran Tahu ke tab Setoran_Tahu (13 kolom A:M) dan catat arus kas keluar ke Arus_Kas secara idempoten.
  * Mendukung pola 1 tanggal + 1 penggoreng = 1 setoran aktif (upsert jika direvisi).
  * KRITIS untuk Arus_Kas:
@@ -929,35 +1115,13 @@ function pwaBatchUploadSetoran_(ss, setoranLogs) {
       }
     }
 
-    // 2. Pindai Arus_Kas (B:G dan L) — hindari getLastRow() sebagai titik tulis dan hindari kolom A
+    // 2. Pindai Arus_Kas (B:G dan L) — gunakan helper bersama pwaScanArusKas_
     let kasLastRow = 2;
-    const kasRowById = {};
+    let kasRowById = {};
     if (shKas) {
-      const headerL2 = String(shKas.getRange("L2").getValue() || "").trim();
-      if (headerL2 === "") {
-        shKas.getRange("L2").setValue("Client_TX_ID");
-      }
-      const kasMaxRow = Math.max(shKas.getLastRow(), 3);
-      const kasScanLen = kasMaxRow - 2;
-      const kasColBG = shKas.getRange(3, 2, kasScanLen, 6).getValues();
-      const kasColL = shKas.getRange(3, 12, kasScanLen, 1).getValues();
-      for (let i = 0; i < kasScanLen; i++) {
-        const rowNum = 3 + i;
-        const hasKasData =
-          String(kasColBG[i][0] || "").trim() !== "" ||
-          String(kasColBG[i][1] || "").trim() !== "" ||
-          String(kasColBG[i][2] || "").trim() !== "" ||
-          String(kasColBG[i][3] || "").trim() !== "" ||
-          String(kasColBG[i][4] || "").trim() !== "" ||
-          String(kasColBG[i][5] || "").trim() !== "";
-        const kid = String(kasColL[i][0] || "").trim();
-        if (hasKasData || kid !== "") {
-          kasLastRow = rowNum;
-        }
-        if (kid !== "") {
-          kasRowById[kid] = rowNum;
-        }
-      }
+      const scanKas = pwaScanArusKas_(shKas);
+      kasLastRow = scanKas.lastRow;
+      kasRowById = scanKas.rowById;
     }
 
     const insertedIds = [];

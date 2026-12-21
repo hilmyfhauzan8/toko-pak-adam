@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
 import { describe, it, expect, vi } from "vitest";
 import {
   DEFAULT_PRODUCTS,
@@ -26,8 +29,15 @@ import {
   buildBatchUploadStockPayload,
   uploadPendingStockBatches,
   buildBatchUploadSetoranPayload,
-  uploadPendingSetoranBatches
+  uploadPendingSetoranBatches,
+  buildBatchUploadPengeluaranPayload,
+  uploadPendingPengeluaranBatches
 } from "../src/lib/sync.js";
+import {
+  PENGELUARAN_CATEGORIES,
+  formatPengeluaranKeterangan,
+  buildPengeluaranEntry
+} from "../src/lib/pengeluaran.js";
 import {
   convertRakToButir,
   formatTelurPhysicalStock,
@@ -875,5 +885,271 @@ describe("Terjual Hari Ini & Setor Uang Tahu", () => {
     expect(entryAmir.supplier_name).toBe("Pak Amir");
     const uploadPayload = buildBatchUploadSetoranPayload([entryAmir], "sec");
     expect(uploadPayload.setoranLogs[0].supplier_name).toBe("Pak Amir");
+  });
+});
+
+function createFakeSheet(name, initialRows = []) {
+  const grid = initialRows.map((r) => [...r]);
+  const ensureSize = (rEnd, cEnd) => {
+    while (grid.length < rEnd) grid.push([]);
+    for (let r = 0; r < grid.length; r++) {
+      while (grid[r].length < cEnd) grid[r].push("");
+    }
+  };
+  return {
+    name,
+    grid,
+    getName: () => name,
+    getLastRow: () => Math.max(grid.length, 3),
+    getRange: (rowOrA1, col, numRows, numCols) => {
+      let r1 = 1;
+      let c1 = 1;
+      let rows = 1;
+      let cols = 1;
+      if (typeof rowOrA1 === "string") {
+        const m = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(rowOrA1);
+        const colToIdx = (s) =>
+          s.split("").reduce((acc, ch) => acc * 26 + (ch.charCodeAt(0) - 64), 0);
+        c1 = colToIdx(m[1]);
+        r1 = Number(m[2]);
+        const c2 = m[3] ? colToIdx(m[3]) : c1;
+        const r2 = m[4] ? Number(m[4]) : r1;
+        rows = r2 - r1 + 1;
+        cols = c2 - c1 + 1;
+      } else {
+        r1 = rowOrA1;
+        c1 = col;
+        rows = numRows || 1;
+        cols = numCols || 1;
+      }
+      return {
+        getValue: () => {
+          ensureSize(r1, c1);
+          return grid[r1 - 1][c1 - 1];
+        },
+        setValue: (v) => {
+          ensureSize(r1, c1);
+          grid[r1 - 1][c1 - 1] = v;
+        },
+        getValues: () => {
+          ensureSize(r1 + rows - 1, c1 + cols - 1);
+          return grid
+            .slice(r1 - 1, r1 - 1 + rows)
+            .map((row) =>
+              row.slice(c1 - 1, c1 - 1 + cols).map((cell) =>
+                typeof cell === "string" && cell.startsWith("=IF(") ? "" : cell
+              )
+            );
+        },
+        setValues: (vals) => {
+          ensureSize(r1 + vals.length - 1, c1 + (vals[0]?.length || cols) - 1);
+          for (let i = 0; i < vals.length; i++) {
+            for (let j = 0; j < vals[i].length; j++) {
+              grid[r1 - 1 + i][c1 - 1 + j] = vals[i][j];
+            }
+          }
+          return {
+            setBackground: () => ({
+              setFontColor: () => ({ setFontWeight: () => {} })
+            })
+          };
+        },
+        setNumberFormat: () => {}
+      };
+    },
+    setFrozenRows: () => {}
+  };
+}
+
+function loadAppsScriptSandbox(sheetsMap) {
+  const code = fs.readFileSync(
+    path.resolve("apps-script/sync_addon.gs"),
+    "utf8"
+  );
+  const ss = {
+    getSpreadsheetTimeZone: () => "Asia/Makassar",
+    getSheetByName: (n) => sheetsMap[n] || null,
+    insertSheet: (n) => {
+      const sh = createFakeSheet(n, [[], []]);
+      sheetsMap[n] = sh;
+      return sh;
+    }
+  };
+  const ctx = {
+    SpreadsheetApp: { flush: () => {}, openById: () => ss },
+    LockService: {
+      getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} })
+    },
+    Utilities: {
+      formatDate: (dt, _tz, fmt) => {
+        const y = dt.getFullYear();
+        const m = String(dt.getMonth() + 1).padStart(2, "0");
+        const d = String(dt.getDate()).padStart(2, "0");
+        if (fmt === "yyyy-MM-dd") return `${y}-${m}-${d}`;
+        return `${d}/${m}/${y}`;
+      }
+    },
+    ContentService: {
+      MimeType: { JSON: "json" },
+      createTextOutput: (t) => ({ setMimeType: () => t })
+    },
+    PropertiesService: {
+      getScriptProperties: () => ({ getProperty: () => "" })
+    },
+    __ss: ss
+  };
+  vm.createContext(ctx);
+  vm.runInContext(code, ctx);
+  return ctx;
+}
+
+describe("Pengeluaran Harian (Arus_Kas Tipe = Keluar) & Revisi Setoran ke 0", () => {
+  it("Validasi payload pengeluaran: Tipe Keluar, tag [Tunai]/[Transfer]/[QRIS], Prive, ID exp-, & tanggal 04:30 WITA", async () => {
+    expect(PENGELUARAN_CATEGORIES).toContain("Prive / Pribadi");
+    expect(PENGELUARAN_CATEGORIES).toContain("Kulakan Telur");
+    expect(formatPengeluaranKeterangan("Transfer", "Beli rak")).toBe(
+      "[Transfer] Beli rak"
+    );
+    expect(formatPengeluaranKeterangan("QRIS", "[QRIS] Parkir")).toBe(
+      "[QRIS] Parkir"
+    );
+
+    const subuhDate = getTodayDateString(new Date(2026, 11, 21, 4, 30, 0));
+    expect(subuhDate).toBe("2026-12-21");
+
+    const expToko = buildPengeluaranEntry({
+      expenseDate: subuhDate,
+      category: "Plastik / Kemasan",
+      item: "Beli kantong kresek 2 pack",
+      amount: 18000,
+      paymentMethod: "Tunai",
+      note: "Toko plastik"
+    });
+    expect(expToko.client_tx_id.startsWith("exp-")).toBe(true);
+    expect(expToko.tipe).toBe("Keluar");
+    expect(expToko.keterangan_sheet).toBe("[Tunai] Toko plastik");
+
+    const expPrive = buildPengeluaranEntry({
+      expenseDate: subuhDate,
+      category: "Prive / Pribadi",
+      item: "Bensin motor pribadi",
+      amount: 25000,
+      paymentMethod: "QRIS"
+    });
+    expect(expPrive.category).toBe("Prive / Pribadi");
+    expect(expPrive.keterangan_sheet).toBe("[QRIS]");
+
+    const payload = buildBatchUploadPengeluaranPayload(
+      [expToko, expPrive],
+      "sec3"
+    );
+    expect(payload.action).toBe("batch_upload_pengeluaran");
+    expect(payload.pengeluaranLogs[0].tipe).toBe("Keluar");
+    expect(payload.pengeluaranLogs[0].amount).toBe(18000);
+
+    const confirmed = [];
+    const mockFetch = vi.fn(async () => ({
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          ok: true,
+          insertedIds: [expToko.client_tx_id, expPrive.client_tx_id],
+          duplicateIds: [],
+          skippedErrors: []
+        })
+    }));
+    const res = await uploadPendingPengeluaranBatches({
+      url: "https://example.com/exec",
+      syncKey: "sec3",
+      pendingPengeluaranLogs: [expToko, expPrive],
+      onBatchConfirmed: async (ids) => confirmed.push(...ids),
+      fetchImpl: mockFetch
+    });
+    expect(res.totalInserted).toBe(2);
+    expect(confirmed).toEqual([expToko.client_tx_id, expPrive.client_tx_id]);
+
+    // Item kosong atau nominal <= 0 wajib ditolak
+    expect(() =>
+      buildPengeluaranEntry({ item: "", amount: 10000 })
+    ).toThrow(/wajib diisi/i);
+    expect(() =>
+      buildPengeluaranEntry({ item: "Es batu", amount: 0 })
+    ).toThrow(/lebih dari Rp0/i);
+  });
+
+  it("pwaBatchUploadPengeluaran_ menjaga Modal Awal/Setoran & pwaBatchUploadSetoran_ mengenolkan :gaji/:celengan saat direvisi ke 0", () => {
+    const arusKas = createFakeSheet("Arus_Kas", [
+      [],
+      ["No.", "Tanggal", "Kategori", "Item", "Tipe", "Nominal (Rp)", "Keterangan", "", "", "", "", "Client_TX_ID"],
+      ["=IF(B3=\"\",\"\",ROW()-2)", new Date(2026, 11, 20, 12, 0, 0), "Modal Awal", "Modal Laci", "Masuk", 500000, "Modal awal"],
+      ["=IF(B4=\"\",\"\",ROW()-2)", "", "", "", "", "=IF(B4=\"\",\"\",SUMIFS(...))"]
+    ]);
+    // Simulasikan baris formula kosong sampai baris 15 (mirip 20.002 di live sheet)
+    for (let r = 5; r <= 15; r++) {
+      arusKas.grid.push([`=IF(B${r}="","",ROW()-2)`, "", "", "", "", `=IF(B${r}="","",SUMIFS(...))`]);
+    }
+
+    const ctx = loadAppsScriptSandbox({ Arus_Kas: arusKas });
+
+    // 1. Upload setoran Anny (gaji 30rb, celengan 20rb) -> menulis baris 4,5,6 di bawah Modal Awal (baris 3)
+    const setoranAwal = buildSetoranEntry({
+      clientSetorId: "setor-anny-1",
+      setorDate: "2026-12-21",
+      supplierName: "Anny",
+      tahuDibawa: 160,
+      tahuPulang: 45,
+      roundingMode: "ceil",
+      celengan: 20000
+    });
+    const rSetor1 = ctx.pwaBatchUploadSetoran_(ctx.__ss, [setoranAwal]);
+    expect(rSetor1.insertedIds).toEqual(["setor-anny-1"]);
+    // Modal Awal di baris 3 (index 2) tetap utuh!
+    expect(arusKas.grid[2][2]).toBe("Modal Awal");
+    expect(arusKas.grid[2][5]).toBe(500000);
+    // Baris 4, 5, 6 = :setor, :gaji, :celengan
+    expect(arusKas.grid[3][11]).toBe("setor-anny-1:setor");
+    expect(arusKas.grid[4][5]).toBe(30000);
+    expect(arusKas.grid[5][5]).toBe(20000);
+    // Kolom A tetap mempertahankan rumus!
+    expect(arusKas.grid[3][0]).toBe('=IF(B4="","",ROW()-2)');
+
+    // 2. Upload pengeluaran baru + uji idempotensi duplikat (tidak menimpa Modal Awal / Setoran)
+    const exp1 = buildPengeluaranEntry({
+      clientTxId: "exp-abc-1",
+      expenseDate: "2026-12-21",
+      category: "Bensin / Transport",
+      item: "Pertamax",
+      amount: 35000,
+      paymentMethod: "Tunai"
+    });
+    const rExp1 = ctx.pwaBatchUploadPengeluaran_(ctx.__ss, [exp1]);
+    expect(rExp1.insertedIds).toEqual(["exp-abc-1"]);
+    expect(arusKas.grid[6][2]).toBe("Bensin / Transport");
+    expect(arusKas.grid[6][4]).toBe("Keluar");
+    expect(arusKas.grid[6][5]).toBe(35000);
+    expect(arusKas.grid[6][6]).toBe("[Tunai]");
+    expect(arusKas.grid[6][11]).toBe("exp-abc-1");
+
+    const rExpDup = ctx.pwaBatchUploadPengeluaran_(ctx.__ss, [exp1]);
+    expect(rExpDup.insertedIds).toEqual([]);
+    expect(rExpDup.duplicateIds).toEqual(["exp-abc-1"]);
+
+    // 3. Revisi setoran di tanggal sama dengan gajiAntar=0 dan celengan=0 -> baris :gaji & :celengan harus menjadi 0!
+    const setoranRevisi = buildSetoranEntry({
+      clientSetorId: "setor-anny-1",
+      setorDate: "2026-12-21",
+      supplierName: "Anny",
+      tahuDibawa: 160,
+      tahuPulang: 45,
+      roundingMode: "none",
+      celengan: 0
+    });
+    const rSetor2 = ctx.pwaBatchUploadSetoran_(ctx.__ss, [setoranRevisi]);
+    expect(rSetor2.insertedIds).toEqual(["setor-anny-1"]);
+    expect(arusKas.grid[3][5]).toBe(1035000);
+    expect(arusKas.grid[4][5]).toBe(0);
+    expect(arusKas.grid[5][5]).toBe(0);
+    // Pengeluaran exp-abc-1 di baris 7 (index 6) tetap aman!
+    expect(arusKas.grid[6][5]).toBe(35000);
   });
 });

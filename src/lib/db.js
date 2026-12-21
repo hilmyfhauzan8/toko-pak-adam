@@ -105,6 +105,27 @@ db.version(6).stores({
   settings: "key"
 });
 
+db.version(7).stores({
+  transactions:
+    "client_tx_id, sync_status, tx_date, category, customer_name, created_at",
+  products: "name, jenis, order",
+  customers: "name",
+  customerProfiles: "nama, statusLoyalitas, totalOmzet",
+  topThr: "rank, nama",
+  localCustomers: "id, nama",
+  aliases: "++id, lama, resmi",
+  debts: "++id, nama, jenis",
+  stocks: "name, jenis, order",
+  stockLogs:
+    "client_stock_id, sync_status, stock_date, item_name, status, created_at",
+  setoranLogs:
+    "client_setor_id, sync_status, setor_date, supplier_name, created_at",
+  pengeluaranLogs:
+    "client_tx_id, sync_status, expense_date, category, payment_method, created_at",
+  dailyOpenings: "date",
+  settings: "key"
+});
+
 const DEFAULT_SETTINGS = {
   appsScriptUrl: "",
   syncKey: "",
@@ -628,6 +649,86 @@ export async function replaceSyncedSetoranLogs(remoteLogs) {
   });
 }
 
+export async function getPengeluaranLogs() {
+  const rows = await db.pengeluaranLogs.toArray();
+  return rows.sort((a, b) =>
+    String(b.expense_date || b.created_at || "").localeCompare(
+      String(a.expense_date || a.created_at || "")
+    )
+  );
+}
+
+export async function addPengeluaranLog(entry) {
+  await db.pengeluaranLogs.put(entry);
+  return entry;
+}
+
+export async function updatePengeluaranLog(clientTxId, updatedEntry) {
+  await db.pengeluaranLogs.put({
+    ...updatedEntry,
+    client_tx_id: clientTxId,
+    updated_at: new Date().toISOString()
+  });
+}
+
+export async function deletePengeluaranLog(clientTxId) {
+  await db.pengeluaranLogs.delete(clientTxId);
+}
+
+export async function markPengeluaranLogsSynced(
+  clientTxIds,
+  syncedAt = new Date().toISOString()
+) {
+  if (!Array.isArray(clientTxIds) || clientTxIds.length === 0) return 0;
+  const idSet = new Set(clientTxIds);
+  let count = 0;
+  await db.transaction("rw", db.pengeluaranLogs, async () => {
+    for (const id of idSet) {
+      const existing = await db.pengeluaranLogs.get(id);
+      if (existing && existing.sync_status !== "synced") {
+        await db.pengeluaranLogs.update(id, {
+          sync_status: "synced",
+          synced_at: syncedAt,
+          updated_at: syncedAt
+        });
+        count++;
+      }
+    }
+  });
+  return count;
+}
+
+export async function replaceSyncedPengeluaranLogs(remoteLogs) {
+  if (!Array.isArray(remoteLogs)) return;
+  const nowIso = new Date().toISOString();
+  const clean = remoteLogs
+    .map((l, idx) => ({
+      client_tx_id:
+        String(l.client_tx_id || "").trim() ||
+        `sheet-exp-${l.expense_date || "d"}-${idx + 1}`,
+      expense_date: String(l.expense_date || "").trim(),
+      category: String(l.category || "Operasional Lain").trim(),
+      item: String(l.item || "-").trim(),
+      tipe: "Keluar",
+      amount: Math.round(Number(l.amount) || 0),
+      payment_method: String(l.payment_method || "Tunai").trim(),
+      note: String(l.note || "").trim(),
+      keterangan_sheet: String(l.keterangan_sheet || "").trim(),
+      sync_status: "synced",
+      created_at: String(l.created_at || l.expense_date || nowIso),
+      updated_at: nowIso,
+      synced_at: nowIso
+    }))
+    .filter((l) => l.expense_date && l.amount > 0);
+
+  await db.transaction("rw", db.pengeluaranLogs, async () => {
+    await db.pengeluaranLogs.where("sync_status").equals("synced").delete();
+    if (clean.length > 0) {
+      await db.pengeluaranLogs.bulkPut(clean);
+    }
+  });
+}
+
 export async function getSettings() {
   const rows = await db.settings.toArray();
   const merged = { ...DEFAULT_SETTINGS };
@@ -659,6 +760,7 @@ export async function exportBackup({ includeSecret = false } = {}) {
     stocks,
     stockLogs,
     setoranLogs,
+    pengeluaranLogs,
     dailyOpenings,
     settings
   ] = await Promise.all([
@@ -673,6 +775,7 @@ export async function exportBackup({ includeSecret = false } = {}) {
     db.stocks.toArray(),
     db.stockLogs.toArray(),
     db.setoranLogs.toArray(),
+    db.pengeluaranLogs.toArray(),
     db.dailyOpenings.toArray(),
     getSettings()
   ]);
@@ -684,7 +787,7 @@ export async function exportBackup({ includeSecret = false } = {}) {
 
   return {
     app: "toko_pak_adam_pwa",
-    version: 4,
+    version: 5,
     exported_at: new Date().toISOString(),
     transactions,
     products,
@@ -697,6 +800,7 @@ export async function exportBackup({ includeSecret = false } = {}) {
     stocks,
     stockLogs,
     setoranLogs,
+    pengeluaranLogs,
     dailyOpenings,
     settings: safeSettings
   };
@@ -804,6 +908,27 @@ export async function importBackup(backupData) {
       }
       if (toAdd.length > 0) {
         await db.setoranLogs.bulkAdd(toAdd);
+      }
+    });
+  }
+  if (Array.isArray(backupData.pengeluaranLogs) && backupData.pengeluaranLogs.length > 0) {
+    await db.transaction("rw", db.pengeluaranLogs, async () => {
+      const existingKeys = new Set(
+        await db.pengeluaranLogs.toCollection().primaryKeys()
+      );
+      const toAdd = [];
+      for (const l of backupData.pengeluaranLogs) {
+        if (!l || !l.client_tx_id || existingKeys.has(l.client_tx_id)) {
+          continue;
+        }
+        existingKeys.add(l.client_tx_id);
+        toAdd.push({
+          ...l,
+          sync_status: l.sync_status === "synced" ? "synced" : "pending"
+        });
+      }
+      if (toAdd.length > 0) {
+        await db.pengeluaranLogs.bulkAdd(toAdd);
       }
     });
   }

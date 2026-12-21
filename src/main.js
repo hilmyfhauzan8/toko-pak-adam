@@ -50,6 +50,12 @@ import {
   deleteSetoranLog,
   markSetoranLogsSynced,
   replaceSyncedSetoranLogs,
+  getPengeluaranLogs,
+  addPengeluaranLog,
+  updatePengeluaranLog,
+  deletePengeluaranLog,
+  markPengeluaranLogsSynced,
+  replaceSyncedPengeluaranLogs,
   addTransaction,
   updateTransaction,
   deleteTransaction,
@@ -67,8 +73,13 @@ import {
   pullMasterData,
   uploadPendingBatches,
   uploadPendingStockBatches,
-  uploadPendingSetoranBatches
+  uploadPendingSetoranBatches,
+  uploadPendingPengeluaranBatches
 } from "./lib/sync.js";
+import {
+  PENGELUARAN_CATEGORIES,
+  buildPengeluaranEntry
+} from "./lib/pengeluaran.js";
 import {
   convertRakToButir,
   formatTelurPhysicalStock,
@@ -148,6 +159,7 @@ function kasirApp() {
     stocks: [],
     stockLogs: [],
     setoranLogs: [],
+    pengeluaranLogs: [],
     customers: [],
     customerProfiles: [],
     topThr: [],
@@ -242,6 +254,20 @@ function kasirApp() {
       note: ""
     },
 
+    // State Layar Pengeluaran (Arus_Kas Tipe = "Keluar")
+    pengeluaranCategories: PENGELUARAN_CATEGORIES,
+    pengeluaranTab: "pending", // "pending" | "synced"
+    pengeluaranFilter: "date", // "date" | "all"
+    editingPengeluaranId: null,
+    expenseForm: {
+      expenseDate: getTodayDateString(),
+      category: "Operasional Lain",
+      item: "",
+      amount: 0,
+      paymentMethod: "Tunai",
+      note: ""
+    },
+
     // Pengaturan & Sync State
     settingsForm: {
       appsScriptUrl: "",
@@ -315,6 +341,7 @@ function kasirApp() {
       this.tahuSuppliers = mergedSups;
 
       await this.loadDailyOpeningForDate(this.stickyDate);
+      this.expenseForm.expenseDate = this.stickyDate;
 
       this.isReady = true;
     },
@@ -331,6 +358,7 @@ function kasirApp() {
         stocks,
         stockLogs,
         setoranLogs,
+        pengeluaranLogs,
         transactions
       ] = await Promise.all([
         getProducts(),
@@ -343,6 +371,7 @@ function kasirApp() {
         getStocks(),
         getStockLogs(),
         getSetoranLogs(),
+        getPengeluaranLogs(),
         getAllTransactions()
       ]);
       this.products = products.length > 0 ? products : [...DEFAULT_PRODUCTS];
@@ -355,6 +384,7 @@ function kasirApp() {
       this.stocks = stocks;
       this.stockLogs = stockLogs;
       this.setoranLogs = setoranLogs;
+      this.pengeluaranLogs = pengeluaranLogs;
       this.allTransactions = transactions;
     },
 
@@ -714,8 +744,73 @@ function kasirApp() {
       return (
         this.readyToUploadTransactions.length +
         this.pendingStockLogs.length +
-        this.pendingSetoranLogs.length
+        this.pendingSetoranLogs.length +
+        this.pendingPengeluaranLogs.length
       );
+    },
+
+    get pendingPengeluaranLogs() {
+      return this.pengeluaranLogs
+        .filter((l) => l.sync_status === "pending")
+        .sort((a, b) =>
+          String(b.created_at || "").localeCompare(String(a.created_at || ""))
+        );
+    },
+
+    get pendingPengeluaranLogsChronological() {
+      return this.pengeluaranLogs
+        .filter((l) => l.sync_status === "pending")
+        .sort((a, b) =>
+          String(a.created_at || "").localeCompare(String(b.created_at || ""))
+        );
+    },
+
+    get syncedPengeluaranLogs() {
+      return this.pengeluaranLogs
+        .filter((l) => l.sync_status === "synced")
+        .sort((a, b) =>
+          String(b.expense_date || b.created_at || "").localeCompare(
+            String(a.expense_date || a.created_at || "")
+          )
+        );
+    },
+
+    get filteredPengeluaranList() {
+      const base =
+        this.pengeluaranTab === "pending"
+          ? this.pendingPengeluaranLogs
+          : this.syncedPengeluaranLogs;
+      return this.pengeluaranFilter === "date"
+        ? base.filter((l) => l.expense_date === this.stickyDate)
+        : base;
+    },
+
+    get dailyPengeluaranSummary() {
+      const todayRows = this.pengeluaranLogs.filter(
+        (l) => l.expense_date === this.stickyDate
+      );
+      let tokoTunai = 0;
+      let tokoNonTunai = 0;
+      let priveTotal = 0;
+
+      for (const l of todayRows) {
+        const amt = Number(l.amount) || 0;
+        if (l.category === "Prive / Pribadi") {
+          priveTotal += amt;
+        } else if (l.payment_method === "Tunai") {
+          tokoTunai += amt;
+        } else {
+          tokoNonTunai += amt;
+        }
+      }
+
+      return {
+        count: todayRows.length,
+        tokoTunai,
+        tokoNonTunai,
+        priveTotal,
+        grandTotal: tokoTunai + tokoNonTunai + priveTotal
+      };
     },
 
     get dailySoldBreakdown() {
@@ -1045,6 +1140,9 @@ function kasirApp() {
       this.stickyDate = newDate || getTodayDateString();
       await saveSettings({ stickyDate: this.stickyDate });
       await this.loadDailyOpeningForDate(this.stickyDate);
+      if (this.editingPengeluaranId === null) {
+        this.expenseForm.expenseDate = this.stickyDate;
+      }
     },
 
     async shiftStickyDate(delta) {
@@ -2542,6 +2640,113 @@ function kasirApp() {
       });
     },
 
+    // --- Pengeluaran Actions (Arus_Kas Tipe = "Keluar") ---
+    openPengeluaranScreen() {
+      if (this.editingPengeluaranId === null) {
+        this.expenseForm.expenseDate = this.stickyDate || getTodayDateString();
+      }
+      this.activeScreen = "pengeluaran";
+    },
+
+    shiftExpenseDate(delta) {
+      this.expenseForm.expenseDate = shiftDateString(
+        this.expenseForm.expenseDate || this.stickyDate,
+        delta
+      );
+    },
+
+    setExpenseDateToday() {
+      this.expenseForm.expenseDate = getTodayDateString();
+    },
+
+    addExpenseQuickAmount(delta) {
+      const cur = Math.max(0, Number(this.expenseForm.amount) || 0);
+      this.expenseForm.amount = cur + delta;
+    },
+
+    resetExpenseForm() {
+      this.editingPengeluaranId = null;
+      this.expenseForm = {
+        expenseDate: this.stickyDate || getTodayDateString(),
+        category: "Operasional Lain",
+        item: "",
+        amount: 0,
+        paymentMethod: "Tunai",
+        note: ""
+      };
+    },
+
+    async savePengeluaranToQueue() {
+      try {
+        const entry = buildPengeluaranEntry({
+          clientTxId: this.editingPengeluaranId || undefined,
+          expenseDate: this.expenseForm.expenseDate || this.stickyDate,
+          category: this.expenseForm.category,
+          item: this.expenseForm.item,
+          amount: this.expenseForm.amount,
+          paymentMethod: this.expenseForm.paymentMethod,
+          note: this.expenseForm.note
+        });
+
+        if (this.editingPengeluaranId) {
+          await updatePengeluaranLog(entry.client_tx_id, entry);
+          this.showToast(
+            `Pengeluaran diperbarui: ${entry.item} (${formatRupiah(entry.amount)}).`,
+            "success"
+          );
+        } else {
+          await addPengeluaranLog(entry);
+          this.showToast(
+            `Pengeluaran dicatat: ${entry.item} (${formatRupiah(entry.amount)} · ${entry.payment_method}).`,
+            "success"
+          );
+        }
+
+        this.resetExpenseForm();
+        await this.loadAllFromDb();
+      } catch (err) {
+        this.showToast(err.message || "Gagal menyimpan pengeluaran.", "error");
+      }
+    },
+
+    editPendingPengeluaran(log) {
+      if (!log || log.sync_status !== "pending") return;
+      this.editingPengeluaranId = log.client_tx_id;
+      this.expenseForm = {
+        expenseDate: log.expense_date || this.stickyDate,
+        category: log.category || "Operasional Lain",
+        item: log.item || "",
+        amount: Number(log.amount) || 0,
+        paymentMethod: PAYMENT_METHODS.includes(log.payment_method)
+          ? log.payment_method
+          : "Tunai",
+        note: log.note || ""
+      };
+      this.showToast("Pengeluaran dimuat untuk diedit.", "info");
+    },
+
+    cancelEditPengeluaran() {
+      this.resetExpenseForm();
+    },
+
+    removePendingPengeluaran(log) {
+      if (!log) return;
+      this.openConfirmDialog({
+        title: "Hapus Pengeluaran Pending?",
+        message: `Hapus pengeluaran "${log.item}" (${formatRupiah(log.amount)}) tanggal ${formatIndonesianFullDate(log.expense_date)} dari antrean lokal?`,
+        confirmLabel: "Ya, Hapus",
+        danger: true,
+        onConfirm: async () => {
+          if (this.editingPengeluaranId === log.client_tx_id) {
+            this.resetExpenseForm();
+          }
+          await deletePengeluaranLog(log.client_tx_id);
+          await this.loadAllFromDb();
+          this.showToast("Pengeluaran dihapus dari antrean lokal.", "info");
+        }
+      });
+    },
+
     // --- Sync & Upload Actions ---
     async saveSettingsModal() {
       const cleanedUrl = String(this.settingsForm.appsScriptUrl || "").trim();
@@ -2622,6 +2827,9 @@ function kasirApp() {
         if (Array.isArray(res.setoranLogs)) {
           await replaceSyncedSetoranLogs(res.setoranLogs);
         }
+        if (Array.isArray(res.pengeluaranLogs)) {
+          await replaceSyncedPengeluaranLogs(res.pengeluaranLogs);
+        }
 
         const syncedAt = new Date().toISOString();
         await saveSettings({ lastMasterSyncAt: syncedAt });
@@ -2643,9 +2851,13 @@ function kasirApp() {
       const pendingTx = this.readyToUploadTransactions;
       const pendingStock = this.pendingStockLogsChronological;
       const pendingSetoran = this.pendingSetoranLogsChronological;
+      const pendingExpense = this.pendingPengeluaranLogsChronological;
       const heldPaymentCount = this.pendingPaymentTransactions.length;
       const totalItemsToUpload =
-        pendingTx.length + pendingStock.length + pendingSetoran.length;
+        pendingTx.length +
+        pendingStock.length +
+        pendingSetoran.length +
+        pendingExpense.length;
 
       if (totalItemsToUpload === 0) {
         if (heldPaymentCount > 0) {
@@ -2656,7 +2868,7 @@ function kasirApp() {
           return;
         }
         this.showToast(
-          "Tidak ada transaksi, mutasi stok, maupun setoran pending untuk di-upload.",
+          "Tidak ada transaksi, mutasi stok, setoran, maupun pengeluaran pending untuk di-upload.",
           "info"
         );
         return;
@@ -2697,6 +2909,7 @@ function kasirApp() {
         let txResult = { ...emptyRes };
         let stockResult = { ...emptyRes };
         let setorResult = { ...emptyRes };
+        let expResult = { ...emptyRes };
 
         if (pendingTx.length > 0) {
           txResult = await uploadPendingBatches({
@@ -2767,18 +2980,51 @@ function kasirApp() {
         }
 
         if (
+          !txResult.stoppedEarly &&
+          !stockResult.stoppedEarly &&
+          !setorResult.stoppedEarly &&
+          pendingExpense.length > 0
+        ) {
+          expResult = await uploadPendingPengeluaranBatches({
+            url: this.settingsForm.appsScriptUrl,
+            syncKey: this.settingsForm.syncKey,
+            pendingPengeluaranLogs: pendingExpense,
+            onBatchProgress: (progress) => {
+              const overallDone =
+                pendingTx.length +
+                pendingStock.length +
+                pendingSetoran.length +
+                progress.processedCount;
+              this.uploadProgress = {
+                ...progress,
+                totalCount: totalItemsToUpload,
+                processedCount: overallDone,
+                percent: Math.round((overallDone / totalItemsToUpload) * 100)
+              };
+            },
+            onBatchConfirmed: async (confirmedIds) => {
+              await markPengeluaranLogsSynced(confirmedIds);
+              await this.loadAllFromDb();
+            }
+          });
+        }
+
+        if (
           txResult.stoppedEarly ||
           stockResult.stoppedEarly ||
-          setorResult.stoppedEarly
+          setorResult.stoppedEarly ||
+          expResult.stoppedEarly
         ) {
           const confirmed =
             txResult.totalConfirmed +
             stockResult.totalConfirmed +
-            setorResult.totalConfirmed;
+            setorResult.totalConfirmed +
+            expResult.totalConfirmed;
           const errMsg =
             txResult.errorMessage ||
             stockResult.errorMessage ||
-            setorResult.errorMessage;
+            setorResult.errorMessage ||
+            expResult.errorMessage;
           this.showToast(
             `Update berhenti di tengah (${confirmed}/${totalItemsToUpload} masuk). Error: ${errMsg}`,
             "warning"
@@ -2787,15 +3033,18 @@ function kasirApp() {
           const totalInserted =
             txResult.totalInserted +
             stockResult.totalInserted +
-            setorResult.totalInserted;
+            setorResult.totalInserted +
+            expResult.totalInserted;
           const totalDup =
             txResult.totalDuplicates +
             stockResult.totalDuplicates +
-            setorResult.totalDuplicates;
+            setorResult.totalDuplicates +
+            expResult.totalDuplicates;
           const totalSkip =
             txResult.skippedErrors.length +
             stockResult.skippedErrors.length +
-            setorResult.skippedErrors.length;
+            setorResult.skippedErrors.length +
+            expResult.skippedErrors.length;
           const extraHeld =
             heldPaymentCount > 0
               ? ` (${heldPaymentCount} Pending Bayar tetap menunggu konfirmasi lokal)`
@@ -2809,6 +3058,9 @@ function kasirApp() {
           }
           if (pendingSetoran.length > 0) {
             parts.push(`${setorResult.totalInserted} setoran tahu`);
+          }
+          if (pendingExpense.length > 0) {
+            parts.push(`${expResult.totalInserted} pengeluaran`);
           }
 
           if (totalSkip > 0) {

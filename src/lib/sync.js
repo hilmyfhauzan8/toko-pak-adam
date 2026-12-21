@@ -316,3 +316,51 @@ export async function uploadPendingSetoranBatches({
     fallbackErrorMessage: "Koneksi terputus saat upload setoran tahu."
   });
 }
+
+export function serializePengeluaranForUpload(log) {
+  return {
+    client_tx_id: log.client_tx_id,
+    expense_date: log.expense_date,
+    category: String(log.category || "Operasional Lain").trim(),
+    item: String(log.item || "").trim(),
+    tipe: "Keluar",
+    amount: Math.max(0, Math.round(Number(log.amount) || 0)),
+    payment_method: String(log.payment_method || "Tunai").trim() || "Tunai",
+    note: String(log.note || "").trim(),
+    keterangan_sheet: String(log.keterangan_sheet || "").trim(),
+    created_at: log.created_at
+  };
+}
+
+export function buildBatchUploadPengeluaranPayload(pengeluaranLogs, syncKey = "") {
+  return {
+    source: APP_SOURCE_ID,
+    action: "batch_upload_pengeluaran",
+    syncKey: String(syncKey || "").trim(),
+    pengeluaranLogs: (pengeluaranLogs || []).map(serializePengeluaranForUpload)
+  };
+}
+
+export async function uploadPendingPengeluaranBatches({
+  url,
+  syncKey = "",
+  pendingPengeluaranLogs = [],
+  batchSize = MAX_BATCH_SIZE,
+  onBatchProgress = null,
+  onBatchConfirmed = null,
+  fetchImpl = fetch
+}) {
+  const validLogs = (pendingPengeluaranLogs || []).filter(
+    (l) => l && l.client_tx_id && Number(l.amount) > 0 && String(l.item || "").trim() !== ""
+  );
+  return runBatchUploadLoop({
+    url,
+    items: validLogs,
+    batchSize,
+    buildPayload: (chunk) => buildBatchUploadPengeluaranPayload(chunk, syncKey),
+    onBatchProgress,
+    onBatchConfirmed,
+    fetchImpl,
+    fallbackErrorMessage: "Koneksi terputus saat upload pengeluaran."
+  });
+}
