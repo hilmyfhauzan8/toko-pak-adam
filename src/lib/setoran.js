@@ -14,6 +14,12 @@ export const GAJI_ANTAR_PER_KELIPATAN = 5000;
 export const KELIPATAN_TAHU_GAJI = 20;
 export const DEFAULT_CELENGAN_TAHU = 20000;
 
+export const DEFAULT_TAHU_SUPPLIERS = [
+  { name: "Anny", defaultRoundingMode: "floor", defaultCelengan: 20000 },
+  { name: "Pak Amir", defaultRoundingMode: "none", defaultCelengan: 0 },
+  { name: "Ika", defaultRoundingMode: "floor", defaultCelengan: 20000 }
+];
+
 /**
  * Ambil modal per bungkus Tahu dari master produk Referensi_Harga (fallback HARGA_MODAL_TAHU).
  */
@@ -174,9 +180,11 @@ export function calculateSetoranTahu({
 
   const gajiAntar = hasCustomGaji
     ? Math.max(0, Math.round(Number(customGajiAntar)))
-    : roundingMode === "ceil"
-      ? gajiCeil
-      : gajiFloor;
+    : roundingMode === "none"
+      ? 0
+      : roundingMode === "ceil"
+        ? gajiCeil
+        : gajiFloor;
 
   const potongCelengan = Math.max(0, Math.round(Number(celengan) || 0));
   const totalSetor = Math.max(0, modalKotor - gajiAntar - potongCelengan);
@@ -209,9 +217,14 @@ export function buildSetoranReportText({
   totalSetor = 0
 }) {
   const header = `*${formatIndonesianLongDate(setorDate)}*`;
-  const potonganParts = [`${formatRupiah(gajiAntar)}`];
-  if (Number(celengan) > 0) {
-    potonganParts.push(`${formatRupiah(celengan)}`);
+  const cleanGaji = Math.max(0, Number(gajiAntar) || 0);
+  const cleanCelengan = Math.max(0, Number(celengan) || 0);
+  const potonganParts = [];
+  if (cleanGaji > 0) {
+    potonganParts.push(formatRupiah(cleanGaji));
+  }
+  if (cleanCelengan > 0) {
+    potonganParts.push(formatRupiah(cleanCelengan));
   }
 
   const lines = [header, ""];
@@ -223,9 +236,11 @@ export function buildSetoranReportText({
   }
 
   lines.push(`Tahu terjual: ${tahuTerjual} bks`);
-  lines.push(formatRupiah(modalKotor));
-  lines.push("");
-  lines.push(`Potong: ${potonganParts.join(" + ")}`);
+  if (potonganParts.length > 0) {
+    lines.push(formatRupiah(modalKotor));
+    lines.push("");
+    lines.push(`Potong: ${potonganParts.join(" + ")}`);
+  }
   lines.push(`*Total: ${formatRupiah(totalSetor)}*`);
 
   return lines.join("\n");
@@ -237,6 +252,7 @@ export function buildSetoranReportText({
 export function buildSetoranEntry({
   clientSetorId,
   setorDate,
+  supplierName = "Anny",
   tahuDibawa,
   tahuPulang,
   kasirTerjual = 0,
@@ -260,6 +276,7 @@ export function buildSetoranEntry({
     throw new Error("Masukkan jumlah Tahu dibawa / terjual terlebih dahulu.");
   }
 
+  const cleanSupplier = String(supplierName || "Anny").trim() || "Anny";
   const normalizedDate = normalizeDateString(setorDate);
   const autoNote =
     calc.tahuPulang === 0
@@ -270,6 +287,7 @@ export function buildSetoranEntry({
   return {
     client_setor_id: clientSetorId || generateUUID(),
     setor_date: normalizedDate,
+    supplier_name: cleanSupplier,
     tahu_dibawa: calc.tahuDibawa,
     tahu_pulang: calc.tahuPulang,
     tahu_terjual: calc.tahuTerjual,

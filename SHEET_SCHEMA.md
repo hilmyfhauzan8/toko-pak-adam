@@ -131,5 +131,5 @@ Semua area di tab ini digerakkan rumus (`QUERY`, `BYROW`, `ARRAYFORMULA`), **kec
 - **Ringkasan Stok (`H2:L6`):** Header `H2:L2` (`Nama Barang`, `Masuk (Bks)`, `Keluar Non-Jual`, `Terjual Kasir`, `Sisa Stock (Bks)`).
 
 ### `Setoran_Tahu` *(Otomatis Dibuat oleh Sync Setoran)*
-- **Log Harian (`A2:L`):** `No.`, `Tanggal`, `Tahu Dibawa (Bks)`, `Tahu Pulang (Bks)`, `Terjual Fisik (Bks)`, `Terjual Kasir (Bks)`, `Modal Kotor (Rp)`, `Gaji Antar (Rp)`, `Celengan (Rp)`, `Total Setor Bersih (Rp)`, `Keterangan`, `Client_Setor_ID` (pola **1 tanggal = 1 setoran aktif** / upsert).
-- **Ringkasan (`N2:O5`):** `Total Setor Bersih` (`=SUM(J3:J)`), `Total Celengan Penggoreng` (`=SUM(I3:I)`), `Total Gaji Antar` (`=SUM(H3:H)`).
+- **Log Harian (`A2:M`):** `No.`, `Tanggal`, `Penggoreng`, `Tahu Dibawa (Bks)`, `Tahu Pulang (Bks)`, `Terjual Fisik (Bks)`, `Terjual Kasir (Bks)`, `Modal Kotor (Rp)`, `Gaji Antar (Rp)`, `Celengan (Rp)`, `Total Setor Bersih (Rp)`, `Keterangan`, `Client_Setor_ID` (pola **1 tanggal + 1 penggoreng = 1 setoran aktif** / upsert).
+- **Ringkasan (`O2:P7`):** `Total Setor Bersih` (`=SUM(K3:K)`), `Total Celengan Penggoreng` (`=SUM(J3:J)`), `Celengan Anny` (`=SUMIFS(J3:J, C3:C, "Anny")`), `Celengan Ika` (`=SUMIFS(J3:J, C3:C, "Ika")`), `Total Gaji Antar` (`=SUM(I3:I)`).

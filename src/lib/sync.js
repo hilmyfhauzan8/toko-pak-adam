@@ -270,6 +270,7 @@ export function serializeSetoranForUpload(log) {
   return {
     client_setor_id: log.client_setor_id,
     setor_date: log.setor_date,
+    supplier_name: String(log.supplier_name || "Anny").trim() || "Anny",
     tahu_dibawa: Math.round(Number(log.tahu_dibawa) || 0),
     tahu_pulang: Math.round(Number(log.tahu_pulang) || 0),
     tahu_terjual: Math.round(Number(log.tahu_terjual) || 0),

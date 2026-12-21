@@ -77,6 +77,7 @@ import {
 } from "./lib/stock.js";
 import {
   DEFAULT_CELENGAN_TAHU,
+  DEFAULT_TAHU_SUPPLIERS,
   getModalTahuFromProducts,
   getDailySoldBreakdown,
   calculateSetoranTahu,
@@ -224,13 +225,18 @@ function kasirApp() {
       note: ""
     },
 
-    // State Layar Setor Uang Tahu
+    // State Layar Setor Uang Tahu (Multi Penggoreng: Anny, Pak Amir, Ika)
+    tahuSuppliers: [...DEFAULT_TAHU_SUPPLIERS],
+    activeSetorSupplier: "Anny",
+    dailySupplierOpenings: {},
+    showAddSupplierInline: false,
+    newSupplierName: "",
     setoranLogTab: "pending", // "pending" | "synced"
     editingSetoranId: null,
     setorForm: {
       dibawa: 0,
       pulang: 0,
-      roundingMode: "floor", // "floor" | "ceil" | "custom"
+      roundingMode: "floor", // "none" | "floor" | "ceil" | "custom"
       customGajiAntar: 0,
       celengan: DEFAULT_CELENGAN_TAHU,
       note: ""
@@ -289,6 +295,25 @@ function kasirApp() {
       this.pelangganViewMode =
         settings.pelangganViewMode === "card" ? "card" : "list";
       this.applyTheme(settings.theme === "light" ? "light" : "dark");
+
+      // Pastikan default Anny, Pak Amir, dan Ika selalu tersedia
+      const savedSuppliers = Array.isArray(settings.tahuSuppliers)
+        ? settings.tahuSuppliers
+        : [];
+      const mergedSups = [...DEFAULT_TAHU_SUPPLIERS];
+      for (const s of savedSuppliers) {
+        if (!s || !s.name) continue;
+        const idx = mergedSups.findIndex(
+          (m) => m.name.toLowerCase() === String(s.name).trim().toLowerCase()
+        );
+        if (idx >= 0) {
+          mergedSups[idx] = { ...mergedSups[idx], ...s };
+        } else {
+          mergedSups.push(s);
+        }
+      }
+      this.tahuSuppliers = mergedSups;
+
       await this.loadDailyOpeningForDate(this.stickyDate);
 
       this.isReady = true;
@@ -736,27 +761,97 @@ function kasirApp() {
       );
     },
 
+    get celenganBySupplier() {
+      const map = new Map();
+      for (const l of this.setoranLogs) {
+        const cel = Number(l?.celengan) || 0;
+        if (cel <= 0) continue;
+        const name = String(l.supplier_name || "Anny").trim() || "Anny";
+        map.set(name, (map.get(name) || 0) + cel);
+      }
+      return Array.from(map.entries()).map(([name, total]) => ({ name, total }));
+    },
+
+    get activeSupplierConfig() {
+      return (
+        this.tahuSuppliers.find(
+          (s) =>
+            s.name.toLowerCase() ===
+            String(this.activeSetorSupplier || "Anny").toLowerCase()
+        ) || DEFAULT_TAHU_SUPPLIERS[0]
+      );
+    },
+
     get modalTahuPerBks() {
       return getModalTahuFromProducts(this.products);
     },
 
     get setoranCalculation() {
+      const mode = ["none", "floor", "ceil", "custom"].includes(
+        this.setorForm.roundingMode
+      )
+        ? this.setorForm.roundingMode
+        : "floor";
       return calculateSetoranTahu({
         dibawa: this.setorForm.dibawa,
         pulang: this.setorForm.pulang,
-        roundingMode: this.setorForm.roundingMode === "ceil" ? "ceil" : "floor",
+        roundingMode: mode,
         customGajiAntar:
-          this.setorForm.roundingMode === "custom"
-            ? this.setorForm.customGajiAntar
-            : null,
+          mode === "custom" ? this.setorForm.customGajiAntar : null,
         celengan: this.setorForm.celengan,
         modalPerBks: this.modalTahuPerBks
       });
     },
 
+    get combinedSetoranSummary() {
+      const perSupplier = this.tahuSuppliers.map((sup) => {
+        const isCurrent =
+          sup.name.toLowerCase() ===
+          String(this.activeSetorSupplier || "").toLowerCase();
+        const savedLog = this.setoranLogs.find(
+          (l) =>
+            l.setor_date === this.stickyDate &&
+            String(l.supplier_name || "Anny").trim().toLowerCase() ===
+              sup.name.toLowerCase()
+        );
+        const opening = this.dailySupplierOpenings?.[sup.name];
+
+        let dibawa = 0;
+        let pulang = 0;
+        if (isCurrent) {
+          dibawa = Math.max(0, Math.round(Number(this.setorForm.dibawa) || 0));
+          pulang = Math.max(0, Math.round(Number(this.setorForm.pulang) || 0));
+        } else if (opening && (opening.dibawa > 0 || opening.pulang > 0)) {
+          dibawa = opening.dibawa;
+          pulang = opening.pulang;
+        } else if (savedLog) {
+          dibawa = Number(savedLog.tahu_dibawa) || 0;
+          pulang = Number(savedLog.tahu_pulang) || 0;
+        }
+
+        const terjual = Math.max(0, dibawa - pulang);
+        return {
+          name: sup.name,
+          dibawa,
+          pulang,
+          terjual,
+          isSavedToday: Boolean(savedLog)
+        };
+      });
+
+      const totalDibawaAll = perSupplier.reduce((s, p) => s + p.dibawa, 0);
+      const totalTerjualAll = perSupplier.reduce((s, p) => s + p.terjual, 0);
+
+      return {
+        perSupplier,
+        totalDibawaAll,
+        totalTerjualAll
+      };
+    },
+
     get setoranKasirDiff() {
       return (
-        this.setoranCalculation.tahuTerjual -
+        this.combinedSetoranSummary.totalTerjualAll -
         this.dailySoldBreakdown.tahuSetoranBungkus
       );
     },
@@ -2111,23 +2206,108 @@ function kasirApp() {
     },
 
     // --- Setor Uang Tahu Actions (Subuh -> Pulang -> Arus_Kas & Setoran_Tahu) ---
+    applySupplierFormState(supplierName) {
+      const supName = String(supplierName || "Anny").trim() || "Anny";
+      const cfg =
+        this.tahuSuppliers.find(
+          (s) => s.name.toLowerCase() === supName.toLowerCase()
+        ) || DEFAULT_TAHU_SUPPLIERS[0];
+
+      const savedToday = this.setoranLogs.find(
+        (l) =>
+          l.setor_date === this.stickyDate &&
+          String(l.supplier_name || "Anny").trim().toLowerCase() ===
+            supName.toLowerCase()
+      );
+      const opening = this.dailySupplierOpenings?.[cfg.name];
+
+      const dibawa =
+        opening && (opening.dibawa > 0 || opening.pulang > 0)
+          ? opening.dibawa
+          : savedToday
+            ? Number(savedToday.tahu_dibawa) || 0
+            : 0;
+      const pulang =
+        opening && (opening.dibawa > 0 || opening.pulang > 0)
+          ? opening.pulang
+          : savedToday
+            ? Number(savedToday.tahu_pulang) || 0
+            : 0;
+
+      this.editingSetoranId = null;
+      this.setorForm = {
+        dibawa,
+        pulang,
+        roundingMode: cfg.defaultRoundingMode || "floor",
+        customGajiAntar: savedToday ? Number(savedToday.gaji_antar) || 0 : 0,
+        celengan: savedToday
+          ? Number(savedToday.celengan) || 0
+          : cfg.defaultCelengan ?? DEFAULT_CELENGAN_TAHU,
+        note: savedToday?.note || ""
+      };
+    },
+
     async loadDailyOpeningForDate(dateStr) {
       const rec = await getDailyOpening(dateStr);
-      this.setorForm.dibawa = Number(rec?.tahuDibawa) || 0;
+      this.dailySupplierOpenings = rec?.suppliers || {};
+      this.applySupplierFormState(this.activeSetorSupplier);
+    },
+
+    async selectSetorSupplier(supplierName) {
+      await this.saveDailyOpeningSilent();
+      this.activeSetorSupplier = supplierName;
+      this.applySupplierFormState(supplierName);
+    },
+
+    async saveSupplierDefaults(patch) {
+      const updated = this.tahuSuppliers.map((s) =>
+        s.name.toLowerCase() === this.activeSetorSupplier.toLowerCase()
+          ? { ...s, ...patch }
+          : s
+      );
+      this.tahuSuppliers = updated;
+      await saveSettings({ tahuSuppliers: updated });
+    },
+
+    async addCustomTahuSupplier() {
+      const name = String(this.newSupplierName || "").trim();
+      if (!name) return;
+      const exists = this.tahuSuppliers.some(
+        (s) => s.name.toLowerCase() === name.toLowerCase()
+      );
+      if (!exists) {
+        const next = [
+          ...this.tahuSuppliers,
+          { name, defaultRoundingMode: "floor", defaultCelengan: 20000 }
+        ];
+        this.tahuSuppliers = next;
+        await saveSettings({ tahuSuppliers: next });
+      }
+      this.newSupplierName = "";
+      this.showAddSupplierInline = false;
+      await this.selectSetorSupplier(name);
+      this.showToast(`Penggoreng "${name}" dipilih.`, "success");
     },
 
     async saveDailyOpeningSilent() {
-      await saveDailyOpening(this.stickyDate, {
-        tahuDibawa: this.setorForm.dibawa
+      const dibawa = Math.max(0, Math.round(Number(this.setorForm.dibawa) || 0));
+      const pulang = Math.max(0, Math.round(Number(this.setorForm.pulang) || 0));
+      this.dailySupplierOpenings = {
+        ...this.dailySupplierOpenings,
+        [this.activeSetorSupplier]: { dibawa, pulang }
+      };
+      await saveDailyOpening(this.stickyDate, this.activeSetorSupplier, {
+        dibawa,
+        pulang
       });
     },
 
     async saveSetorDibawaOpening() {
       const val = Math.max(0, Math.round(Number(this.setorForm.dibawa) || 0));
       this.setorForm.dibawa = val;
-      await saveDailyOpening(this.stickyDate, { tahuDibawa: val });
+      await this.saveDailyOpeningSilent();
       this.showToast(
-        `Tahu dibawa ke pasar (${val} bks) disimpan untuk ${formatIndonesianFullDate(this.stickyDate)}.`,
+        `Tahu dibawa (${this.activeSetorSupplier}: ${val} bks) disimpan untuk ${formatIndonesianFullDate(this.stickyDate)}.`,
         "success"
       );
     },
@@ -2138,41 +2318,61 @@ function kasirApp() {
     },
 
     fillDibawaFromKasir() {
-      const kasirQty = this.dailySoldBreakdown.tahuSetoranBungkus;
-      this.setorForm.dibawa = kasirQty;
+      const otherTerjual = this.combinedSetoranSummary.perSupplier
+        .filter(
+          (p) =>
+            p.name.toLowerCase() !== this.activeSetorSupplier.toLowerCase()
+        )
+        .reduce((s, p) => s + p.terjual, 0);
+      const remainingKasir = Math.max(
+        0,
+        this.dailySoldBreakdown.tahuSetoranBungkus - otherTerjual
+      );
+      this.setorForm.dibawa = remainingKasir;
       this.setorForm.pulang = 0;
       this.saveDailyOpeningSilent();
       this.showToast(
-        `Diisi dari catatan Kasir: ${kasirQty} bks terjual (Pulang = 0).`,
+        `Diisi untuk ${this.activeSetorSupplier}: ${remainingKasir} bks (sisa catatan Kasir).`,
         "info"
       );
     },
 
     triggerHabisSemua() {
       const kasirSold = this.dailySoldBreakdown.tahuSetoranBungkus;
+      const otherTerjual = this.combinedSetoranSummary.perSupplier
+        .filter(
+          (p) =>
+            p.name.toLowerCase() !== this.activeSetorSupplier.toLowerCase()
+        )
+        .reduce((s, p) => s + p.terjual, 0);
       const dibawa = Math.max(0, Math.round(Number(this.setorForm.dibawa) || 0));
+      const remainingKasir = Math.max(0, kasirSold - otherTerjual);
 
-      if (dibawa === 0 && kasirSold > 0) {
+      if (dibawa === 0 && remainingKasir > 0) {
         this.openConfirmDialog({
-          title: "Konfirmasi Habis Semua?",
-          message: `Anda belum mengisi jumlah Tahu dibawa subuh. Di Kasir hari ini tercatat ${kasirSold} bks tahu wajib setor. Isi Tahu Dibawa = ${kasirSold} bks dan Tahu Pulang = 0 bks (Habis Semua)?`,
-          confirmLabel: `Ya, Set ${kasirSold} bks Habis`,
+          title: `Konfirmasi Habis Semua (${this.activeSetorSupplier})?`,
+          message: `Anda belum mengisi Tahu dibawa subuh untuk ${this.activeSetorSupplier}. Sisa catatan Kasir yang belum teralokasi hari ini adalah ${remainingKasir} bks. Isi Tahu Dibawa = ${remainingKasir} bks dan Pulang = 0 bks?`,
+          confirmLabel: `Ya, Set ${remainingKasir} bks Habis`,
           danger: false,
           onConfirm: async () => {
-            this.setorForm.dibawa = kasirSold;
+            this.setorForm.dibawa = remainingKasir;
             this.setorForm.pulang = 0;
             await this.saveDailyOpeningSilent();
-            this.showToast("Diset Habis Semua (Tahu Pulang = 0 bks).", "success");
+            this.showToast(
+              `Habis Semua untuk ${this.activeSetorSupplier} (${remainingKasir} bks).`,
+              "success"
+            );
           }
         });
         return;
       }
 
-      const diff = dibawa - kasirSold;
+      const projectedTotalAll = otherTerjual + dibawa;
+      const diff = projectedTotalAll - kasirSold;
       const msg =
         diff === 0
-          ? `Tahu dibawa (${dibawa} bks) cocok persis dengan catatan Kasir (${kasirSold} bks). Yakin set Tahu Pulang = 0 bks (Habis Semua)?`
-          : `⚠️ Cek Sebelum Pulang: Tahu dibawa ${dibawa} bks, sedangkan catatan Kasir baru ${kasirSold} bks (selisih ${Math.abs(diff)} bks${diff > 0 ? " belum terinput di Kasir" : " berlebih di Kasir"}). Tetap set Tahu Pulang = 0 bks (Habis Semua)?`;
+          ? `Total gabungan semua penggoreng (${projectedTotalAll} bks) cocok persis dengan Kasir (${kasirSold} bks). Tetapkan Tahu Pulang ${this.activeSetorSupplier} = 0 bks?`
+          : `⚠️ Cek Sebelum Pulang: Dengan ${this.activeSetorSupplier} habis (${dibawa} bks), total gabungan menjadi ${projectedTotalAll} bks, sedangkan di Kasir tercatat ${kasirSold} bks (selisih ${Math.abs(diff)} bks${diff > 0 ? " belum terinput di Kasir" : " berlebih di Kasir"}). Tetap set Pulang = 0 bks?`;
 
       this.openConfirmDialog({
         title: diff === 0 ? "Konfirmasi Habis Semua" : "Cek Selisih Catatan Tahu",
@@ -2182,18 +2382,31 @@ function kasirApp() {
         onConfirm: async () => {
           this.setorForm.pulang = 0;
           await this.saveDailyOpeningSilent();
-          this.showToast("Tahu Pulang diset ke 0 bks (Habis Semua).", "success");
+          this.showToast(
+            `Tahu Pulang ${this.activeSetorSupplier} diset ke 0 bks.`,
+            "success"
+          );
         }
       });
     },
 
-    setSetorRounding(mode) {
+    async setSetorRounding(mode) {
       if (mode === "custom") {
         this.setorForm.roundingMode = "custom";
         this.setorForm.customGajiAntar = this.setoranCalculation.gajiAntar;
       } else {
-        this.setorForm.roundingMode = mode === "ceil" ? "ceil" : "floor";
+        const cleanMode = ["none", "floor", "ceil"].includes(mode)
+          ? mode
+          : "floor";
+        this.setorForm.roundingMode = cleanMode;
+        await this.saveSupplierDefaults({ defaultRoundingMode: cleanMode });
       }
+    },
+
+    async setSetorCelenganQuick(amount) {
+      const val = Math.max(0, Math.round(Number(amount) || 0));
+      this.setorForm.celengan = val;
+      await this.saveSupplierDefaults({ defaultCelengan: val });
     },
 
     async copySetoranReport(customText = null) {
@@ -2201,7 +2414,7 @@ function kasirApp() {
       try {
         await navigator.clipboard.writeText(txt);
         this.showToast(
-          "Laporan setoran disalin — siap ditempel ke WhatsApp.",
+          `Laporan ${this.activeSetorSupplier} disalin — siap tempel di WhatsApp.`,
           "success"
         );
       } catch {
@@ -2225,22 +2438,31 @@ function kasirApp() {
 
     async saveSetoranToQueue() {
       try {
-        // Pola 1 tanggal = 1 setoran aktif (upsert otomatis jika tanggal sudah pernah dicatat)
-        const sameDateExisting = this.setoranLogs.find(
-          (l) => l.setor_date === this.stickyDate
+        // Pola 1 tanggal + 1 penggoreng = 1 setoran aktif (upsert)
+        const supName = String(this.activeSetorSupplier || "Anny").trim() || "Anny";
+        const sameDateSupExisting = this.setoranLogs.find(
+          (l) =>
+            l.setor_date === this.stickyDate &&
+            String(l.supplier_name || "Anny").trim().toLowerCase() ===
+              supName.toLowerCase()
         );
         const targetId =
           this.editingSetoranId ||
-          sameDateExisting?.client_setor_id ||
+          sameDateSupExisting?.client_setor_id ||
           undefined;
 
         const entry = buildSetoranEntry({
           clientSetorId: targetId,
           setorDate: this.stickyDate,
+          supplierName: supName,
           tahuDibawa: this.setorForm.dibawa,
           tahuPulang: this.setorForm.pulang,
           kasirTerjual: this.dailySoldBreakdown.tahuSetoranBungkus,
-          roundingMode: this.setorForm.roundingMode === "ceil" ? "ceil" : "floor",
+          roundingMode: ["none", "floor", "ceil", "custom"].includes(
+            this.setorForm.roundingMode
+          )
+            ? this.setorForm.roundingMode
+            : "floor",
           customGajiAntar:
             this.setorForm.roundingMode === "custom"
               ? this.setorForm.customGajiAntar
@@ -2251,21 +2473,28 @@ function kasirApp() {
         });
 
         await this.saveDailyOpeningSilent();
-        if (targetId && sameDateExisting) {
+        await this.saveSupplierDefaults({
+          defaultRoundingMode:
+            this.setorForm.roundingMode === "custom"
+              ? this.activeSupplierConfig.defaultRoundingMode
+              : this.setorForm.roundingMode,
+          defaultCelengan: Number(this.setorForm.celengan) || 0
+        });
+
+        if (targetId && sameDateSupExisting) {
           await updateSetoranLog(targetId, entry);
           this.showToast(
-            `Setoran ${formatIndonesianFullDate(this.stickyDate)} diperbarui (${entry.tahu_terjual} bks → ${formatRupiah(entry.total_setor)}).`,
+            `Setoran ${supName} (${formatIndonesianFullDate(this.stickyDate)}) diperbarui → ${formatRupiah(entry.total_setor)}.`,
             "success"
           );
         } else {
           await addSetoranLog(entry);
           this.showToast(
-            `Setoran disimpan (${entry.tahu_terjual} bks → ${formatRupiah(entry.total_setor)}). Tekan Update ke Sheets saat online.`,
+            `Setoran ${supName} disimpan (${entry.tahu_terjual} bks → ${formatRupiah(entry.total_setor)}). Tekan Update ke Sheets saat online.`,
             "success"
           );
         }
         this.editingSetoranId = null;
-        this.setorForm.note = "";
         await this.loadAllFromDb();
       } catch (err) {
         this.showToast(err.message || "Gagal menyimpan setoran tahu.", "error");
@@ -2274,28 +2503,32 @@ function kasirApp() {
 
     editPendingSetoran(log) {
       if (!log || log.sync_status !== "pending") return;
+      const supName = String(log.supplier_name || "Anny").trim() || "Anny";
+      this.activeSetorSupplier = supName;
       this.editingSetoranId = log.client_setor_id;
       this.setorForm.dibawa = Number(log.tahu_dibawa) || 0;
       this.setorForm.pulang = Number(log.tahu_pulang) || 0;
       this.setorForm.celengan = Number(log.celengan) || 0;
-      this.setorForm.roundingMode = "custom";
+      this.setorForm.roundingMode =
+        Number(log.gaji_antar) === 0 && Number(log.celengan) === 0
+          ? "none"
+          : "custom";
       this.setorForm.customGajiAntar = Number(log.gaji_antar) || 0;
       this.setorForm.note = log.note || "";
-      this.showToast("Setoran dimuat untuk diedit.", "info");
+      this.showToast(`Setoran ${supName} dimuat untuk diedit.`, "info");
     },
 
     cancelEditSetoran() {
       this.editingSetoranId = null;
-      this.setorForm.roundingMode = "floor";
-      this.setorForm.celengan = DEFAULT_CELENGAN_TAHU;
-      this.setorForm.note = "";
+      this.applySupplierFormState(this.activeSetorSupplier);
     },
 
     removePendingSetoran(log) {
       if (!log) return;
+      const supName = log.supplier_name || "Anny";
       this.openConfirmDialog({
-        title: "Hapus Catatan Setoran?",
-        message: `Hapus catatan setoran tahu ${formatIndonesianFullDate(log.setor_date)} (${log.tahu_terjual} bks, ${formatRupiah(log.total_setor)}) dari antrean lokal?`,
+        title: `Hapus Catatan Setoran (${supName})?`,
+        message: `Hapus catatan setoran tahu ${supName} tanggal ${formatIndonesianFullDate(log.setor_date)} (${log.tahu_terjual} bks, ${formatRupiah(log.total_setor)}) dari antrean lokal?`,
         confirmLabel: "Ya, Hapus",
         danger: true,
         onConfirm: async () => {
@@ -2304,7 +2537,7 @@ function kasirApp() {
           }
           await deleteSetoranLog(log.client_setor_id);
           await this.loadAllFromDb();
-          this.showToast("Catatan setoran dihapus dari antrean.", "info");
+          this.showToast(`Catatan setoran ${supName} dihapus.`, "info");
         }
       });
     },

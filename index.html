@@ -1067,9 +1067,9 @@
                   x-text="'(Setor: ' + dailySoldBreakdown.tahuSetoranBungkus + ' · Gilingan Gratis: ' + dailySoldBreakdown.tahuGilinganBungkus + ')'"
                 ></span>
                 <span
-                  x-show="setorForm.dibawa > 0"
+                  x-show="combinedSetoranSummary.totalDibawaAll > 0"
                   class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
-                  x-text="'Dibawa: ' + setorForm.dibawa + ' bks'"
+                  x-text="'Total Dibawa: ' + combinedSetoranSummary.totalDibawaAll + ' bks'"
                 ></span>
               </div>
             </div>
@@ -1920,6 +1920,11 @@
           <div class="rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-right dark:border-teal-500/40 dark:bg-teal-950/30">
             <div class="text-[10px] font-bold uppercase text-teal-800 dark:text-teal-300">Total Celengan Terkumpul</div>
             <div class="font-mono text-sm font-black text-teal-700 dark:text-teal-300" x-text="formatRupiah(totalCelenganAccumulated)"></div>
+            <div
+              x-show="celenganBySupplier.length > 0"
+              class="text-[10px] font-semibold text-teal-800/90 dark:text-teal-300/90"
+              x-text="celenganBySupplier.map(c => c.name + ': ' + formatRupiah(c.total)).join(' · ')"
+            ></div>
           </div>
           <button
             type="button"
@@ -1938,6 +1943,62 @@
         </div>
       </div>
 
+      <!-- Bar Pemilih Penggoreng Tahu (Anny, Pak Amir, Ika, + Tambah) -->
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-3 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-1 text-xs font-extrabold uppercase text-slate-500 dark:text-slate-400">Pilih Penggoreng:</span>
+          <template x-for="sup in combinedSetoranSummary.perSupplier" :key="'sup-tab-' + sup.name">
+            <button
+              type="button"
+              @click="selectSetorSupplier(sup.name)"
+              class="flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-black transition"
+              :class="
+                activeSetorSupplier.toLowerCase() === sup.name.toLowerCase()
+                  ? 'border-blue-600 bg-blue-600 text-white shadow-sm dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]'
+                  : 'border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-200'
+              "
+            >
+              <span x-text="sup.name"></span>
+              <span
+                x-show="sup.dibawa > 0 || sup.terjual > 0"
+                class="rounded-md px-1.5 py-0.5 font-mono text-[10px]"
+                :class="
+                  activeSetorSupplier.toLowerCase() === sup.name.toLowerCase()
+                    ? 'bg-white/25 text-white dark:bg-[#172554]/20 dark:text-[#172554]'
+                    : 'bg-slate-200 text-slate-700 dark:bg-[#232738] dark:text-slate-300'
+                "
+                x-text="sup.terjual + ' bks'"
+              ></span>
+              <span x-show="sup.isSavedToday" title="Sudah disimpan hari ini">✅</span>
+            </button>
+          </template>
+          <button
+            type="button"
+            x-show="!showAddSupplierInline"
+            @click="showAddSupplierInline = true"
+            class="min-h-[38px] rounded-xl border border-dashed border-slate-400 px-3 text-xs font-bold text-slate-600 hover:border-blue-500 hover:text-blue-700 dark:border-[#3b4259] dark:text-slate-300"
+          >
+            + Penggoreng
+          </button>
+          <div x-show="showAddSupplierInline" x-cloak class="flex items-center gap-1.5">
+            <input
+              type="text"
+              x-model="newSupplierName"
+              @keydown.enter="addCustomTahuSupplier()"
+              placeholder="Nama penggoreng..."
+              class="min-h-[38px] w-40 rounded-xl border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-slate-900 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+            />
+            <button type="button" @click="addCustomTahuSupplier()" class="min-h-[38px] rounded-xl bg-blue-600 px-3 text-xs font-black text-white dark:bg-[#b8ccf8] dark:text-[#172554]">Tambah</button>
+            <button type="button" @click="showAddSupplierInline = false; newSupplierName = ''" class="min-h-[38px] rounded-xl bg-slate-200 px-2.5 text-xs font-bold text-slate-700 dark:bg-[#252a3a] dark:text-slate-300">Batal</button>
+          </div>
+        </div>
+
+        <div class="text-xs font-bold text-slate-600 dark:text-slate-400">
+          Gabungan Hari Ini: <strong class="font-mono text-emerald-700 dark:text-emerald-400" x-text="combinedSetoranSummary.totalTerjualAll + ' bks'"></strong>
+          vs Kasir: <strong class="font-mono text-blue-700 dark:text-[#9db7f5]" x-text="dailySoldBreakdown.tahuSetoranBungkus + ' bks'"></strong>
+        </div>
+      </div>
+
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <!-- Kolom Kiri: Hitungan Subuh, Pulang, & Kalkulator Potongan -->
         <section class="space-y-4 lg:col-span-7">
@@ -1945,14 +2006,14 @@
           <div class="rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
             <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h3 class="text-sm font-black text-slate-900 dark:text-white">
-                1. Hitungan Stok Pasar (Subuh → Pulang)
+                1. Hitungan Stok — <span class="text-blue-700 dark:text-[#9db7f5]" x-text="activeSetorSupplier"></span> (Subuh → Pulang)
               </h3>
               <button
                 type="button"
                 @click="fillDibawaFromKasir()"
                 class="rounded-lg bg-blue-100 px-2.5 py-1 text-[11px] font-extrabold text-blue-800 hover:bg-blue-200 dark:bg-[#2a3859] dark:text-[#dbe7ff]"
               >
-                Isi dari Kasir (<span x-text="dailySoldBreakdown.tahuSetoranBungkus"></span> bks)
+                Isi Sisa Kasir
               </button>
             </div>
 
@@ -1960,7 +2021,7 @@
               <div>
                 <div class="mb-1 flex items-center justify-between">
                   <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-                    Tahu Dibawa Subuh (Bks)
+                    Dibawa (<span x-text="activeSetorSupplier"></span>)
                   </label>
                   <button
                     type="button"
@@ -1984,7 +2045,7 @@
               <div>
                 <div class="mb-1 flex items-center justify-between">
                   <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-                    Tahu Pulang / Sisa (Bks)
+                    Tahu Pulang / Sisa
                   </label>
                   <button
                     type="button"
@@ -1999,41 +2060,46 @@
                   min="0"
                   inputmode="numeric"
                   x-model.number="setorForm.pulang"
+                  @input.debounce.400ms="saveDailyOpeningSilent()"
                   placeholder="0 jika habis semua"
                   class="min-h-[50px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 font-mono text-xl font-black text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
                 />
               </div>
             </div>
 
-            <!-- Pembanding Real-Time Fisik vs Kasir -->
-            <div class="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-[#252938] dark:bg-[#11131a] sm:grid-cols-3">
+            <!-- Pembanding Real-Time Fisik (Per Pemasok & Gabungan) vs Kasir -->
+            <div class="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-[#252938] dark:bg-[#11131a] sm:grid-cols-4">
               <div>
-                <div class="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Terjual Fisik (Dibawa - Pulang)</div>
+                <div class="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Terjual (<span x-text="activeSetorSupplier"></span>)</div>
                 <div class="font-mono text-lg font-black text-emerald-700 dark:text-emerald-400" x-text="setoranCalculation.tahuTerjual + ' bks'"></div>
               </div>
               <div>
-                <div class="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Tercatat di Kasir (Non-G)</div>
+                <div class="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Gabungan Semua</div>
+                <div class="font-mono text-lg font-black text-slate-900 dark:text-white" x-text="combinedSetoranSummary.totalTerjualAll + ' bks'"></div>
+              </div>
+              <div>
+                <div class="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Kasir (Non-G)</div>
                 <div class="font-mono text-lg font-black text-blue-700 dark:text-[#9db7f5]" x-text="dailySoldBreakdown.tahuSetoranBungkus + ' bks'"></div>
               </div>
-              <div class="col-span-2 sm:col-span-1 sm:text-right">
-                <div class="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Cek Selisih</div>
+              <div class="sm:text-right">
+                <div class="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Cek Gabungan</div>
                 <div
                   class="font-mono text-sm font-black"
                   :class="setoranKasirDiff === 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'"
                   x-text="
                     setoranKasirDiff === 0
-                      ? '✅ Pas dengan Kasir'
-                      : (setoranKasirDiff > 0 ? '+' : '') + setoranKasirDiff + ' bks vs Kasir'
+                      ? '✅ Pas'
+                      : (setoranKasirDiff > 0 ? '+' : '') + setoranKasirDiff + ' bks'
                   "
                 ></div>
               </div>
             </div>
 
             <div
-              x-show="setorForm.dibawa > 0 && setoranKasirDiff !== 0"
+              x-show="combinedSetoranSummary.totalDibawaAll > 0 && setoranKasirDiff !== 0"
               class="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-200"
             >
-              ⚠️ Catatan: Ada selisih <strong x-text="Math.abs(setoranKasirDiff) + ' bks'"></strong> antara hitungan fisik (<strong>Dibawa - Pulang = <span x-text="setoranCalculation.tahuTerjual"></span> bks</strong>) dengan input Kasir (<strong><span x-text="dailySoldBreakdown.tahuSetoranBungkus"></span> bks</strong>). Hitungan setoran di bawah tetap memakai <strong><span x-text="setoranCalculation.tahuTerjual"></span> bks</strong>.
+              ⚠️ Catatan Rekonsiliasi: Total gabungan seluruh penggoreng = <strong x-text="combinedSetoranSummary.totalTerjualAll + ' bks'"></strong>, sedangkan input Kasir = <strong x-text="dailySoldBreakdown.tahuSetoranBungkus + ' bks'"></strong> (selisih <strong x-text="Math.abs(setoranKasirDiff) + ' bks'"></strong>). Hitungan setoran untuk <strong x-text="activeSetorSupplier"></strong> tetap memakai <strong x-text="setoranCalculation.tahuTerjual + ' bks'"></strong>.
             </div>
             <div
               x-show="dailySoldBreakdown.tahuGilinganBungkus > 0"
@@ -2047,7 +2113,7 @@
           <div class="space-y-3 rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
             <div class="flex items-center justify-between">
               <h3 class="text-sm font-black text-slate-900 dark:text-white">
-                2. Hitungan Modal &amp; Potongan
+                2. Hitungan Modal &amp; Potongan (<span x-text="activeSetorSupplier"></span>)
               </h3>
               <span class="font-mono text-sm font-black text-blue-700 dark:text-[#9db7f5]" x-text="'Modal: ' + formatRupiah(setoranCalculation.modalKotor)"></span>
             </div>
@@ -2066,14 +2132,22 @@
                 <div class="font-mono text-base font-black text-slate-900 dark:text-white" x-text="formatRupiah(setoranCalculation.gajiAntar)"></div>
               </div>
 
-              <div class="grid grid-cols-3 gap-1.5">
+              <div class="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                <button
+                  type="button"
+                  @click="setSetorRounding('none')"
+                  class="min-h-[38px] rounded-lg border px-2 text-xs font-extrabold transition"
+                  :class="setorForm.roundingMode === 'none' ? 'border-blue-600 bg-blue-600 text-white dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]' : 'border-slate-300 bg-white text-slate-700 dark:border-[#2e3242] dark:bg-[#171a24] dark:text-slate-300'"
+                >
+                  Tanpa Gaji (Rp0)
+                </button>
                 <button
                   type="button"
                   @click="setSetorRounding('floor')"
                   class="min-h-[38px] rounded-lg border px-2 text-xs font-extrabold transition"
                   :class="setorForm.roundingMode === 'floor' ? 'border-blue-600 bg-blue-600 text-white dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]' : 'border-slate-300 bg-white text-slate-700 dark:border-[#2e3242] dark:bg-[#171a24] dark:text-slate-300'"
                 >
-                  Bulat Bawah (<span x-text="formatRupiah(setoranCalculation.gajiFloor)"></span>)
+                  Bawah (<span x-text="formatRupiah(setoranCalculation.gajiFloor)"></span>)
                 </button>
                 <button
                   type="button"
@@ -2081,7 +2155,7 @@
                   class="min-h-[38px] rounded-lg border px-2 text-xs font-extrabold transition"
                   :class="setorForm.roundingMode === 'ceil' ? 'border-blue-600 bg-blue-600 text-white dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]' : 'border-slate-300 bg-white text-slate-700 dark:border-[#2e3242] dark:bg-[#171a24] dark:text-slate-300'"
                 >
-                  Bulat Atas (<span x-text="formatRupiah(setoranCalculation.gajiCeil)"></span>)
+                  Atas (<span x-text="formatRupiah(setoranCalculation.gajiCeil)"></span>)
                 </button>
                 <button
                   type="button"
@@ -2109,11 +2183,11 @@
             <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#252938] dark:bg-[#11131a]">
               <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                 <label class="text-xs font-extrabold text-slate-800 dark:text-slate-200">
-                  Potongan 2: Uang Celengan Penggoreng (Rp)
+                  Potongan 2: Uang Celengan <span x-text="activeSetorSupplier"></span> (Rp)
                 </label>
                 <div class="flex gap-1.5">
-                  <button type="button" @click="setorForm.celengan = 20000" class="rounded-lg bg-teal-100 px-2.5 py-0.5 text-[11px] font-black text-teal-800 dark:bg-teal-900/50 dark:text-teal-300">Rp20.000</button>
-                  <button type="button" @click="setorForm.celengan = 0" class="rounded-lg bg-slate-200 px-2.5 py-0.5 text-[11px] font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-300">Rp0</button>
+                  <button type="button" @click="setSetorCelenganQuick(20000)" class="rounded-lg bg-teal-100 px-2.5 py-0.5 text-[11px] font-black text-teal-800 dark:bg-teal-900/50 dark:text-teal-300">Rp20.000</button>
+                  <button type="button" @click="setSetorCelenganQuick(0)" class="rounded-lg bg-slate-200 px-2.5 py-0.5 text-[11px] font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-300">Rp0</button>
                 </div>
               </div>
               <input
@@ -2122,22 +2196,30 @@
                 step="1000"
                 inputmode="numeric"
                 x-model.number="setorForm.celengan"
+                @change="saveSupplierDefaults({ defaultCelengan: Number(setorForm.celengan) || 0 })"
                 class="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 font-mono text-base font-black text-slate-900 dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white"
               />
             </div>
 
             <!-- Hasil Akhir Setoran & Estimasi Untung Toko -->
-            <div class="grid grid-cols-1 gap-2 rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-3.5 dark:border-emerald-500/70 dark:bg-emerald-950/30 sm:grid-cols-2">
-              <div>
-                <div class="text-[11px] font-extrabold uppercase text-emerald-900 dark:text-emerald-300">Total Setor ke Penggoreng</div>
-                <div class="font-mono text-2xl font-black text-emerald-700 dark:text-emerald-400" x-text="formatRupiah(setoranCalculation.totalSetor)"></div>
+            <div class="rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-3.5 dark:border-emerald-500/70 dark:bg-emerald-950/30">
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
+                  <div class="text-[11px] font-extrabold uppercase text-emerald-900 dark:text-emerald-300">
+                    Total Setor ke <span x-text="activeSetorSupplier"></span>
+                  </div>
+                  <div class="font-mono text-2xl font-black text-emerald-700 dark:text-emerald-400" x-text="formatRupiah(setoranCalculation.totalSetor)"></div>
+                </div>
+                <div class="sm:text-right">
+                  <div class="text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">Laba Toko (<span x-text="activeSetorSupplier"></span>)</div>
+                  <div
+                    class="font-mono text-lg font-black text-teal-700 dark:text-teal-300"
+                    x-text="formatRupiah(setoranCalculation.estimasiMarginToko)"
+                  ></div>
+                </div>
               </div>
-              <div class="sm:text-right">
-                <div class="text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">Estimasi Untung Toko (Tahu)</div>
-                <div
-                  class="font-mono text-lg font-black text-teal-700 dark:text-teal-300"
-                  x-text="formatRupiah(setoranCalculation.estimasiMarginToko + (dailySoldBreakdown.tahuGilinganBungkus * 10000))"
-                ></div>
+              <div class="mt-1.5 text-[11px] font-semibold text-emerald-900/80 dark:text-emerald-200/80">
+                ✓ Potongan gaji antar &amp; celengan diambil dari uang setoran penggoreng, bukan dari laba toko Anda.
               </div>
             </div>
           </div>
@@ -2148,7 +2230,7 @@
           <div class="space-y-3 rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
             <div class="flex items-center justify-between">
               <h3 class="text-sm font-black text-slate-900 dark:text-white">
-                3. Laporan Siap Kirim (WhatsApp)
+                3. Laporan WA — <span class="text-blue-700 dark:text-[#9db7f5]" x-text="activeSetorSupplier"></span>
               </h3>
               <button
                 type="button"
@@ -2180,14 +2262,14 @@
                 @click="copySetoranReport()"
                 class="min-h-[50px] rounded-2xl border border-emerald-400 bg-emerald-50 px-4 text-sm font-black text-emerald-900 hover:bg-emerald-100 dark:border-emerald-500/60 dark:bg-emerald-950/50 dark:text-emerald-200"
               >
-                📋 Salin Laporan WA
+                📋 Salin Laporan (<span x-text="activeSetorSupplier"></span>)
               </button>
               <button
                 type="button"
                 @click="saveSetoranToQueue()"
                 class="min-h-[50px] rounded-2xl bg-blue-600 px-4 text-sm font-black text-white shadow-lg hover:bg-blue-700 dark:bg-[#b8ccf8] dark:text-[#172554] dark:hover:bg-[#c8d8fb]"
               >
-                <span x-text="editingSetoranId ? '💾 Update Setoran' : '💾 Simpan ke Sheets'"></span>
+                <span x-text="editingSetoranId ? '💾 Update Setoran' : '💾 Simpan (' + activeSetorSupplier + ')'"></span>
               </button>
             </div>
           </div>
@@ -2227,14 +2309,21 @@
                 <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-[#252938] dark:bg-[#11131a]">
                   <div class="flex items-start justify-between gap-2">
                     <div>
-                      <div class="font-black text-slate-900 dark:text-white" x-text="formatIndonesianFullDate(sl.setor_date)"></div>
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-black text-white dark:bg-blue-500/30 dark:text-blue-200" x-text="sl.supplier_name || 'Anny'"></span>
+                        <span class="font-black text-slate-900 dark:text-white" x-text="formatIndonesianFullDate(sl.setor_date)"></span>
+                      </div>
                       <div class="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
                         <span x-text="sl.tahu_terjual + ' bks terjual'"></span>
                         <span x-show="sl.tahu_pulang > 0" x-text="' (' + sl.tahu_dibawa + ' bawa - ' + sl.tahu_pulang + ' pulang)'"></span>
                         <span x-show="sl.tahu_pulang === 0"> (Habis)</span>
                       </div>
-                      <div class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                        Potong: <span x-text="formatRupiah(sl.gaji_antar)"></span> + Celengan <span x-text="formatRupiah(sl.celengan)"></span>
+                      <div
+                        x-show="(sl.gaji_antar || 0) > 0 || (sl.celengan || 0) > 0"
+                        class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400"
+                      >
+                        Potong: <span x-text="formatRupiah(sl.gaji_antar)"></span>
+                        <span x-show="(sl.celengan || 0) > 0" x-text="' + Celengan ' + formatRupiah(sl.celengan)"></span>
                       </div>
                     </div>
                     <div class="text-right">

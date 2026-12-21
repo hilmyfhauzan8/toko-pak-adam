@@ -36,6 +36,7 @@ import {
   computeLiveStocks
 } from "../src/lib/stock.js";
 import {
+  DEFAULT_TAHU_SUPPLIERS,
   getModalTahuFromProducts,
   formatIndonesianLongDate,
   getDailySoldBreakdown,
@@ -831,5 +832,48 @@ describe("Terjual Hari Ini & Setor Uang Tahu", () => {
       modalPerBks: getModalTahuFromProducts(customProducts)
     });
     expect(customCalc.modalKotor).toBe(950000);
+  });
+
+  it("Multi penggoreng (Anny, Pak Amir, Ika): Pak Amir tanpa gaji antar & celengan menghasilkan laporan murni tahu", () => {
+    expect(DEFAULT_TAHU_SUPPLIERS.map((s) => s.name)).toEqual([
+      "Anny",
+      "Pak Amir",
+      "Ika"
+    ]);
+    const pakAmirCfg = DEFAULT_TAHU_SUPPLIERS.find((s) => s.name === "Pak Amir");
+    expect(pakAmirCfg.defaultRoundingMode).toBe("none");
+    expect(pakAmirCfg.defaultCelengan).toBe(0);
+
+    const pakAmirCalc = calculateSetoranTahu({
+      dibawa: 30,
+      pulang: 0,
+      roundingMode: pakAmirCfg.defaultRoundingMode,
+      celengan: pakAmirCfg.defaultCelengan
+    });
+    expect(pakAmirCalc.modalKotor).toBe(270000);
+    expect(pakAmirCalc.gajiAntar).toBe(0);
+    expect(pakAmirCalc.celengan).toBe(0);
+    expect(pakAmirCalc.totalSetor).toBe(270000);
+
+    const waText = buildSetoranReportText({
+      setorDate: "2026-12-19",
+      ...pakAmirCalc
+    });
+    expect(waText).toBe(
+      "*Sabtu, 19 Desember 2026*\n\nTahu terjual: 30 bks\n*Total: Rp270.000*"
+    );
+
+    const entryAmir = buildSetoranEntry({
+      clientSetorId: "setor-amir-1",
+      setorDate: "2026-12-19",
+      supplierName: "Pak Amir",
+      tahuDibawa: 30,
+      tahuPulang: 0,
+      roundingMode: "none",
+      celengan: 0
+    });
+    expect(entryAmir.supplier_name).toBe("Pak Amir");
+    const uploadPayload = buildBatchUploadSetoranPayload([entryAmir], "sec");
+    expect(uploadPayload.setoranLogs[0].supplier_name).toBe("Pak Amir");
   });
 });

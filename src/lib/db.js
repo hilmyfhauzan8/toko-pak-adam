@@ -1,5 +1,6 @@
 import Dexie from "dexie";
 import { DEFAULT_PRODUCTS, getTodayDateString } from "./pricing.js";
+import { DEFAULT_TAHU_SUPPLIERS } from "./setoran.js";
 
 export const db = new Dexie("toko_pak_adam_db");
 
@@ -85,6 +86,25 @@ db.version(5).stores({
   settings: "key"
 });
 
+db.version(6).stores({
+  transactions:
+    "client_tx_id, sync_status, tx_date, category, customer_name, created_at",
+  products: "name, jenis, order",
+  customers: "name",
+  customerProfiles: "nama, statusLoyalitas, totalOmzet",
+  topThr: "rank, nama",
+  localCustomers: "id, nama",
+  aliases: "++id, lama, resmi",
+  debts: "++id, nama, jenis",
+  stocks: "name, jenis, order",
+  stockLogs:
+    "client_stock_id, sync_status, stock_date, item_name, status, created_at",
+  setoranLogs:
+    "client_setor_id, sync_status, setor_date, supplier_name, created_at",
+  dailyOpenings: "date",
+  settings: "key"
+});
+
 const DEFAULT_SETTINGS = {
   appsScriptUrl: "",
   syncKey: "",
@@ -92,7 +112,8 @@ const DEFAULT_SETTINGS = {
   stickyDate: getTodayDateString(),
   stickyDateLocked: true,
   theme: "dark",
-  pelangganViewMode: "list"
+  pelangganViewMode: "list",
+  tahuSuppliers: DEFAULT_TAHU_SUPPLIERS
 };
 
 /**
@@ -475,17 +496,49 @@ export async function clearSyncedTransactions() {
 }
 
 export async function getDailyOpening(dateStr) {
-  return db.dailyOpenings.get(dateStr);
+  const rec = await db.dailyOpenings.get(dateStr);
+  if (!rec) {
+    return { date: dateStr, suppliers: {} };
+  }
+  const suppliers = { ...(rec.suppliers || {}) };
+  // Kompatibilitas mundur dengan v5 yang menyimpan tahuDibawa di root
+  if (!rec.suppliers && Number(rec.tahuDibawa) > 0) {
+    suppliers.Anny = { dibawa: Number(rec.tahuDibawa) || 0, pulang: 0 };
+  }
+  return { ...rec, suppliers };
 }
 
-export async function saveDailyOpening(dateStr, data) {
-  const existing = (await db.dailyOpenings.get(dateStr)) || {};
+export async function saveDailyOpening(dateStr, dataOrSupplierName, supplierData = null) {
+  const existing = await getDailyOpening(dateStr);
+  const suppliers = { ...(existing.suppliers || {}) };
+
+  if (typeof dataOrSupplierName === "string") {
+    const sup = String(dataOrSupplierName || "Anny").trim() || "Anny";
+    const cur = suppliers[sup] || { dibawa: 0, pulang: 0 };
+    suppliers[sup] = {
+      dibawa:
+        supplierData?.dibawa !== undefined
+          ? Math.max(0, Math.round(Number(supplierData.dibawa) || 0))
+          : cur.dibawa,
+      pulang:
+        supplierData?.pulang !== undefined
+          ? Math.max(0, Math.round(Number(supplierData.pulang) || 0))
+          : cur.pulang
+    };
+  } else if (dataOrSupplierName && typeof dataOrSupplierName === "object") {
+    const cur = suppliers.Anny || { dibawa: 0, pulang: 0 };
+    suppliers.Anny = {
+      dibawa:
+        dataOrSupplierName.tahuDibawa !== undefined
+          ? Math.max(0, Math.round(Number(dataOrSupplierName.tahuDibawa) || 0))
+          : cur.dibawa,
+      pulang: cur.pulang
+    };
+  }
+
   const next = {
     date: dateStr,
-    tahuDibawa:
-      data.tahuDibawa !== undefined
-        ? Math.max(0, Math.round(Number(data.tahuDibawa) || 0))
-        : existing.tahuDibawa || 0,
+    suppliers,
     updatedAt: new Date().toISOString()
   };
   await db.dailyOpenings.put(next);
@@ -550,6 +603,7 @@ export async function replaceSyncedSetoranLogs(remoteLogs) {
         String(l.client_setor_id || "").trim() ||
         `sheet-setor-${l.setor_date || "d"}-${idx + 1}`,
       setor_date: String(l.setor_date || "").trim(),
+      supplier_name: String(l.supplier_name || "Anny").trim() || "Anny",
       tahu_dibawa: Math.round(Number(l.tahu_dibawa) || 0),
       tahu_pulang: Math.round(Number(l.tahu_pulang) || 0),
       tahu_terjual: Math.round(Number(l.tahu_terjual) || 0),

@@ -397,28 +397,30 @@ function pwaSyncMaster_(ss) {
     return String(b.stock_date || "").localeCompare(String(a.stock_date || ""));
   });
 
-  // 5. Riwayat Setoran Tahu (jika tab Setoran_Tahu sudah ada)
+  // 5. Riwayat Setoran Tahu (jika tab Setoran_Tahu sudah ada: B:M = 12 kolom)
   const setoranLogs = [];
   const shSetor = ss.getSheetByName(PWA_CONFIG.SETORAN_TAHU_SHEET);
   if (shSetor) {
     const setorLastRow = Math.min(shSetor.getLastRow(), 502);
     if (setorLastRow >= 3) {
-      const sRows = shSetor.getRange(3, 2, setorLastRow - 2, 11).getValues();
+      const sRows = shSetor.getRange(3, 2, setorLastRow - 2, 12).getValues();
       for (let i = 0; i < sRows.length; i++) {
         const dtStr = pwaFormatIsoDate_(sRows[i][0], tz);
         if (!dtStr) continue;
+        const supName = String(sRows[i][1] || "Anny").trim() || "Anny";
         setoranLogs.push({
-          client_setor_id: String(sRows[i][10] || "").trim() || ("sheet-setor-r" + (i + 3)),
+          client_setor_id: String(sRows[i][11] || "").trim() || ("sheet-setor-r" + (i + 3)),
           setor_date: dtStr,
-          tahu_dibawa: Number(sRows[i][1]) || 0,
-          tahu_pulang: Number(sRows[i][2]) || 0,
-          tahu_terjual: Number(sRows[i][3]) || 0,
-          kasir_terjual: Number(sRows[i][4]) || 0,
-          modal_kotor: Number(sRows[i][5]) || 0,
-          gaji_antar: Number(sRows[i][6]) || 0,
-          celengan: Number(sRows[i][7]) || 0,
-          total_setor: Number(sRows[i][8]) || 0,
-          note: String(sRows[i][9] || "").trim()
+          supplier_name: supName,
+          tahu_dibawa: Number(sRows[i][2]) || 0,
+          tahu_pulang: Number(sRows[i][3]) || 0,
+          tahu_terjual: Number(sRows[i][4]) || 0,
+          kasir_terjual: Number(sRows[i][5]) || 0,
+          modal_kotor: Number(sRows[i][6]) || 0,
+          gaji_antar: Number(sRows[i][7]) || 0,
+          celengan: Number(sRows[i][8]) || 0,
+          total_setor: Number(sRows[i][9]) || 0,
+          note: String(sRows[i][10] || "").trim()
         });
       }
     }
@@ -831,6 +833,7 @@ function pwaEnsureSetoranTahuSheet_(ss) {
     const headers = [[
       "No.",
       "Tanggal",
+      "Penggoreng",
       "Tahu Dibawa (Bks)",
       "Tahu Pulang (Bks)",
       "Terjual Fisik (Bks)",
@@ -842,30 +845,32 @@ function pwaEnsureSetoranTahuSheet_(ss) {
       "Keterangan",
       "Client_Setor_ID"
     ]];
-    sh.getRange(2, 1, 1, 12).setValues(headers)
+    sh.getRange(2, 1, 1, 13).setValues(headers)
       .setBackground("#1e3a5f")
       .setFontColor("#ffffff")
       .setFontWeight("bold");
     sh.setFrozenRows(2);
-    sh.getRange("N2:O2").setValues([["Ringkasan Setoran Tahu", "Total (Rp)"]])
+    sh.getRange("O2:P2").setValues([["Ringkasan Setoran Tahu", "Total (Rp)"]])
       .setBackground("#1e3a5f")
       .setFontColor("#ffffff")
       .setFontWeight("bold");
-    sh.getRange("N3:O5").setValues([
-      ["Total Setor Bersih", "=SUM(J3:J)"],
-      ["Total Celengan Penggoreng", "=SUM(I3:I)"],
-      ["Total Gaji Antar", "=SUM(H3:H)"]
+    sh.getRange("O3:P7").setValues([
+      ["Total Setor Bersih", "=SUM(K3:K)"],
+      ["Total Celengan Penggoreng", "=SUM(J3:J)"],
+      ["Celengan Anny", '=SUMIFS(J3:J, C3:C, "Anny")'],
+      ["Celengan Ika", '=SUMIFS(J3:J, C3:C, "Ika")'],
+      ["Total Gaji Antar", "=SUM(I3:I)"]
     ]);
-    sh.getRange("O3:O5").setNumberFormat('"Rp"#,##0');
-    sh.getRange("G3:J1000").setNumberFormat('"Rp"#,##0');
+    sh.getRange("P3:P7").setNumberFormat('"Rp"#,##0');
+    sh.getRange("H3:K1000").setNumberFormat('"Rp"#,##0');
     sh.getRange("B3:B1000").setNumberFormat("dddd, dd/mm/yyyy");
   }
   return sh;
 }
 
 /**
- * Tulis batch Setoran Tahu ke tab Setoran_Tahu dan catat arus kas keluar ke Arus_Kas secara idempoten.
- * Mendukung pola 1 tanggal = 1 setoran aktif (upsert jika tanggal yang sama direvisi).
+ * Tulis batch Setoran Tahu ke tab Setoran_Tahu (13 kolom A:M) dan catat arus kas keluar ke Arus_Kas secara idempoten.
+ * Mendukung pola 1 tanggal + 1 penggoreng = 1 setoran aktif (upsert jika direvisi).
  * KRITIS untuk Arus_Kas:
  * - JANGAN tulis kolom A (rumus =IF(B3="","",ROW()-2)), I:J (Ringkasan), maupun K.
  * - Pindai kolom B:G agar baris Modal Awal & baris manual lain tidak pernah tertimpa.
@@ -890,30 +895,37 @@ function pwaBatchUploadSetoran_(ss, setoranLogs) {
     const shSetor = pwaEnsureSetoranTahuSheet_(ss);
     const shKas = ss.getSheetByName(PWA_CONFIG.ARUS_KAS_SHEET);
 
-    // 1. Pindai Setoran_Tahu (B3:L)
+    // 1. Pindai Setoran_Tahu (B3:M = 12 kolom)
     const setorMaxRow = Math.max(shSetor.getLastRow(), 3);
     const setorScanLen = setorMaxRow - 2;
-    const setorRows = shSetor.getRange(3, 2, setorScanLen, 11).getValues();
+    const setorRows = shSetor.getRange(3, 2, setorScanLen, 12).getValues();
     let setorLastRow = 2;
     const existingSetorById = {};
-    const existingSetorByDate = {};
+    const existingSetorByDateSup = {};
     for (let i = 0; i < setorRows.length; i++) {
       const rowNum = 3 + i;
       const dtIso = pwaFormatIsoDate_(setorRows[i][0], tz);
+      const supName = String(setorRows[i][1] || "Anny").trim() || "Anny";
       const hasData =
         dtIso !== "" ||
         String(setorRows[i][1] || "").trim() !== "" ||
-        String(setorRows[i][3] || "").trim() !== "";
+        String(setorRows[i][2] || "").trim() !== "";
       if (hasData) {
         setorLastRow = rowNum;
       }
-      const eid = String(setorRows[i][10] || "").trim();
-      const rec = { row: rowNum, id: eid, values: setorRows[i], dateIso: dtIso };
+      const eid = String(setorRows[i][11] || "").trim();
+      const rec = {
+        row: rowNum,
+        id: eid,
+        values: setorRows[i],
+        dateIso: dtIso,
+        supplier: supName
+      };
       if (eid !== "") {
         existingSetorById[eid] = rec;
       }
       if (dtIso !== "") {
-        existingSetorByDate[dtIso] = rec;
+        existingSetorByDateSup[dtIso + "|" + supName.toLowerCase()] = rec;
       }
     }
 
@@ -966,6 +978,9 @@ function pwaBatchUploadSetoran_(ss, setoranLogs) {
 
       const dtObj = pwaParseIsoDate_(log.setor_date);
       const dateIso = pwaFormatIsoDate_(dtObj, tz);
+      const supplierName = String(log.supplier_name || "Anny").trim() || "Anny";
+      const dateSupKey = dateIso + "|" + supplierName.toLowerCase();
+
       const dibawa = Math.max(0, Math.round(Number(log.tahu_dibawa) || 0));
       const pulang = Math.max(0, Math.round(Number(log.tahu_pulang) || 0));
       const terjual = Math.max(0, Math.round(Number(log.tahu_terjual) || 0));
@@ -976,18 +991,20 @@ function pwaBatchUploadSetoran_(ss, setoranLogs) {
       const totalSetor = Math.max(0, Math.round(Number(log.total_setor) || 0));
       const note = String(log.note || "").trim();
 
-      const existingMatch = existingSetorById[id] || existingSetorByDate[dateIso] || null;
+      const existingMatch =
+        existingSetorById[id] || existingSetorByDateSup[dateSupKey] || null;
       const isExactSame =
         existingMatch &&
         existingMatch.id === id &&
-        Number(existingMatch.values[1]) === dibawa &&
-        Number(existingMatch.values[2]) === pulang &&
-        Number(existingMatch.values[3]) === terjual &&
-        Number(existingMatch.values[5]) === modalKotor &&
-        Number(existingMatch.values[6]) === gajiAntar &&
-        Number(existingMatch.values[7]) === celengan &&
-        Number(existingMatch.values[8]) === totalSetor &&
-        String(existingMatch.values[9] || "").trim() === note;
+        String(existingMatch.values[1] || "").trim() === supplierName &&
+        Number(existingMatch.values[2]) === dibawa &&
+        Number(existingMatch.values[3]) === pulang &&
+        Number(existingMatch.values[4]) === terjual &&
+        Number(existingMatch.values[6]) === modalKotor &&
+        Number(existingMatch.values[7]) === gajiAntar &&
+        Number(existingMatch.values[8]) === celengan &&
+        Number(existingMatch.values[9]) === totalSetor &&
+        String(existingMatch.values[10] || "").trim() === note;
 
       if (isExactSame) {
         duplicateIds.push(id);
@@ -997,11 +1014,12 @@ function pwaBatchUploadSetoran_(ss, setoranLogs) {
       const prevExistingId = existingMatch ? existingMatch.id : "";
 
       if (existingMatch) {
-        // Upsert baris Setoran_Tahu yang sudah ada untuk tanggal ini
+        // Upsert baris Setoran_Tahu (B:M = 12 kolom) untuk (Tanggal + Penggoreng) ini
         shSetor
-          .getRange(existingMatch.row, 2, 1, 11)
+          .getRange(existingMatch.row, 2, 1, 12)
           .setValues([[
             dtObj,
+            supplierName,
             dibawa,
             pulang,
             terjual,
@@ -1016,6 +1034,7 @@ function pwaBatchUploadSetoran_(ss, setoranLogs) {
         existingMatch.id = id;
         existingMatch.values = [
           dtObj,
+          supplierName,
           dibawa,
           pulang,
           terjual,
@@ -1032,6 +1051,7 @@ function pwaBatchUploadSetoran_(ss, setoranLogs) {
         rowsSetorAppend.push([
           nextSetorNo,
           dtObj,
+          supplierName,
           dibawa,
           pulang,
           terjual,
@@ -1044,9 +1064,13 @@ function pwaBatchUploadSetoran_(ss, setoranLogs) {
           id
         ]);
         nextSetorNo++;
-        const newRec = { row: setorLastRow + rowsSetorAppend.length, id: id, values: rowsSetorAppend[rowsSetorAppend.length - 1].slice(1) };
+        const newRec = {
+          row: setorLastRow + rowsSetorAppend.length,
+          id: id,
+          values: rowsSetorAppend[rowsSetorAppend.length - 1].slice(1)
+        };
         existingSetorById[id] = newRec;
-        existingSetorByDate[dateIso] = newRec;
+        existingSetorByDateSup[dateSupKey] = newRec;
       }
 
       if (shKas) {
@@ -1055,23 +1079,23 @@ function pwaBatchUploadSetoran_(ss, setoranLogs) {
           {
             suffix: "setor",
             cat: "Kulakan",
-            item: "Setor Tahu",
+            item: "Setor Tahu (" + supplierName + ")",
             nominal: totalSetor,
-            ket: "Setor tahu " + terjual + " bks (" + dibawa + " dibawa, " + pulang + " pulang)"
+            ket: "Setor tahu ke " + supplierName + " " + terjual + " bks (" + dibawa + " dibawa, " + pulang + " pulang)"
           },
           {
             suffix: "gaji",
             cat: "Biaya",
-            item: "Gaji Antar Tahu",
+            item: "Gaji Antar Tahu (" + supplierName + ")",
             nominal: gajiAntar,
-            ket: "Upah antar " + terjual + " bks tahu"
+            ket: "Upah antar tahu " + supplierName + " " + terjual + " bks"
           },
           {
             suffix: "celengan",
             cat: "Celengan",
-            item: "Celengan Penggoreng Tahu",
+            item: "Celengan " + supplierName,
             nominal: celengan,
-            ket: "Sisihan celengan harian tahu"
+            ket: "Sisihan celengan harian tahu " + supplierName
           }
         ];
 
@@ -1120,7 +1144,7 @@ function pwaBatchUploadSetoran_(ss, setoranLogs) {
 
     if (rowsSetorAppend.length > 0) {
       shSetor
-        .getRange(setorLastRow + 1, 1, rowsSetorAppend.length, 12)
+        .getRange(setorLastRow + 1, 1, rowsSetorAppend.length, 13)
         .setValues(rowsSetorAppend);
     }
     if (shKas && rowsKasAppendBG.length > 0) {
