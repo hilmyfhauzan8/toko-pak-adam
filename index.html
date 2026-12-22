@@ -28,7 +28,9 @@
     x-data="kasirApp()"
     x-init="init()"
     @touchstart.passive="onTabTouchStart($event)"
+    @touchmove="onTabTouchMove($event)"
     @touchend.passive="onTabTouchEnd($event)"
+    @touchcancel.passive="onTabTouchEnd($event)"
     class="bg-slate-100 text-slate-900 dark:bg-[#11131a] dark:text-slate-100 select-none flex flex-col min-h-screen"
     :class="activeScreen === 'kasir' ? 'lg:h-dvh lg:overflow-hidden' : ''"
   >
@@ -423,9 +425,16 @@
       </div>
     </header>
 
+    <!-- Stage Geser Antar Tab (Interactive Live-Drag Carousel) -->
+    <div
+      x-ref="tabStage"
+      class="relative flex w-full flex-1 flex-col overflow-x-hidden touch-pan-y"
+      :class="activeScreen === 'kasir' ? 'lg:min-h-0' : ''"
+    >
     <!-- ==================== LAYAR 1: KASIR UTAMA (8 TOMBOL GRID 4x2 + NUMPAD) ==================== -->
     <main
-      x-show="activeScreen === 'kasir'"
+      x-show="tabPaneShow('kasir')"
+      :style="tabPaneStyle('kasir')"
       class="mx-auto flex w-full max-w-[1600px] flex-1 flex-col p-2.5 lg:min-h-0 lg:overflow-hidden lg:p-3"
     >
       <!-- Banner Edit Merah Lebih Besar & Mencolok -->
@@ -1025,7 +1034,8 @@
 
     <!-- ==================== LAYAR 2: RIWAYAT PENJUALAN & ANTREAN UPDATE ==================== -->
     <main
-      x-show="activeScreen === 'riwayat'"
+      x-show="tabPaneShow('riwayat')"
+      :style="tabPaneStyle('riwayat')"
       x-cloak
       class="mx-auto w-full max-w-[1400px] flex-1 space-y-4 p-4"
     >
@@ -1421,7 +1431,8 @@
 
     <!-- ==================== LAYAR 3: DAFTAR UTANG & PELUNASAN ==================== -->
     <main
-      x-show="activeScreen === 'hutang'"
+      x-show="tabPaneShow('hutang')"
+      :style="tabPaneStyle('hutang')"
       x-cloak
       class="mx-auto w-full max-w-[1400px] flex-1 p-4"
     >
@@ -1671,7 +1682,8 @@
 
     <!-- ==================== LAYAR 4: REFERENSI HARGA & SKU ==================== -->
     <main
-      x-show="activeScreen === 'stok'"
+      x-show="tabPaneShow('stok')"
+      :style="tabPaneStyle('stok')"
       x-cloak
       class="mx-auto w-full max-w-[1200px] flex-1 space-y-3 p-4"
     >
@@ -1884,7 +1896,8 @@
 
     <!-- ==================== LAYAR 5: CEK & TAMBAH STOK TELUR & TAHU ==================== -->
     <main
-      x-show="activeScreen === 'inventori'"
+      x-show="tabPaneShow('inventori')"
+      :style="tabPaneStyle('inventori')"
       x-cloak
       class="mx-auto w-full max-w-[1400px] flex-1 space-y-4 p-4"
     >
@@ -2727,7 +2740,8 @@
 
     <!-- ==================== LAYAR 8: CATAT PENGELUARAN (LANGSUNG KE ARUS_KAS) ==================== -->
     <main
-      x-show="activeScreen === 'pengeluaran'"
+      x-show="tabPaneShow('pengeluaran')"
+      :style="tabPaneStyle('pengeluaran')"
       x-cloak
       class="mx-auto w-full max-w-[1400px] flex-1 space-y-4 p-4"
     >
@@ -3059,7 +3073,8 @@
 
     <!-- ==================== LAYAR 6: PELANGGAN (DINAMIS + OFFLINE-FIRST) ==================== -->
     <main
-      x-show="activeScreen === 'pelanggan'"
+      x-show="tabPaneShow('pelanggan')"
+      :style="tabPaneStyle('pelanggan')"
       x-cloak
       class="mx-auto w-full max-w-[1400px] flex-1 space-y-3 p-4"
     >
@@ -3357,6 +3372,7 @@
         </template>
       </div>
     </main>
+    </div>
 
     <!-- ==================== MODAL PILIHAN GANDA: TELUR (P) / TAHU (G) ==================== -->
     <div
