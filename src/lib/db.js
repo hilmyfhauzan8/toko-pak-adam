@@ -1,5 +1,9 @@
 import Dexie from "dexie";
-import { DEFAULT_PRODUCTS, getTodayDateString } from "./pricing.js";
+import {
+  DEFAULT_PRODUCTS,
+  sanitizeCatalogProducts,
+  getTodayDateString
+} from "./pricing.js";
 import { DEFAULT_TAHU_SUPPLIERS } from "./setoran.js";
 
 export const db = new Dexie("toko_pak_adam_db");
@@ -173,7 +177,7 @@ export async function initDatabase() {
 
 export async function getProducts() {
   const rows = await db.products.toArray();
-  return rows.sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+  return sanitizeCatalogProducts(rows);
 }
 
 export async function getPriceHistory() {
@@ -187,6 +191,7 @@ export async function replacePriceHistory(history) {
   if (!Array.isArray(history)) return;
   const clean = history
     .map((h) => ({
+      rowNumber: Number(h.rowNumber) || 0,
       no: Number(h.no) || 0,
       tanggalBerlaku: String(h.tanggalBerlaku || "").trim(),
       sku: String(h.sku || "").trim(),
@@ -199,7 +204,7 @@ export async function replacePriceHistory(history) {
       nota: String(h.nota || "").trim(),
       keterangan: String(h.keterangan || "").trim()
     }))
-    .filter((h) => h.sku && h.tanggalBerlaku);
+    .filter((h) => h.sku && h.tanggalBerlaku && !h.sku.toLowerCase().includes("tahu"));
 
   await db.transaction("rw", db.priceHistory, async () => {
     await db.priceHistory.clear();
@@ -252,19 +257,9 @@ export async function markPriceHistoryLogsSynced(
 
 export async function replaceProducts(products) {
   if (!Array.isArray(products) || products.length === 0) return;
-  // Pertahankan urutan persis sesuai baris Referensi_Harga di Google Sheets
-  const normalized = products.map((p, idx) => ({
-    name: String(p.name || "").trim(),
-    jualRakBks: Number(p.jualRakBks) || 0,
-    jualButir: Number(p.jualButir) || 0,
-    modalRakBks: Number(p.modalRakBks) || 0,
-    modalButir: Number(p.modalButir) || 0,
-    jenis:
-      p.jenis === "Tahu" || String(p.name).toLowerCase().includes("tahu")
-        ? "Tahu"
-        : "Telur",
-    order: idx + 1
-  }));
+  const normalized = sanitizeCatalogProducts(products).map(
+    ({ isFixedTahu: _, ...rest }) => rest
+  );
   await db.transaction("rw", db.products, async () => {
     await db.products.clear();
     await db.products.bulkPut(normalized);

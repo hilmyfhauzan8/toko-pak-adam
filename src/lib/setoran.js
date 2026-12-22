@@ -20,21 +20,6 @@ export const DEFAULT_TAHU_SUPPLIERS = [
   { name: "Ika", defaultRoundingMode: "floor", defaultCelengan: 20000 }
 ];
 
-/**
- * Ambil modal per bungkus Tahu dari master produk Referensi_Harga (fallback HARGA_MODAL_TAHU).
- */
-export function getModalTahuFromProducts(products = []) {
-  const candidates = ["Tahu (B)", "Tahu (K)", "Tahu (KO)"];
-  for (const name of candidates) {
-    const found = (products || []).find((p) => p && p.name === name);
-    const modal = Number(found?.modalRakBks);
-    if (Number.isFinite(modal) && modal > 0) {
-      return Math.round(modal);
-    }
-  }
-  return HARGA_MODAL_TAHU;
-}
-
 const TELUR_SKU_META = [
   { name: "Telur (SK)", label: "Telur Spesial Kecil" },
   { name: "Telur (K)", label: "Telur Kecil" },

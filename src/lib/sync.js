@@ -413,3 +413,35 @@ export async function uploadPendingPriceHistoryBatches({
     fallbackErrorMessage: "Koneksi terputus saat upload riwayat harga modal."
   });
 }
+
+export function buildUpdatePriceEntryPayload(entry, syncKey = "") {
+  return {
+    source: APP_SOURCE_ID,
+    action: "update_price_entry",
+    syncKey: String(syncKey || "").trim(),
+    entry: {
+      rowNumber: Number(entry?.rowNumber) || 0,
+      sku: String(entry?.sku || "").trim(),
+      tanggalBerlaku: String(entry?.tanggalBerlaku || "").trim(),
+      nota: String(entry?.nota || "").trim(),
+      qtyRak: Math.max(0, Math.round((Number(entry?.qtyRak) || 0) * 100) / 100),
+      modalRakBks: Math.round(Number(entry?.modalRakBks) || 0),
+      jualRakBks: Math.round(Number(entry?.jualRakBks) || 0),
+      jualButir: Math.round(Number(entry?.jualButir) || 0),
+      keterangan: String(entry?.keterangan || "").trim()
+    }
+  };
+}
+
+export async function updatePriceEntryOnSheets({
+  url,
+  syncKey = "",
+  entry,
+  fetchImpl = fetch
+}) {
+  return postJsonAntiCors(
+    url,
+    buildUpdatePriceEntryPayload(entry, syncKey),
+    fetchImpl
+  );
+}

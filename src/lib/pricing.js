@@ -1,12 +1,59 @@
 /**
- * Master default 9 SKU dari Referensi_Harga (selaras modal terbaru 21/12/26 Nota 00008514)
- * Digunakan sebagai seed offline sebelum sinkronisasi pertama.
+ * Harga tetap item Tahu langsung di dalam aplikasi (tidak perlu tarik referensi dari spreadsheet).
+ * - Tahu (K), Tahu (B), Tahu (KO): modal Rp9.000, jual Rp10.000
+ * - Tahu (G): gratis dari penggoreng (modal Rp0), jual Rp10.000 (laba 100%)
+ */
+export const FIXED_TAHU_PRODUCTS = [
+  {
+    name: "Tahu (K)",
+    jualRakBks: 10000,
+    jualButir: 0,
+    modalRakBks: 9000,
+    modalButir: 0,
+    jenis: "Tahu",
+    order: 6,
+    isFixedTahu: true
+  },
+  {
+    name: "Tahu (B)",
+    jualRakBks: 10000,
+    jualButir: 0,
+    modalRakBks: 9000,
+    modalButir: 0,
+    jenis: "Tahu",
+    order: 7,
+    isFixedTahu: true
+  },
+  {
+    name: "Tahu (KO)",
+    jualRakBks: 10000,
+    jualButir: 0,
+    modalRakBks: 9000,
+    modalButir: 0,
+    jenis: "Tahu",
+    order: 8,
+    isFixedTahu: true
+  },
+  {
+    name: "Tahu (G)",
+    jualRakBks: 10000,
+    jualButir: 0,
+    modalRakBks: 0,
+    modalButir: 0,
+    jenis: "Tahu",
+    order: 9,
+    isFixedTahu: true
+  }
+];
+
+/**
+ * Master default 9 SKU (5 Telur seed offline selaras Nota 21/12/26 + 4 Tahu harga tetap).
  */
 export const DEFAULT_PRODUCTS = [
   {
     name: "Telur (SK)",
-    jualRakBks: 39000,
-    jualButir: 1300,
+    jualRakBks: 42000,
+    jualButir: 1400,
     modalRakBks: 34000,
     modalButir: 1133.33,
     jenis: "Telur",
@@ -48,43 +95,52 @@ export const DEFAULT_PRODUCTS = [
     jenis: "Telur",
     order: 5
   },
-  {
-    name: "Tahu (K)",
-    jualRakBks: 10000,
-    jualButir: 0,
-    modalRakBks: 9000,
-    modalButir: 0,
-    jenis: "Tahu",
-    order: 6
-  },
-  {
-    name: "Tahu (B)",
-    jualRakBks: 10000,
-    jualButir: 0,
-    modalRakBks: 9000,
-    modalButir: 0,
-    jenis: "Tahu",
-    order: 7
-  },
-  {
-    name: "Tahu (KO)",
-    jualRakBks: 10000,
-    jualButir: 0,
-    modalRakBks: 9000,
-    modalButir: 0,
-    jenis: "Tahu",
-    order: 8
-  },
-  {
-    name: "Tahu (G)",
-    jualRakBks: 10000,
-    jualButir: 0,
-    modalRakBks: 0,
-    modalButir: 0,
-    jenis: "Tahu",
-    order: 9
-  }
+  ...FIXED_TAHU_PRODUCTS.map(({ isFixedTahu: _, ...rest }) => rest)
 ];
+
+export const CANONICAL_SKU_ORDER = DEFAULT_PRODUCTS.map((p) => p.name);
+
+/**
+ * Bersihkan & normalisasi katalog 9 SKU agar kebal terhadap cache IndexedDB rusak
+ * (mis. bila Web App deployment lama mengembalikan string tanggal pada nama SKU)
+ * dan selalu mengunci harga 4 SKU Tahu sesuai FIXED_TAHU_PRODUCTS.
+ */
+export function sanitizeCatalogProducts(rawProducts = []) {
+  const incomingMap = new Map();
+  for (const p of Array.isArray(rawProducts) ? rawProducts : []) {
+    const name = String(p?.name || "").trim();
+    if (!name || !CANONICAL_SKU_ORDER.includes(name)) continue;
+    incomingMap.set(name, p);
+  }
+
+  return DEFAULT_PRODUCTS.map((def, idx) => {
+    if (def.jenis === "Tahu") {
+      const fixed = FIXED_TAHU_PRODUCTS.find((t) => t.name === def.name) || def;
+      return { ...fixed, order: idx + 1 };
+    }
+    const inc = incomingMap.get(def.name);
+    const jualRak = Math.round(Number(inc?.jualRakBks) || 0);
+    const modalRak = Math.round(Number(inc?.modalRakBks) || 0);
+    if (!inc || jualRak <= 0) {
+      return { ...def, order: idx + 1 };
+    }
+    const jualButir =
+      Math.round(Number(inc.jualButir) || 0) || Math.ceil(jualRak / 30 / 100) * 100;
+    const modalButir =
+      Number(inc.modalButir) > 0
+        ? Number(inc.modalButir)
+        : Math.round((modalRak / 30) * 100) / 100;
+    return {
+      name: def.name,
+      jualRakBks: jualRak,
+      jualButir,
+      modalRakBks: modalRak,
+      modalButir,
+      jenis: "Telur",
+      order: idx + 1
+    };
+  });
+}
 
 export const PRIORITY_SKU_NAMES = ["Tahu (B)", "Tahu (K)", "Telur (K)"];
 
@@ -118,9 +174,10 @@ export function isEggItemName(itemName) {
 
 /**
  * Hitung harga jual otomatis & modal per butir mengikuti rumus live Referensi_Harga:
- * - Telur (SK), Telur (K), Telur (S): Jual/Rak = Modal + 5000
- * - Telur (B): Jual/Rak = Modal + 9000
- * - Telur (P) / Tahu: pakai override atau fallback harga tetap
+ * - Telur (SK): modal <= 32.000 -> 39.000 (1.300/btr); modal > 32.000 -> Modal + 8.000 (34.000 -> 42.000 / 1.400/btr)
+ * - Telur (K), Telur (S): Jual/Rak = Modal + 5.000
+ * - Telur (B): Jual/Rak = Modal + 9.000
+ * - Telur (P): pakai override atau fallback harga tetap
  * - Jual/Butir = ROUNDUP(JualRak / 30, -2) (kelipatan Rp100 ke atas)
  */
 export function computeAutoTelurPrices(
@@ -145,13 +202,11 @@ export function computeAutoTelurPrices(
 
   if (hasOverride) {
     jualRakBks = Math.round(overrideVal);
+  } else if (cleanSku === "Telur (SK)") {
+    jualRakBks = modalRak <= 32000 ? 39000 : modalRak + 8000;
   } else if (cleanSku === "Telur (B)") {
     jualRakBks = modalRak + 9000;
-  } else if (
-    cleanSku === "Telur (SK)" ||
-    cleanSku === "Telur (K)" ||
-    cleanSku === "Telur (S)"
-  ) {
+  } else if (cleanSku === "Telur (K)" || cleanSku === "Telur (S)") {
     jualRakBks = modalRak + 5000;
   }
 
@@ -168,11 +223,13 @@ export function computeAutoTelurPrices(
 }
 
 /**
- * Cari harga & modal efektif untuk 1 SKU pada `txDate` (Effective Date lookup):
- * - Ambil semua baris dengan SKU sama dan Tanggal Berlaku <= txDate.
- * - Pilih Tanggal Berlaku paling besar (terdekat dengan txDate).
- * - Jika ada beberapa entri pada tanggal tersebut, hitung Weighted Average Cost modal/rak berdasarkan Qty (Rak).
- * - Jika belum ada baris <= txDate, fallback ke tanggal paling awal di priceHistory atau DEFAULT_PRODUCTS.
+ * Cari harga & modal efektif untuk 1 SKU pada `txDate`:
+ * - Item TAHU: selalu memakai harga tetap dari FIXED_TAHU_PRODUCTS (tidak membaca spreadsheet).
+ * - Item TELUR (Aturan H+1): nota modal yang masuk pada tanggal X baru mulai berlaku
+ *   keesokan harinya (X + 1 hari), sehingga filter yang dipakai adalah `tanggalNota < txDate`.
+ * - Pilih tanggal nota terbaru yang memenuhi `< txDate`. Jika ada beberapa nota di tanggal
+ *   yang sama, hitung Weighted Average Cost modal/rak berdasarkan Qty (Rak).
+ * - Jika belum ada nota `< txDate` (backfill sebelum nota pertama), fallback ke nota paling awal.
  */
 export function resolvePriceForDate(
   sku,
@@ -182,10 +239,26 @@ export function resolvePriceForDate(
 ) {
   const cleanSku = String(sku || "").trim();
   const targetDate = normalizeDateString(txDate);
-  const fbList =
-    Array.isArray(fallbackProducts) && fallbackProducts.length > 0
-      ? fallbackProducts
-      : DEFAULT_PRODUCTS;
+
+  // Tahu selalu memakai harga default tetap di dalam aplikasi
+  if (isTahuItemName(cleanSku)) {
+    const fixedTahu =
+      FIXED_TAHU_PRODUCTS.find((p) => p.name === cleanSku) ||
+      DEFAULT_PRODUCTS.find((p) => p.name === cleanSku) ||
+      null;
+    if (!fixedTahu) return null;
+    return {
+      ...fixedTahu,
+      isFixedTahu: true,
+      tanggalBerlaku: "Tetap",
+      effectiveFrom: "Tetap",
+      isWeightedAverage: false,
+      sourceCount: 0,
+      totalQtyRak: 0
+    };
+  }
+
+  const fbList = sanitizeCatalogProducts(fallbackProducts);
   const fbProduct =
     fbList.find((p) => p && p.name === cleanSku) ||
     DEFAULT_PRODUCTS.find((p) => p && p.name === cleanSku) ||
@@ -204,7 +277,9 @@ export function resolvePriceForDate(
     return fbProduct
       ? {
           ...fbProduct,
+          isFixedTahu: false,
           tanggalBerlaku: targetDate,
+          effectiveFrom: targetDate,
           isWeightedAverage: false,
           sourceCount: 0,
           totalQtyRak: 0
@@ -212,7 +287,8 @@ export function resolvePriceForDate(
       : null;
   }
 
-  const eligible = skuRows.filter((h) => h.tanggalBerlaku <= targetDate);
+  // Aturan H+1: nota telur yang masuk hari ini berlaku mulai besok (tanggalNota < txDate)
+  const eligible = skuRows.filter((h) => h.tanggalBerlaku < targetDate);
   let chosenDate = "";
   let pool = [];
 
@@ -230,7 +306,6 @@ export function resolvePriceForDate(
     pool = skuRows.filter((h) => h.tanggalBerlaku === chosenDate);
   }
 
-  const isTahu = isTahuItemName(cleanSku);
   const lastEntry = pool[pool.length - 1];
 
   let totalQtyRak = 0;
@@ -247,15 +322,14 @@ export function resolvePriceForDate(
     totalQtyRak > 0
       ? Math.round(weightedSum / totalQtyRak)
       : Math.round(Number(lastEntry.modalRakBks) || 0);
-  const modalButir = isTahu ? 0 : Math.round((modalRakBks / 30) * 100) / 100;
+  const modalButir = Math.round((modalRakBks / 30) * 100) / 100;
 
   let jualRakBks = Math.round(Number(lastEntry.jualRakBks) || 0);
   if (jualRakBks <= 0) {
     jualRakBks = computeAutoTelurPrices(cleanSku, modalRakBks, null, fbList).jualRakBks;
   }
-  const jualButir = isTahu
-    ? 0
-    : Math.round(Number(lastEntry.jualButir) || 0) || Math.ceil(jualRakBks / 30 / 100) * 100;
+  const jualButir =
+    Math.round(Number(lastEntry.jualButir) || 0) || Math.ceil(jualRakBks / 30 / 100) * 100;
 
   return {
     name: cleanSku,
@@ -263,9 +337,14 @@ export function resolvePriceForDate(
     jualButir,
     modalRakBks,
     modalButir,
-    jenis: isTahu ? "Tahu" : "Telur",
+    jenis: "Telur",
+    isFixedTahu: false,
     order: fbProduct?.order ?? 99,
+    rowNumber: Number(lastEntry.rowNumber) || 0,
+    nota: String(lastEntry.nota || "").trim(),
+    keterangan: String(lastEntry.keterangan || "").trim(),
     tanggalBerlaku: chosenDate,
+    effectiveFrom: shiftDateString(chosenDate, 1),
     isWeightedAverage: pool.length > 1 && totalQtyRak > 0,
     sourceCount: pool.length,
     totalQtyRak: Math.round(totalQtyRak * 100) / 100
@@ -273,22 +352,19 @@ export function resolvePriceForDate(
 }
 
 /**
- * Bangun daftar lengkap 9 SKU aktif sesuai tanggal `txDate`.
+ * Bangun daftar lengkap 9 SKU kanonis aktif sesuai tanggal `txDate`.
  */
 export function resolveProductsForDate(
   txDate,
   priceHistory = [],
   fallbackProducts = DEFAULT_PRODUCTS
 ) {
-  const baseList =
-    Array.isArray(fallbackProducts) && fallbackProducts.length > 0
-      ? fallbackProducts
-      : DEFAULT_PRODUCTS;
+  const baseList = sanitizeCatalogProducts(fallbackProducts);
   return baseList.map((base, idx) => {
     const resolved = resolvePriceForDate(base.name, txDate, priceHistory, baseList);
     return {
       ...(resolved || base),
-      order: base.order ?? idx + 1
+      order: idx + 1
     };
   });
 }

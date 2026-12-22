@@ -1554,7 +1554,7 @@
             Referensi Harga Aktif (<span x-text="formatIndonesianFullDate(stickyDate)"></span>)
           </h2>
           <p class="text-xs text-slate-600 dark:text-slate-400">
-            Menampilkan harga jual &amp; modal sesuai <code>Tanggal Berlaku</code> terdekat &le; tanggal dipilih dari <code>Referensi_Harga!A3:K</code>.
+            <strong>Telur (H+1):</strong> nota masuk tanggal <code>X</code> berlaku mulai <code>X+1</code> dari <code>Referensi_Harga!A3:K</code>. Rumus otomatis: <code>SK</code> (≤32rb→39rb, ≥34rb→+8rb), <code>K/S</code> (+5rb), <code>B</code> (+9rb). <strong>Tahu:</strong> harga tetap di aplikasi (<code>K/B/KO</code> 9k/10k, <code>G</code> 0/10k).
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -1582,16 +1582,22 @@
           <div class="rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
             <div class="flex flex-wrap items-center justify-between gap-1.5">
               <span class="text-base font-black text-slate-900 dark:text-white" x-text="item.name"></span>
-              <div class="flex items-center gap-1">
+              <div class="flex flex-wrap items-center gap-1">
                 <span
                   x-show="item.isWeightedAverage"
                   class="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900 dark:bg-amber-500/20 dark:text-amber-300"
                   x-text="'W.Avg (' + item.sourceCount + ' nota)'"
                 ></span>
                 <span
-                  x-show="item.tanggalBerlaku"
+                  x-show="item.isFixedTahu"
+                  class="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-300"
+                >
+                  Tetap (App)
+                </span>
+                <span
+                  x-show="!item.isFixedTahu && item.tanggalBerlaku"
                   class="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-600 dark:bg-[#232838] dark:text-slate-300"
-                  x-text="item.tanggalBerlaku"
+                  x-text="'Nota ' + item.tanggalBerlaku"
                 ></span>
                 <span
                   class="rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase"
@@ -1611,7 +1617,25 @@
               </div>
               <div class="flex justify-between text-slate-500 dark:text-slate-400">
                 <span x-text="item.jenis === 'Tahu' ? 'Modal / Bungkus:' : 'Modal / Rak:'"></span>
-                <span class="font-mono" x-text="formatRupiah(item.modalRakBks)"></span>
+                <span class="font-mono font-bold text-slate-800 dark:text-slate-200" x-text="formatRupiah(item.modalRakBks)"></span>
+              </div>
+              <div x-show="item.jenis === 'Telur'" class="flex justify-between text-slate-500 dark:text-slate-400">
+                <span>Modal / Butir:</span>
+                <span class="font-mono" x-text="formatRupiah(item.modalButir)"></span>
+              </div>
+              <div class="flex justify-between text-emerald-700 dark:text-emerald-400">
+                <span x-text="item.jenis === 'Tahu' ? 'Laba / Bungkus:' : 'Laba / Rak:'"></span>
+                <strong class="font-mono" x-text="formatRupiah((item.jualRakBks || 0) - (item.modalRakBks || 0))"></strong>
+              </div>
+              <div x-show="!item.isFixedTahu && item.effectiveFrom" class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[10px] font-semibold text-indigo-700 dark:border-[#242838] dark:text-[#9db7f5]">
+                <span>Berlaku mulai (H+1): <strong class="font-mono" x-text="item.effectiveFrom"></strong></span>
+                <button
+                  type="button"
+                  @click="openEditPriceModal(item)"
+                  class="rounded-lg border border-blue-300 bg-blue-50 px-2.5 py-1 text-[11px] font-black text-blue-800 hover:bg-blue-100 dark:border-[#324a7d] dark:bg-[#1d2538] dark:text-[#b8ccf8]"
+                >
+                  ✏️ Edit Harga
+                </button>
               </div>
             </div>
           </div>
@@ -1673,10 +1697,18 @@
                 <span x-show="rh.qtyRak > 0" class="rounded bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-800 dark:bg-[#2a3859] dark:text-[#b8ccf8]" x-text="rh.qtyRak + ' ' + (rh.satuan || 'Rak')"></span>
                 <span x-show="rh.nota" class="text-[11px] text-slate-500 dark:text-slate-400" x-text="'Nota ' + rh.nota"></span>
               </div>
-              <div class="font-mono text-[11px] font-bold text-slate-700 dark:text-slate-300">
+              <div class="flex items-center gap-2 font-mono text-[11px] font-bold text-slate-700 dark:text-slate-300">
                 <span x-text="'Modal ' + formatRupiah(rh.modalRakBks)"></span>
-                <span class="mx-1 text-slate-400">·</span>
+                <span class="text-slate-400">·</span>
                 <span class="text-blue-700 dark:text-[#9db7f5]" x-text="'Jual ' + formatRupiah(rh.jualRakBks) + (rh.jualButir > 0 ? ' (' + formatRupiah(rh.jualButir) + '/btr)' : '')"></span>
+                <button
+                  type="button"
+                  @click="openEditPriceModal(rh)"
+                  class="rounded-md bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-800 hover:bg-blue-100 dark:bg-[#232838] dark:text-slate-200"
+                  title="Edit baris harga ini di Sheets"
+                >
+                  ✏️
+                </button>
               </div>
             </div>
           </template>
@@ -4619,6 +4651,125 @@
         >
           <span x-text="editingStockId ? '💾 Update Catatan Stok' : '✅ Simpan Catatan Stok'"></span>
         </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL EDIT HARGA & MODAL TELUR ==================== -->
+    <div
+      x-show="showEditPriceModal"
+      x-cloak
+      class="fixed inset-0 z-[56] flex items-center justify-center bg-black/60 p-4 dark:bg-black/75"
+    >
+      <div
+        @click.outside="showEditPriceModal = false"
+        class="max-h-[94vh] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-300 bg-white p-5 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
+      >
+        <div class="mb-3 flex items-start justify-between gap-2">
+          <div>
+            <h3 class="text-lg font-black text-slate-900 dark:text-white">
+              ✏️ Edit Harga <span x-text="editPriceForm.sku"></span>
+            </h3>
+            <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Nota <strong class="font-mono" x-text="editPriceForm.tanggalBerlaku"></strong>
+              <span x-show="editPriceForm.nota" x-text="' · #' + editPriceForm.nota"></span>
+              <span x-show="editPriceForm.rowNumber > 0" x-text="' · Baris ' + editPriceForm.rowNumber"></span>
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="showEditPriceModal = false"
+            class="min-h-[38px] min-w-[38px] rounded-xl bg-slate-100 text-sm font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+              Harga Modal / Rak (Rp)
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="500"
+              inputmode="numeric"
+              x-model.number="editPriceForm.modalRakBks"
+              class="min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 font-mono text-lg font-black text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+            />
+          </div>
+
+          <div>
+            <div class="mb-1 flex items-center justify-between gap-2">
+              <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                Harga Jual / Rak (Rp)
+              </label>
+              <button
+                type="button"
+                @click="applyAutoPriceToEditForm()"
+                class="rounded-lg bg-indigo-100 px-2.5 py-0.5 text-[11px] font-black text-indigo-800 hover:bg-indigo-200 dark:bg-[#2a3859] dark:text-[#dbe7ff]"
+              >
+                🧮 Hitung Otomatis
+              </button>
+            </div>
+            <input
+              type="number"
+              min="0"
+              step="500"
+              inputmode="numeric"
+              x-model.number="editPriceForm.jualRakBks"
+              @input="onEditPriceJualRakChanged()"
+              class="min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 font-mono text-lg font-black text-blue-700 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-[#9db7f5]"
+            />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                Jual / Butir (Rp)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="100"
+                inputmode="numeric"
+                x-model.number="editPriceForm.jualButir"
+                class="min-h-[44px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3 font-mono text-base font-black text-slate-900 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+              />
+            </div>
+            <div class="flex flex-col justify-end">
+              <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-center dark:border-emerald-500/30 dark:bg-emerald-950/25">
+                <div class="text-[10px] font-extrabold uppercase text-emerald-700 dark:text-emerald-300">Laba / Rak</div>
+                <div class="font-mono text-base font-black text-emerald-800 dark:text-emerald-300" x-text="formatRupiah((editPriceForm.jualRakBks || 0) - (editPriceForm.modalRakBks || 0))"></div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+              Catatan / Keterangan (Opsional)
+            </label>
+            <input
+              type="text"
+              x-model="editPriceForm.keterangan"
+              placeholder="Mis. Koreksi harga pagi hari"
+              class="min-h-[42px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-bold text-slate-900 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+            />
+          </div>
+
+          <p class="rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+            Saat online, perubahan ini langsung menimpa kolom <code>E:H</code> di <code>Referensi_Harga</code> sebagai angka statis (aman, tidak merusak rumus lain).
+          </p>
+
+          <button
+            type="button"
+            @click="saveEditedPriceEntry()"
+            :disabled="isSavingPriceEdit"
+            class="min-h-[52px] w-full rounded-2xl bg-blue-600 px-4 text-sm font-black text-white shadow-lg hover:bg-blue-700 disabled:opacity-60 dark:bg-[#b8ccf8] dark:text-[#172554]"
+          >
+            <span x-text="isSavingPriceEdit ? '⏳ Menyimpan ke Sheets...' : (isOnline ? '💾 Simpan & Update ke Sheets' : '💾 Simpan Lokal (Offline)')"></span>
+          </button>
         </div>
       </div>
     </div>

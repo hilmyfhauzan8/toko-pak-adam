@@ -511,6 +511,15 @@ function botHandleHarga_(ss, itemQuery) {
   const shRef = ss.getSheetByName("Referensi_Harga");
   if (!shRef) return "❌ Tab Referensi_Harga tidak ditemukan.";
 
+  const q = itemQuery.toLowerCase();
+  if (q.includes("tahu")) {
+    return [
+      "🏷️ *HARGA TETAP TAHU (DEFAULT APLIKASI)*\n",
+      "• *Tahu (K)*, *Tahu (B)*, *Tahu (KO)*: Jual Rp10.000/bks | Modal Rp9.000/bks",
+      "• *Tahu (G)*: Jual Rp10.000/bks | Modal Rp0 (Laba 100%)"
+    ].join("\n");
+  }
+
   const tz = ss.getSpreadsheetTimeZone();
   const maxRow = Math.max(shRef.getLastRow(), 3);
   const rawRows = shRef.getRange(3, 1, maxRow - 2, 11).getValues();
@@ -519,7 +528,7 @@ function botHandleHarga_(ss, itemQuery) {
   for (let i = 0; i < rawRows.length; i++) {
     const r = rawRows[i];
     const nama = String(r[2] || "").trim();
-    if (!nama) continue;
+    if (!nama || nama.toLowerCase().includes("tahu")) continue;
     const tglIso = r[1] instanceof Date
       ? Utilities.formatDate(r[1], tz, "yyyy-MM-dd")
       : String(r[1] || "").trim();
@@ -536,25 +545,17 @@ function botHandleHarga_(ss, itemQuery) {
   }
 
   const rows = Object.keys(latestBySku).map(k => latestBySku[k]);
-  const q = itemQuery.toLowerCase();
   const filtered = q ? rows.filter(r => r.nama.toLowerCase().includes(q)) : rows;
 
   if (filtered.length === 0) {
-    return `❌ Barang *"${itemQuery}"* tidak ada di Referensi_Harga.`;
+    return `❌ Barang *"${itemQuery}"* tidak ada di Referensi_Harga (Telur).`;
   }
 
-  let lines = ["🏷️ *DAFTAR HARGA & MODAL TERBARU*\n"];
+  let lines = ["🏷️ *DAFTAR HARGA & MODAL TELUR TERBARU*\n"];
   filtered.forEach(r => {
-    const nama = r.nama;
-    if (nama.toLowerCase().includes("telur")) {
-      lines.push(
-        `• *${nama}* (${r.tglIso}): Jual ${formatRupiah_(r.jualRak)}/rak (${formatRupiah_(r.jualBtr)}/btr) | Modal ${formatRupiah_(r.modalRak)}/rak`
-      );
-    } else {
-      lines.push(
-        `• *${nama}* (${r.tglIso}): Jual ${formatRupiah_(r.jualRak)}/bks | Modal ${formatRupiah_(r.modalRak)}/bks`
-      );
-    }
+    lines.push(
+      `• *${r.nama}* (Nota ${r.tglIso}): Jual ${formatRupiah_(r.jualRak)}/rak (${formatRupiah_(r.jualBtr)}/btr) | Modal ${formatRupiah_(r.modalRak)}/rak`
+    );
   });
   return lines.join("\n");
 }

@@ -87,7 +87,8 @@ import {
   uploadPendingStockBatches,
   uploadPendingSetoranBatches,
   uploadPendingPengeluaranBatches,
-  uploadPendingPriceHistoryBatches
+  uploadPendingPriceHistoryBatches,
+  updatePriceEntryOnSheets
 } from "./lib/sync.js";
 import {
   PENGELUARAN_CATEGORIES,
@@ -106,7 +107,7 @@ import {
 import {
   DEFAULT_CELENGAN_TAHU,
   DEFAULT_TAHU_SUPPLIERS,
-  getModalTahuFromProducts,
+  HARGA_MODAL_TAHU,
   getDailySoldBreakdown,
   calculateSetoranTahu,
   buildSetoranReportText,
@@ -246,6 +247,19 @@ function kasirApp() {
     stockLogTab: "pending", // "pending" | "synced"
     stockTypeFilter: "all", // "all" | "Telur" | "Tahu"
     showStockModal: false,
+    showEditPriceModal: false,
+    isSavingPriceEdit: false,
+    editPriceForm: {
+      rowNumber: 0,
+      sku: "Telur (SK)",
+      tanggalBerlaku: getTodayDateString(),
+      nota: "",
+      qtyRak: 0,
+      modalRakBks: 0,
+      jualRakBks: 0,
+      jualButir: 0,
+      keterangan: ""
+    },
     stockModalMode: "single", // "single" | "sortir"
     editingStockId: null,
     editingPriceId: null,
@@ -424,7 +438,9 @@ function kasirApp() {
         getAllTransactions()
       ]);
       this.products = products.length > 0 ? products : [...DEFAULT_PRODUCTS];
-      this.priceHistory = priceHistory;
+      this.priceHistory = priceHistory.filter(
+        (h) => h && !isTahuItemName(h.sku || h.name)
+      );
       this.priceHistoryLogs = priceHistoryLogs;
       this.customers = customers;
       this.customerProfiles = customerProfiles;
@@ -488,6 +504,7 @@ function kasirApp() {
 
     get recentPriceHistoryDisplay() {
       return [...this.combinedPriceHistory]
+        .filter((h) => h && !isTahuItemName(h.sku || h.name))
         .sort((a, b) =>
           String(b.tanggalBerlaku || "").localeCompare(
             String(a.tanggalBerlaku || "")
@@ -1046,7 +1063,7 @@ function kasirApp() {
     },
 
     get modalTahuPerBks() {
-      return getModalTahuFromProducts(this.productsForStickyDate);
+      return HARGA_MODAL_TAHU;
     },
 
     get setoranCalculation() {
@@ -1820,6 +1837,12 @@ function kasirApp() {
         }
         return;
       }
+      if (this.showEditPriceModal) {
+        if (e.key === "Escape") {
+          this.showEditPriceModal = false;
+        }
+        return;
+      }
       if (this.showStockModal) {
         if (e.key === "Escape") {
           this.showStockModal = false;
@@ -2395,6 +2418,127 @@ function kasirApp() {
           this.showToast(`${count} riwayat terkirim dibersihkan.`, "info");
         }
       });
+    },
+
+    // --- Edit Harga Telur Langsung dari Tab Harga -> Referensi_Harga!A:K ---
+    openEditPriceModal(item) {
+      if (!item || isTahuItemName(item.name || item.sku)) return;
+      const sku = item.sku || item.name;
+      const modalRak = Math.round(Number(item.modalRakBks) || 0);
+      const jualRak = Math.round(Number(item.jualRakBks) || 0);
+      const jualButir =
+        Math.round(Number(item.jualButir) || 0) ||
+        Math.ceil(jualRak / 30 / 100) * 100;
+      const dateStr =
+        item.tanggalBerlaku && /^\d{4}-\d{2}-\d{2}$/.test(item.tanggalBerlaku)
+          ? item.tanggalBerlaku
+          : this.stickyDate;
+
+      this.editPriceForm = {
+        rowNumber: Number(item.rowNumber) || 0,
+        sku,
+        tanggalBerlaku: dateStr,
+        nota: String(item.nota || "").trim(),
+        qtyRak: Number(item.qtyRak ?? item.totalQtyRak) || 0,
+        modalRakBks: modalRak,
+        jualRakBks: jualRak,
+        jualButir,
+        keterangan: String(item.keterangan || "").trim()
+      };
+      this.showEditPriceModal = true;
+    },
+
+    onEditPriceJualRakChanged() {
+      const jualRak = Math.max(0, Math.round(Number(this.editPriceForm.jualRakBks) || 0));
+      this.editPriceForm.jualButir =
+        jualRak > 0 ? Math.ceil(jualRak / 30 / 100) * 100 : 0;
+    },
+
+    applyAutoPriceToEditForm() {
+      const auto = computeAutoTelurPrices(
+        this.editPriceForm.sku,
+        this.editPriceForm.modalRakBks,
+        null,
+        this.products
+      );
+      this.editPriceForm.jualRakBks = auto.jualRakBks;
+      this.editPriceForm.jualButir = auto.jualButir;
+    },
+
+    async saveEditedPriceEntry() {
+      const f = this.editPriceForm;
+      const modalRak = Math.round(Number(f.modalRakBks) || 0);
+      const jualRak = Math.round(Number(f.jualRakBks) || 0);
+      const jualButir =
+        Math.round(Number(f.jualButir) || 0) ||
+        Math.ceil(jualRak / 30 / 100) * 100;
+
+      if (jualRak <= 0 || modalRak < 0) {
+        this.showToast("Harga jual wajib > Rp0 dan modal tidak boleh negatif.", "warning");
+        return;
+      }
+
+      const canPushDirect =
+        this.isOnline && String(this.settingsForm.appsScriptUrl || "").trim() !== "";
+
+      if (canPushDirect) {
+        this.isSavingPriceEdit = true;
+        try {
+          const res = await updatePriceEntryOnSheets({
+            url: this.settingsForm.appsScriptUrl,
+            syncKey: this.settingsForm.syncKey,
+            entry: {
+              ...f,
+              modalRakBks: modalRak,
+              jualRakBks: jualRak,
+              jualButir
+            }
+          });
+          if (Array.isArray(res.priceHistory)) {
+            await replacePriceHistory(res.priceHistory);
+          }
+          if (Array.isArray(res.products) && res.products.length > 0) {
+            await replaceProducts(res.products);
+          }
+          await this.loadAllFromDb();
+          this.showEditPriceModal = false;
+          this.showToast(
+            `Harga ${f.sku} (Nota ${f.tanggalBerlaku}) langsung diperbarui di Referensi_Harga baris ${res.updatedRow}!`,
+            "success"
+          );
+          return;
+        } catch (err) {
+          this.showToast(
+            `Gagal update langsung (${err.message}). Menyimpan ke antrean lokal...`,
+            "warning"
+          );
+        } finally {
+          this.isSavingPriceEdit = false;
+        }
+      }
+
+      // Fallback offline: simpan ke antrean priceHistoryLogs lokal
+      try {
+        const entry = buildPriceHistoryEntry({
+          tanggalBerlaku: f.tanggalBerlaku || this.stickyDate,
+          sku: f.sku,
+          qtyRak: Number(f.qtyRak) || 0,
+          modalRakBks: modalRak,
+          overrideJualRak: jualRak,
+          nota: f.nota || "Edit Manual PWA",
+          keterangan: f.keterangan || "Edit dari tab Harga PWA"
+        });
+        entry.jualButir = jualButir;
+        await addPriceHistoryLog(entry);
+        await this.loadAllFromDb();
+        this.showEditPriceModal = false;
+        this.showToast(
+          `Perubahan harga ${f.sku} disimpan lokal (offline). Tekan Update ke Sheets saat online.`,
+          "info"
+        );
+      } catch (err) {
+        this.showToast(err.message || "Gagal menyimpan perubahan harga.", "error");
+      }
     },
 
     // --- Stock Management Actions (Stok_Telur, Stok_Tahu, Sortir Nota, & Modal Baru Referensi_Harga) ---

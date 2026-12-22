@@ -147,6 +147,10 @@ function pwaHandleRequest_(payload) {
     return pwaJsonResponse_(pwaBatchUploadPriceHistory_(ss, payload.priceHistoryLogs));
   }
 
+  if (action === "update_price_entry") {
+    return pwaJsonResponse_(pwaUpdatePriceEntry_(ss, payload.entry));
+  }
+
   if (action === "inspect_sheet") {
     return pwaJsonResponse_(pwaInspectSheet_(ss, payload));
   }
@@ -541,15 +545,17 @@ function pwaReadPriceHistory_(shRef, tz) {
     if (!sku) continue;
 
     const isTahu = sku.toLowerCase().indexOf("tahu") !== -1;
-    const satuan = String(r[3] || "").trim() || (isTahu ? "Bungkus" : "Rak");
+    // Item Tahu memakai harga tetap langsung di aplikasi PWA, tidak ditarik dari Referensi_Harga
+    if (isTahu) continue;
+    const satuan = String(r[3] || "").trim() || "Rak";
     const jualRakBks = Math.round(Number(r[4]) || 0);
     const modalRakBks = Math.round(Number(r[6]) || 0);
     let jualButir = Math.round(Number(r[5]) || 0);
-    if (!isTahu && jualButir === 0 && jualRakBks > 0) {
+    if (jualButir === 0 && jualRakBks > 0) {
       jualButir = Math.ceil((jualRakBks / 30) / 100) * 100;
     }
     let modalButir = Number(r[7]) || 0;
-    if (!isTahu && modalButir === 0 && modalRakBks > 0) {
+    if (modalButir === 0 && modalRakBks > 0) {
       modalButir = Math.round((modalRakBks / 30) * 100) / 100;
     }
 
@@ -560,9 +566,9 @@ function pwaReadPriceHistory_(shRef, tz) {
       sku: sku,
       satuan: satuan,
       jualRakBks: jualRakBks,
-      jualButir: isTahu ? 0 : jualButir,
+      jualButir: jualButir,
       modalRakBks: modalRakBks,
-      modalButir: isTahu ? 0 : modalButir,
+      modalButir: modalButir,
       qtyRak: Number(r[8]) || 0,
       nota: String(r[9] || "").trim(),
       keterangan: String(r[10] || "").trim()
@@ -580,50 +586,40 @@ function pwaReadPriceHistory_(shRef, tz) {
 }
 
 /**
- * Ambil snapshot 9 SKU terbaru (compatibility field `products`) dari priceHistory,
- * menggunakan Weighted Average Cost bila ada beberapa nota pada tanggal berlaku terbaru.
+ * Ambil snapshot 9 SKU terbaru (compatibility field `products`):
+ * - 5 SKU Telur dari riwayat Referensi_Harga!A3:K (Weighted Average bila >1 nota pada tanggal terbaru)
+ * - 4 SKU Tahu selalu memakai harga tetap (K/B/KO modal 9k jual 10k; G modal 0 jual 10k)
  */
 function pwaResolveProductsFromPriceHistory_(priceHistory) {
-  const canonicalOrder = [
+  const telurOrder = [
     "Telur (SK)",
     "Telur (K)",
     "Telur (S)",
     "Telur (B)",
-    "Telur (P)",
-    "Tahu (K)",
-    "Tahu (B)",
-    "Tahu (KO)",
-    "Tahu (G)"
+    "Telur (P)"
   ];
+  const fixedTahu = [
+    { name: "Tahu (K)", jualRakBks: 10000, jualButir: 0, modalRakBks: 9000, modalButir: 0, jenis: "Tahu" },
+    { name: "Tahu (B)", jualRakBks: 10000, jualButir: 0, modalRakBks: 9000, modalButir: 0, jenis: "Tahu" },
+    { name: "Tahu (KO)", jualRakBks: 10000, jualButir: 0, modalRakBks: 9000, modalButir: 0, jenis: "Tahu" },
+    { name: "Tahu (G)", jualRakBks: 10000, jualButir: 0, modalRakBks: 0, modalButir: 0, jenis: "Tahu" }
+  ];
+
   const bySku = {};
   for (let i = 0; i < (priceHistory || []).length; i++) {
     const h = priceHistory[i];
     if (!h || !h.sku) continue;
+    if (String(h.sku).toLowerCase().indexOf("tahu") !== -1) continue;
     if (!bySku[h.sku]) bySku[h.sku] = [];
     bySku[h.sku].push(h);
   }
 
-  const orderedSkus = [];
-  const seen = {};
-  for (let i = 0; i < canonicalOrder.length; i++) {
-    const s = canonicalOrder[i];
-    if (bySku[s] && !seen[s]) {
-      seen[s] = true;
-      orderedSkus.push(s);
-    }
-  }
-  for (let i = 0; i < (priceHistory || []).length; i++) {
-    const s = priceHistory[i].sku;
-    if (s && !seen[s]) {
-      seen[s] = true;
-      orderedSkus.push(s);
-    }
-  }
-
   const products = [];
-  for (let i = 0; i < orderedSkus.length; i++) {
-    const sku = orderedSkus[i];
+  for (let i = 0; i < telurOrder.length; i++) {
+    const sku = telurOrder[i];
     const entries = bySku[sku];
+    if (!entries || entries.length === 0) continue;
+
     let maxDate = entries[0].tanggalBerlaku;
     for (let j = 1; j < entries.length; j++) {
       if (entries[j].tanggalBerlaku > maxDate) {
@@ -637,9 +633,7 @@ function pwaResolveProductsFromPriceHistory_(priceHistory) {
       }
     }
 
-    const isTahu = sku.toLowerCase().indexOf("tahu") !== -1;
     const lastEntry = latestGroup[latestGroup.length - 1];
-
     let totalQty = 0;
     let totalWeightedModal = 0;
     for (let j = 0; j < latestGroup.length; j++) {
@@ -653,16 +647,20 @@ function pwaResolveProductsFromPriceHistory_(priceHistory) {
       totalQty > 0
         ? Math.round(totalWeightedModal / totalQty)
         : Math.round(Number(lastEntry.modalRakBks) || 0);
-    const modalButir = isTahu ? 0 : Math.round((modalRakBks / 30) * 100) / 100;
+    const modalButir = Math.round((modalRakBks / 30) * 100) / 100;
 
     products.push({
       name: sku,
       jualRakBks: Math.round(Number(lastEntry.jualRakBks) || 0),
-      jualButir: isTahu ? 0 : Math.round(Number(lastEntry.jualButir) || 0),
+      jualButir: Math.round(Number(lastEntry.jualButir) || 0),
       modalRakBks: modalRakBks,
       modalButir: modalButir,
-      jenis: isTahu ? "Tahu" : "Telur"
+      jenis: "Telur"
     });
+  }
+
+  for (let i = 0; i < fixedTahu.length; i++) {
+    products.push(fixedTahu[i]);
   }
   return products;
 }
@@ -748,6 +746,11 @@ function pwaBatchUploadPriceHistory_(ss, priceHistoryLogs) {
         continue;
       }
 
+      if (sku.toLowerCase().indexOf("tahu") !== -1) {
+        skippedErrors.push({ client_price_id: id, reason: "Item Tahu memakai harga tetap di aplikasi, tidak masuk Referensi_Harga" });
+        continue;
+      }
+
       const compKey =
         dateIso + "|" + sku.toLowerCase() + "|" + modalRak + "|" + qtyRak + "|" + nota.toLowerCase();
       if (existingCompositeKeys[compKey]) {
@@ -757,21 +760,22 @@ function pwaBatchUploadPriceHistory_(ss, priceHistoryLogs) {
 
       const rowNum = lastFilledRow + 1 + rowsAK.length;
       maxNo++;
-      const isTahu = sku.toLowerCase().indexOf("tahu") !== -1;
-      const satuan = String(item.satuan || "").trim() || (isTahu ? "Bungkus" : "Rak");
+      const satuan = String(item.satuan || "").trim() || "Rak";
       const overrideJual = Math.round(Number(item.overrideJualRak) || 0);
 
       let colEValue = Math.round(Number(item.jualRakBks) || 0);
       if (overrideJual > 0) {
         colEValue = overrideJual;
+      } else if (sku === "Telur (SK)") {
+        colEValue = "=IF(G" + rowNum + "<=32000,39000,G" + rowNum + "+8000)";
       } else if (sku === "Telur (B)") {
         colEValue = "=G" + rowNum + "+9000";
-      } else if (sku === "Telur (SK)" || sku === "Telur (K)" || sku === "Telur (S)") {
+      } else if (sku === "Telur (K)" || sku === "Telur (S)") {
         colEValue = "=G" + rowNum + "+5000";
       }
 
-      const colFValue = isTahu ? 0 : "=ROUNDUP(E" + rowNum + "/30,-2)";
-      const colHValue = isTahu ? 0 : "=IFERROR(ROUND(G" + rowNum + "/30,2),0)";
+      const colFValue = "=ROUNDUP(E" + rowNum + "/30,-2)";
+      const colHValue = "=IFERROR(ROUND(G" + rowNum + "/30,2),0)";
 
       rowsAK.push([
         maxNo,
@@ -811,6 +815,145 @@ function pwaBatchUploadPriceHistory_(ss, priceHistoryLogs) {
       insertedIds: insertedIds,
       duplicateIds: duplicateIds,
       skippedErrors: skippedErrors
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Edit langsung harga jual & modal 1 baris Telur di Referensi_Harga!A3:K dari tab Harga PWA.
+ * Menimpa nilai rumus per baris dengan angka statis aman (tidak ada ARRAYFORMULA di kolom E:H).
+ */
+function pwaUpdatePriceEntry_(ss, entry) {
+  if (!entry || typeof entry !== "object") {
+    return { ok: false, error: "Data edit harga kosong." };
+  }
+
+  const sku = String(entry.sku || "").trim();
+  const dateIso = String(entry.tanggalBerlaku || "").trim();
+  const modalRak = Math.round(Number(entry.modalRakBks) || 0);
+  const jualRak = Math.round(Number(entry.jualRakBks) || 0);
+  const jualButir =
+    Math.round(Number(entry.jualButir) || 0) ||
+    Math.ceil(jualRak / 30 / 100) * 100;
+  const modalButir = Math.round((modalRak / 30) * 100) / 100;
+  const nota = String(entry.nota || "").trim();
+  const qtyRak = Math.max(0, Math.round((Number(entry.qtyRak) || 0) * 100) / 100);
+  const keterangan = String(entry.keterangan || "").trim();
+  const reqRowNum = Math.round(Number(entry.rowNumber) || 0);
+
+  if (!sku || sku.toLowerCase().indexOf("tahu") !== -1) {
+    return { ok: false, error: "Hanya harga SKU Telur yang dapat diedit di Referensi_Harga." };
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) {
+    return { ok: false, error: "Format tanggal nota harus YYYY-MM-DD." };
+  }
+  if (jualRak <= 0 || modalRak < 0) {
+    return { ok: false, error: "Harga jual harus > 0 dan modal tidak boleh negatif." };
+  }
+
+  const shRef = ss.getSheetByName(PWA_CONFIG.REF_SHEET);
+  if (!shRef) {
+    return { ok: false, error: 'Tab "' + PWA_CONFIG.REF_SHEET + '" tidak ditemukan.' };
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(PWA_CONFIG.LOCK_TIMEOUT_MS);
+
+  try {
+    const tz = ss.getSpreadsheetTimeZone();
+    const startRow = PWA_CONFIG.START_ROW;
+    const sheetMaxRow = Math.max(shRef.getLastRow(), startRow);
+    const scanLen = sheetMaxRow - startRow + 1;
+    const existingRows = shRef.getRange(startRow, 1, scanLen, 11).getValues();
+
+    let lastFilledRow = startRow - 1;
+    let maxNo = 0;
+    let targetRow = 0;
+    let fallbackDateSkuRow = 0;
+
+    for (let i = 0; i < existingRows.length; i++) {
+      const r = existingRows[i];
+      const rowNum = startRow + i;
+      const rDate = pwaFormatIsoDate_(r[1], tz);
+      const rSku = String(r[2] || "").trim();
+      const rNota = String(r[9] || "").trim();
+
+      if (rDate !== "" || rSku !== "") {
+        lastFilledRow = rowNum;
+      }
+      const rowNo = Number(r[0]) || 0;
+      if (rowNo > maxNo) {
+        maxNo = rowNo;
+      }
+
+      if (rSku === sku && rDate === dateIso) {
+        fallbackDateSkuRow = rowNum;
+        if (reqRowNum >= startRow && rowNum === reqRowNum) {
+          targetRow = rowNum;
+        } else if (
+          targetRow === 0 &&
+          nota !== "" &&
+          rNota.replace(/^0+/, "") === nota.replace(/^0+/, "")
+        ) {
+          targetRow = rowNum;
+        }
+      }
+    }
+
+    if (targetRow === 0 && fallbackDateSkuRow > 0) {
+      targetRow = fallbackDateSkuRow;
+    }
+
+    let mode = "updated";
+    if (targetRow >= startRow) {
+      // Timpa kolom E:H dengan nilai statis aman (tidak merusak rumus lain)
+      shRef
+        .getRange(targetRow, 5, 1, 4)
+        .setValues([[jualRak, jualButir, modalRak, modalButir]]);
+      if (keterangan !== "") {
+        shRef.getRange(targetRow, 11).setValue(keterangan);
+      }
+    } else {
+      mode = "inserted";
+      targetRow = lastFilledRow + 1;
+      maxNo++;
+      shRef.getRange(targetRow, 1, 1, 11).setValues([[
+        maxNo,
+        pwaParseIsoDate_(dateIso),
+        sku,
+        "Rak",
+        jualRak,
+        jualButir,
+        modalRak,
+        modalButir,
+        qtyRak,
+        nota || "Edit Manual PWA",
+        keterangan || "Edit dari tab Harga PWA"
+      ]]);
+      const rngDate = shRef.getRange(targetRow, 2, 1, 1);
+      if (typeof rngDate.setNumberFormat === "function") {
+        rngDate.setNumberFormat("yyyy-mm-dd");
+      }
+    }
+
+    const rngMoney = shRef.getRange(targetRow, 5, 1, 4);
+    if (typeof rngMoney.setNumberFormat === "function") {
+      rngMoney.setNumberFormat("#,##0");
+    }
+
+    SpreadsheetApp.flush();
+
+    const priceHistory = pwaReadPriceHistory_(shRef, tz);
+    const products = pwaResolveProductsFromPriceHistory_(priceHistory);
+
+    return {
+      ok: true,
+      mode: mode,
+      updatedRow: targetRow,
+      priceHistory: priceHistory,
+      products: products
     };
   } finally {
     lock.releaseLock();
