@@ -1,4 +1,6 @@
 import Alpine from "alpinejs";
+import Swiper from "swiper";
+import "swiper/css";
 import "./style.css";
 import {
   DEFAULT_PRODUCTS,
@@ -199,16 +201,7 @@ function kasirApp() {
     editingTxId: null,
     editingTxCategory: null,
     editTxDate: getTodayDateString(),
-    tabSwipeTouch: null,
-    tabSwipe: {
-      active: false,
-      animating: false,
-      dir: 0,
-      target: null,
-      dx: 0,
-      stageWidth: 0,
-      timer: null
-    },
+    tabSwiper: null,
     selectedProductName: "Telur (K)",
     lastDualProductName: "Telur (P)",
     cartItems: [], // [{ productName, qty, isPriceOverridden, finalTotalOverride }]
@@ -449,6 +442,64 @@ function kasirApp() {
       this.expenseForm.expenseDate = this.stickyDate;
 
       this.isReady = true;
+
+      this.$nextTick(() => {
+        this.initTabSwiper();
+      });
+    },
+
+    initTabSwiper() {
+      const el = this.$refs?.tabSwiperEl;
+      if (!el || this.tabSwiper) return;
+      const order = [
+        "kasir",
+        "riwayat",
+        "hutang",
+        "stok",
+        "inventori",
+        "pengeluaran",
+        "pelanggan"
+      ];
+      this.tabSwiper = new Swiper(el, {
+        initialSlide: Math.max(0, order.indexOf(this.activeScreen)),
+        slidesPerView: 1,
+        spaceBetween: 0,
+        speed: 280,
+        autoHeight: true,
+        threshold: 12,
+        touchAngle: 35,
+        resistanceRatio: 0.55,
+        touchStartPreventDefault: false,
+        noSwiping: true,
+        noSwipingSelector: "input, textarea, select, [data-no-swipe]",
+        observer: true,
+        observeParents: true,
+        on: {
+          slideChange: (sw) => {
+            const next = order[sw.activeIndex];
+            if (
+              next &&
+              this.activeScreen !== "setoran" &&
+              this.activeScreen !== next
+            ) {
+              this.activeScreen = next;
+            }
+          }
+        }
+      });
+
+      this.$watch("activeScreen", (val) => {
+        const idx = order.indexOf(val);
+        if (idx >= 0 && this.tabSwiper) {
+          if (this.tabSwiper.activeIndex !== idx) {
+            this.tabSwiper.slideTo(idx, 260);
+          }
+          this.$nextTick(() => {
+            this.tabSwiper?.update();
+            this.tabSwiper?.updateAutoHeight(200);
+          });
+        }
+      });
     },
 
     async loadAllFromDb() {
@@ -2233,208 +2284,6 @@ function kasirApp() {
         `Bonus Telur (${f.sku} ${qty} btr) untuk ${f.customerName} dikonfirmasi: Pengeluaran ${formatRupiah(amount)}, Stok & Loyalitas tersinkron.`,
         "success"
       );
-    },
-
-    tabPaneShow(name) {
-      return (
-        this.activeScreen === name ||
-        (this.tabSwipe.active && this.tabSwipe.target === name)
-      );
-    },
-
-    tabPaneStyle(name) {
-      if (!this.tabSwipe.active) return "";
-      const transition = this.tabSwipe.animating
-        ? "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)"
-        : "none";
-      const width =
-        this.tabSwipe.stageWidth ||
-        this.$refs?.tabStage?.clientWidth ||
-        window.innerWidth ||
-        800;
-      if (name === this.activeScreen) {
-        return `transform: translate3d(${this.tabSwipe.dx}px, 0, 0); transition: ${transition}; will-change: transform;`;
-      }
-      if (name === this.tabSwipe.target) {
-        const basePx = this.tabSwipe.dir < 0 ? width : -width;
-        const offsetPx = basePx + this.tabSwipe.dx;
-        return `position: absolute; top: 0; left: 0; right: 0; transform: translate3d(${offsetPx}px, 0, 0); transition: ${transition}; will-change: transform;`;
-      }
-      return "";
-    },
-
-    onTabTouchStart(e) {
-      if (this.tabSwipe.animating && this.tabSwipe.timer) {
-        clearTimeout(this.tabSwipe.timer);
-        this.tabSwipe = {
-          active: false,
-          animating: false,
-          dir: 0,
-          target: null,
-          dx: 0,
-          stageWidth: 0,
-          timer: null
-        };
-      }
-      if (!e || !e.touches || e.touches.length !== 1) {
-        this.tabSwipeTouch = null;
-        return;
-      }
-      if (
-        this.activeScreen === "setoran" ||
-        this.showConfirmModal ||
-        this.showQrisModal ||
-        this.showCustomerDetailModal ||
-        this.showBonusTelurModal ||
-        this.showStockModal ||
-        this.showSortirModal ||
-        this.showSetoranModal ||
-        this.showPriceEditModal ||
-        this.showHistoryDetailModal ||
-        this.showMenuDrawer ||
-        this.showDualProductModal ||
-        this.showCustomerModal ||
-        this.showAddCustomerModal ||
-        this.showSettlePaymentModal ||
-        this.showEditPriceModal ||
-        this.showSettingsModal ||
-        this.showBackupModal ||
-        this.confirmDialog?.open
-      ) {
-        this.tabSwipeTouch = null;
-        return;
-      }
-      const target = e.target;
-      if (target && target.closest("input, textarea, select")) {
-        this.tabSwipeTouch = null;
-        return;
-      }
-      let el = target;
-      while (el && el !== document.body) {
-        if (el.scrollWidth > el.clientWidth + 6) {
-          const style = window.getComputedStyle(el);
-          if (style.overflowX === "auto" || style.overflowX === "scroll") {
-            this.tabSwipeTouch = null;
-            return;
-          }
-        }
-        el = el.parentElement;
-      }
-      const t = e.touches[0];
-      this.tabSwipeTouch = {
-        x: t.clientX,
-        y: t.clientY,
-        time: Date.now(),
-        locked: null
-      };
-    },
-
-    onTabTouchMove(e) {
-      if (!this.tabSwipeTouch || !e || !e.touches || e.touches.length !== 1) {
-        return;
-      }
-      const start = this.tabSwipeTouch;
-      const t = e.touches[0];
-      const dx = t.clientX - start.x;
-      const dy = t.clientY - start.y;
-
-      if (start.locked === null) {
-        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-        if (Math.abs(dy) * 1.15 >= Math.abs(dx)) {
-          this.tabSwipeTouch = null;
-          return;
-        }
-        const order = [
-          "kasir",
-          "riwayat",
-          "hutang",
-          "stok",
-          "inventori",
-          "pengeluaran",
-          "pelanggan"
-        ];
-        const idx = order.indexOf(this.activeScreen);
-        if (idx === -1) {
-          this.tabSwipeTouch = null;
-          return;
-        }
-        const dir = dx < 0 ? -1 : 1;
-        const nextIdx = dx < 0 ? idx + 1 : idx - 1;
-        if (nextIdx < 0 || nextIdx >= order.length) {
-          this.tabSwipeTouch = null;
-          return;
-        }
-        start.locked = "horizontal";
-        const stageWidth =
-          this.$refs?.tabStage?.clientWidth || window.innerWidth || 800;
-        this.tabSwipe = {
-          active: true,
-          animating: false,
-          dir,
-          target: order[nextIdx],
-          dx,
-          stageWidth,
-          timer: null
-        };
-      }
-
-      if (start.locked === "horizontal") {
-        // Batasi agar tidak menarik ke arah berlawanan melewati 0 saat drag
-        this.tabSwipe.dx =
-          this.tabSwipe.dir < 0 ? Math.min(0, dx) : Math.max(0, dx);
-        if (e.cancelable) e.preventDefault();
-      }
-    },
-
-    onTabTouchEnd() {
-      const start = this.tabSwipeTouch;
-      this.tabSwipeTouch = null;
-      if (!this.tabSwipe.active || !start) return;
-
-      const dx = this.tabSwipe.dx;
-      const dt = Math.max(1, Date.now() - start.time);
-      const velocity = Math.abs(dx) / dt;
-      const stageWidth =
-        this.tabSwipe.stageWidth ||
-        this.$refs?.tabStage?.clientWidth ||
-        window.innerWidth ||
-        800;
-      const commitThreshold = Math.min(110, stageWidth * 0.22);
-      const shouldCommit =
-        Math.abs(dx) >= commitThreshold ||
-        (Math.abs(dx) >= 35 && velocity >= 0.42);
-
-      this.tabSwipe.animating = true;
-
-      if (shouldCommit && this.tabSwipe.target) {
-        const nextScreen = this.tabSwipe.target;
-        this.tabSwipe.dx = this.tabSwipe.dir < 0 ? -stageWidth : stageWidth;
-        this.tabSwipe.timer = setTimeout(() => {
-          this.activeScreen = nextScreen;
-          this.tabSwipe = {
-            active: false,
-            animating: false,
-            dir: 0,
-            target: null,
-            dx: 0,
-            stageWidth: 0,
-            timer: null
-          };
-        }, 260);
-      } else {
-        this.tabSwipe.dx = 0;
-        this.tabSwipe.timer = setTimeout(() => {
-          this.tabSwipe = {
-            active: false,
-            animating: false,
-            dir: 0,
-            target: null,
-            dx: 0,
-            stageWidth: 0,
-            timer: null
-          };
-        }, 240);
-      }
     },
 
     startTransactionForCustomer(entry) {
