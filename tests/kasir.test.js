@@ -15,6 +15,7 @@ import {
   buildSaleTransaction,
   buildCartSaleTransactions,
   buildDebtPaymentTransaction,
+  buildBonusTransaction,
   settlePendingPaymentTransaction,
   recalculatePendingProfitFromMaster,
   isEggItemName,
@@ -1020,8 +1021,10 @@ function loadAppsScriptSandbox(sheetsMap) {
 
 describe("Pengeluaran Harian (Arus_Kas Tipe = Keluar) & Revisi Setoran ke 0", () => {
   it("Validasi payload pengeluaran: Tipe Keluar, tag [Tunai]/[Transfer]/[QRIS], Prive, ID exp-, & tanggal 04:30 WITA", async () => {
-    expect(PENGELUARAN_CATEGORIES).toContain("Prive / Pribadi");
-    expect(PENGELUARAN_CATEGORIES).toContain("Kulakan Telur");
+    expect(PENGELUARAN_CATEGORIES).toContain("Prive");
+    expect(PENGELUARAN_CATEGORIES).toContain("Kulakan");
+    expect(PENGELUARAN_CATEGORIES).toContain("Operasional & Gaji");
+    expect(PENGELUARAN_CATEGORIES).toContain("Admin & Pajak");
     expect(formatPengeluaranKeterangan("Transfer", "Beli rak")).toBe(
       "[Transfer] Beli rak"
     );
@@ -1034,7 +1037,7 @@ describe("Pengeluaran Harian (Arus_Kas Tipe = Keluar) & Revisi Setoran ke 0", ()
 
     const expToko = buildPengeluaranEntry({
       expenseDate: subuhDate,
-      category: "Plastik / Kemasan",
+      category: "Operasional & Gaji",
       item: "Beli kantong kresek 2 pack",
       amount: 18000,
       paymentMethod: "Tunai",
@@ -1046,12 +1049,12 @@ describe("Pengeluaran Harian (Arus_Kas Tipe = Keluar) & Revisi Setoran ke 0", ()
 
     const expPrive = buildPengeluaranEntry({
       expenseDate: subuhDate,
-      category: "Prive / Pribadi",
-      item: "Bensin motor pribadi",
+      category: "Prive",
+      item: "Belanja dapur",
       amount: 25000,
       paymentMethod: "QRIS"
     });
-    expect(expPrive.category).toBe("Prive / Pribadi");
+    expect(expPrive.category).toBe("Prive");
     expect(expPrive.keterangan_sheet).toBe("[QRIS]");
 
     const payload = buildBatchUploadPengeluaranPayload(
@@ -1132,14 +1135,14 @@ describe("Pengeluaran Harian (Arus_Kas Tipe = Keluar) & Revisi Setoran ke 0", ()
     const exp1 = buildPengeluaranEntry({
       clientTxId: "exp-abc-1",
       expenseDate: "2026-12-21",
-      category: "Bensin / Transport",
+      category: "Transportasi",
       item: "Pertamax",
       amount: 35000,
       paymentMethod: "Tunai"
     });
     const rExp1 = ctx.pwaBatchUploadPengeluaran_(ctx.__ss, [exp1]);
     expect(rExp1.insertedIds).toEqual(["exp-abc-1"]);
-    expect(arusKas.grid[6][2]).toBe("Bensin / Transport");
+    expect(arusKas.grid[6][2]).toBe("Transportasi");
     expect(arusKas.grid[6][4]).toBe("Keluar");
     expect(arusKas.grid[6][5]).toBe(35000);
     expect(arusKas.grid[6][6]).toBe("[Tunai]");
@@ -1829,5 +1832,106 @@ describe("Riwayat Harga Berbasis Tanggal (Referensi_Harga!A3:K), Weighted Averag
     expect(priceEntries[2].jualRakBks).toBe(52000);
     expect(priceEntries[3].sku).toBe("Telur (B)");
     expect(priceEntries[3].jualRakBks).toBe(56000);
+  });
+});
+
+describe("Kategori Pengeluaran Toko Pak Adam & Full Bonus Sync (Arus_Kas + Input_Harian + Stok + Monitoring_Loyalitas)", () => {
+  it("PENGELUARAN_CATEGORIES hanya berisi 8 kategori pengeluaran resmi toko (tanpa BudgetBakers)", () => {
+    expect(PENGELUARAN_CATEGORIES).toEqual([
+      "Operasional & Gaji",
+      "Kulakan",
+      "Pembelian Aset",
+      "Admin & Pajak",
+      "Prive",
+      "Penggantian",
+      "Tabungan",
+      "Lainnya"
+    ]);
+  });
+
+  it("buildBonusTransaction membuat transaksi Bonus valid, mengurangi stok lokal, & menandai isBonusGiven tanpa menaikkan omzet", () => {
+    const bonusTelur = buildBonusTransaction({
+      clientTxId: "bonus-telur-1",
+      txDate: "2026-12-22",
+      customerName: "Mas Andi",
+      itemName: "Telur (S)",
+      qty: 5
+    });
+    expect(bonusTelur.category).toBe("Bonus");
+    expect(bonusTelur.unit).toBe("Butir");
+    expect(bonusTelur.final_total).toBe(0);
+    expect(bonusTelur.paid_amount).toBe(0);
+    expect(bonusTelur.remaining_debt).toBe(0);
+    expect(bonusTelur.net_profit).toBe(0);
+    expect(bonusTelur.status_label).toBe("🎁 Bonus");
+
+    // Stok lokal ikut terpotong 5 butir Telur (S)
+    const liveStocks = computeLiveStocks({
+      products: DEFAULT_PRODUCTS,
+      syncedStocks: [{ name: "Telur (S)", masuk: 100, keluarNonJual: 0, terjualKasir: 0 }],
+      pendingStockLogs: [],
+      pendingTransactions: [bonusTelur]
+    });
+    const telurS = liveStocks.find((s) => s.name === "Telur (S)");
+    expect(telurS.localTerjual).toBe(5);
+    expect(telurS.sisa).toBe(95);
+
+    // Profil pelanggan langsung menampilkan isBonusGiven = true tanpa menaikkan totalTelur/totalOmzet
+    const merged = buildMergedCustomerProfiles({
+      customerProfiles: [
+        {
+          no: 1,
+          nama: "Mas Andi",
+          frekuensiHari: 3,
+          totalTelur: 300,
+          totalTahu: 0,
+          infoHakBonus: "🎁 Dapat Bonus: 5 Butir Telur",
+          statusPemberianBonus: "⚠️ Belum Diberi (5 Butir Telur)",
+          totalOmzet: 520000,
+          kontribusiLaba: 50000,
+          terakhirBelanja: "2026-12-21",
+          statusLoyalitas: "👑 VIP / Grosir"
+        }
+      ],
+      pendingTransactions: [bonusTelur],
+      referenceDateStr: "2026-12-22"
+    });
+    const andi = merged.find((p) => p.nama === "Mas Andi");
+    expect(andi.isBonusGiven).toBe(true);
+    expect(andi.totalTelur).toBe(300);
+    expect(andi.totalOmzet).toBe(520000);
+  });
+
+  it("pwaBatchUpload_ di SyncPWA.gs menerima category === Bonus dan menulis ke Input_Harian tanpa F/I", () => {
+    const shInput = createFakeSheet("Input_Harian", [
+      [],
+      [
+        "No.", "Tanggal", "Pelanggan", "Barang", "Qty", "Satuan",
+        "Total", "Bayar", "Sisa Utang", "Metode", "Ket", "Laba", "Kategori",
+        "", "", "", "", "", "", "", "", "", "Client_TX_ID"
+      ]
+    ]);
+    const ctx = loadAppsScriptSandbox({ Input_Harian: shInput });
+    const bonusTx = buildBonusTransaction({
+      clientTxId: "bonus-gs-1",
+      txDate: "2026-12-22",
+      customerName: "Mas Andi",
+      itemName: "Tahu (B)",
+      qty: 1
+    });
+
+    const res = ctx.pwaBatchUpload_(ctx.__ss, [bonusTx]);
+    expect(res.ok).toBe(true);
+    expect(res.insertedIds).toEqual(["bonus-gs-1"]);
+    // Baris 3 (index 2): A..E, G..H, J..M, W
+    expect(shInput.grid[2][2]).toBe("Mas Andi");
+    expect(shInput.grid[2][3]).toBe("Tahu (B)");
+    expect(shInput.grid[2][4]).toBe(1);
+    expect(shInput.grid[2][6]).toBe(0);
+    expect(shInput.grid[2][7]).toBe(0);
+    expect(shInput.grid[2][10]).toBe("🎁 Bonus");
+    expect(shInput.grid[2][11]).toBe(0);
+    expect(shInput.grid[2][12]).toBe("Bonus");
+    expect(shInput.grid[2][22]).toBe("bonus-gs-1");
   });
 });

@@ -12,6 +12,7 @@ import {
   buildSaleTransaction,
   buildCartSaleTransactions,
   buildDebtPaymentTransaction,
+  buildBonusTransaction,
   settlePendingPaymentTransaction,
   recalculatePendingProfitFromMaster,
   isEggItemName,
@@ -92,6 +93,7 @@ import {
 } from "./lib/sync.js";
 import {
   PENGELUARAN_CATEGORIES,
+  PENGELUARAN_QUICK_PRESETS,
   buildPengeluaranEntry
 } from "./lib/pengeluaran.js";
 import {
@@ -316,16 +318,27 @@ function kasirApp() {
 
     // State Layar Pengeluaran (Arus_Kas Tipe = "Keluar")
     pengeluaranCategories: PENGELUARAN_CATEGORIES,
+    pengeluaranPresets: PENGELUARAN_QUICK_PRESETS,
     pengeluaranTab: "pending", // "pending" | "synced"
     pengeluaranFilter: "date", // "date" | "all"
     editingPengeluaranId: null,
     expenseForm: {
       expenseDate: getTodayDateString(),
-      category: "Operasional Lain",
+      category: "Operasional & Gaji",
       item: "",
       amount: 0,
       paymentMethod: "Tunai",
       note: ""
+    },
+
+    // State Modal Bonus Telur (Tab Pelanggan -> Pengeluaran Arus_Kas)
+    showBonusTelurModal: false,
+    bonusTelurForm: {
+      customerId: "",
+      customerName: "",
+      sku: "Telur (S)",
+      qty: 5,
+      eligibleQty: 5
     },
 
     // Pengaturan & Sync State
@@ -989,7 +1002,7 @@ function kasirApp() {
 
       for (const l of todayRows) {
         const amt = Number(l.amount) || 0;
-        if (l.category === "Prive / Pribadi") {
+        if (l.category === "Prive/Gaji" || l.category === "Prive / Pribadi") {
           priveTotal += amt;
         } else if (l.payment_method === "Tunai") {
           tokoTunai += amt;
@@ -1906,6 +1919,12 @@ function kasirApp() {
         }
         return;
       }
+      if (this.showBonusTelurModal) {
+        if (e.key === "Escape") {
+          this.showBonusTelurModal = false;
+        }
+        return;
+      }
       if (this.showEditPriceModal) {
         if (e.key === "Escape") {
           this.showEditPriceModal = false;
@@ -2063,6 +2082,124 @@ function kasirApp() {
       });
       await this.loadAllFromDb();
       this.showToast("Catatan lokal pelanggan disimpan.", "success");
+    },
+
+    get bonusTelurSkuOptions() {
+      return this.telurProductsForStickyDate.filter((p) => p.name !== "Telur (P)");
+    },
+
+    get bonusTelurSelectedCost() {
+      const prod =
+        this.telurProductsForStickyDate.find(
+          (p) => p.name === this.bonusTelurForm.sku
+        ) || this.telurProductsForStickyDate[0];
+      const modalButir = Number(prod?.modalButir) || 0;
+      const qty = Math.max(1, Math.round(Number(this.bonusTelurForm.qty) || 0));
+      return Math.round(modalButir * qty);
+    },
+
+    claimBonusTahu(entry) {
+      if (!entry || (entry.bonus?.tahuQty || 0) < 50) return;
+      const txDate = this.stickyDate || getTodayDateString();
+      this.openConfirmDialog({
+        title: "Konfirmasi Bonus Tahu?",
+        message:
+          `Berikan 1 bungkus Bonus Tahu (Tahu (B)) kepada "${entry.nama}"? ` +
+          `Otomatis dicatat sebagai:\n` +
+          `• Pengeluaran Rp${HARGA_MODAL_TAHU.toLocaleString("id-ID")} (Lainnya → Arus_Kas)\n` +
+          `• Transaksi Bonus di Input_Harian (mengurangi Stok_Tahu & update Monitoring_Loyalitas).`,
+        confirmLabel: "🎁 Ya, Berikan Bonus Tahu",
+        danger: false,
+        onConfirm: async () => {
+          const exp = buildPengeluaranEntry({
+            expenseDate: txDate,
+            category: "Lainnya",
+            item: `Bonus Tahu (1 bks) - ${entry.nama}`,
+            amount: HARGA_MODAL_TAHU,
+            paymentMethod: "Tunai",
+            note: `Bonus loyalitas pelanggan (${entry.bonus.tahuQty} bks)`
+          });
+          const bonusTx = buildBonusTransaction({
+            txDate,
+            customerName: entry.nama,
+            itemName: "Tahu (B)",
+            qty: 1
+          });
+          await addPengeluaranLog(exp);
+          await addTransaction(bonusTx);
+          await upsertLocalCustomer({
+            id: entry.id,
+            nama: entry.nama,
+            aliasNote: this.detailEditForm.aliasNote,
+            whatsapp: this.detailEditForm.whatsapp,
+            bonusGivenLocal: true
+          });
+          this.detailEditForm.bonusGivenLocal = true;
+          await this.loadAllFromDb();
+          this.showToast(
+            `Bonus Tahu untuk ${entry.nama} dikonfirmasi: Pengeluaran ${formatRupiah(HARGA_MODAL_TAHU)}, Stok & Loyalitas tersinkron.`,
+            "success"
+          );
+        }
+      });
+    },
+
+    openBonusTelurModal(entry) {
+      if (!entry || (entry.bonus?.telurQty || 0) < 300) return;
+      const eligibleQty = Math.max(
+        5,
+        Math.floor((entry.bonus.telurQty || 0) / 300) * 5
+      );
+      this.bonusTelurForm = {
+        customerId: entry.id,
+        customerName: entry.nama,
+        sku: "Telur (S)",
+        qty: 5,
+        eligibleQty
+      };
+      this.showBonusTelurModal = true;
+    },
+
+    async confirmBonusTelur() {
+      const f = this.bonusTelurForm;
+      const qty = Math.max(1, Math.round(Number(f.qty) || 0));
+      const amount = this.bonusTelurSelectedCost;
+      if (!f.customerName || qty <= 0 || amount <= 0) {
+        this.showToast("Pilih jenis telur dan jumlah butir yang valid.", "warning");
+        return;
+      }
+
+      const txDate = this.stickyDate || getTodayDateString();
+      const exp = buildPengeluaranEntry({
+        expenseDate: txDate,
+        category: "Lainnya",
+        item: `Bonus Telur (${f.sku} ${qty} btr) - ${f.customerName}`,
+        amount,
+        paymentMethod: "Tunai",
+        note: `Bonus loyalitas pelanggan (${f.sku}, ${qty} btr)`
+      });
+      const bonusTx = buildBonusTransaction({
+        txDate,
+        customerName: f.customerName,
+        itemName: f.sku,
+        qty
+      });
+      await addPengeluaranLog(exp);
+      await addTransaction(bonusTx);
+      await upsertLocalCustomer({
+        id: f.customerId,
+        nama: f.customerName,
+        aliasNote: this.detailEditForm.aliasNote,
+        whatsapp: this.detailEditForm.whatsapp,
+        bonusGivenLocal: true
+      });
+      this.detailEditForm.bonusGivenLocal = true;
+      await this.loadAllFromDb();
+      this.showBonusTelurModal = false;
+      this.showToast(
+        `Bonus Telur (${f.sku} ${qty} btr) untuk ${f.customerName} dikonfirmasi: Pengeluaran ${formatRupiah(amount)}, Stok & Loyalitas tersinkron.`,
+        "success"
+      );
     },
 
     startTransactionForCustomer(entry) {
@@ -3246,11 +3383,34 @@ function kasirApp() {
       this.expenseForm.amount = cur + delta;
     },
 
+    resetSetoranFormKeepDefaults() {
+      const cfg = this.activeSupplierConfig;
+      this.editingSetoranId = null;
+      this.setorForm = {
+        dibawa: 0,
+        pulang: 0,
+        roundingMode: cfg.defaultRoundingMode || "floor",
+        customGajiAntar: 0,
+        celengan: cfg.defaultCelengan ?? DEFAULT_CELENGAN_TAHU,
+        note: ""
+      };
+      this.showToast(
+        `Input setoran ${this.activeSetorSupplier} dikosongkan (pengaturan default tetap).`,
+        "info"
+      );
+    },
+
+    applyExpensePreset(preset) {
+      if (!preset) return;
+      this.expenseForm.category = preset.category;
+      this.expenseForm.item = preset.item;
+    },
+
     resetExpenseForm() {
       this.editingPengeluaranId = null;
       this.expenseForm = {
         expenseDate: this.stickyDate || getTodayDateString(),
-        category: "Operasional Lain",
+        category: "Operasional & Gaji",
         item: "",
         amount: 0,
         paymentMethod: "Tunai",
@@ -3296,7 +3456,7 @@ function kasirApp() {
       this.editingPengeluaranId = log.client_tx_id;
       this.expenseForm = {
         expenseDate: log.expense_date || this.stickyDate,
-        category: log.category || "Operasional Lain",
+        category: log.category || "Operasional",
         item: log.item || "",
         amount: Number(log.amount) || 0,
         paymentMethod: PAYMENT_METHODS.includes(log.payment_method)

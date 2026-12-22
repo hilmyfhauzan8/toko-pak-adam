@@ -307,7 +307,7 @@ export function computeLiveStocks({
     if (
       !tx ||
       tx.sync_status !== "pending" ||
-      tx.category !== "Penjualan" ||
+      (tx.category !== "Penjualan" && tx.category !== "Bonus") ||
       !tx.item_name
     ) {
       continue;

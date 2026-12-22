@@ -790,6 +790,53 @@ export function buildDebtPaymentTransaction({
   };
 }
 
+/**
+ * Bangun objek transaksi Bonus Pelanggan untuk Input_Harian (M = "Bonus").
+ * Otomatis mengurangi stok fisik (Stok_Telur/Stok_Tahu!K3) & memperbarui Monitoring_Loyalitas!G3,
+ * tanpa masuk omzet Penjualan dan tanpa menambah Utang (I3 = 0).
+ */
+export function buildBonusTransaction({
+  clientTxId,
+  txDate,
+  customerName,
+  itemName,
+  qty,
+  nowIso = new Date().toISOString()
+}) {
+  const cleanCustomer = String(customerName || "").trim();
+  if (!cleanCustomer || cleanCustomer === "-") {
+    throw new Error("Nama pelanggan wajib ada untuk catatan bonus.");
+  }
+  const cleanItem = String(itemName || "").trim();
+  if (!cleanItem) {
+    throw new Error("SKU barang bonus wajib dipilih.");
+  }
+  const cleanQty = Math.max(1, Math.round(Number(qty) || 0));
+  const unit = isEggItemName(cleanItem) ? "Butir" : "Bungkus";
+
+  return {
+    client_tx_id: clientTxId || generateUUID(),
+    tx_date: normalizeDateString(txDate),
+    category: "Bonus",
+    customer_name: cleanCustomer,
+    item_name: cleanItem,
+    qty: cleanQty,
+    unit,
+    suggested_total: 0,
+    final_total: 0,
+    paid_amount: 0,
+    remaining_debt: 0,
+    payment_method: "Tunai",
+    status_label: "🎁 Bonus",
+    net_profit: 0,
+    payment_status: "settled",
+    sync_status: "pending",
+    created_at: nowIso,
+    updated_at: nowIso,
+    synced_at: null
+  };
+}
+
 export function formatRupiah(amount) {
   const num = Number(amount) || 0;
   const rounded = Math.round(num);

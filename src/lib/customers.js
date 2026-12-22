@@ -459,6 +459,8 @@ export function buildMergedCustomerProfiles({
       }
     } else if (tx.category === "Pelunasan Utang") {
       entry.pendingPayments += Number(tx.paid_amount) || 0;
+    } else if (tx.category === "Bonus") {
+      entry.bonusGivenLocal = true;
     }
   }
 

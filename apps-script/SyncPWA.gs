@@ -1092,10 +1092,13 @@ function pwaBatchUpload_(ss, transactions) {
         continue;
       }
 
+      const rawCategory = String(tx.category || "").trim();
       const category =
-        String(tx.category || "").trim() === "Pelunasan Utang"
+        rawCategory === "Pelunasan Utang"
           ? "Pelunasan Utang"
-          : "Penjualan";
+          : rawCategory === "Bonus"
+            ? "Bonus"
+            : "Penjualan";
 
       const txDateObj = pwaParseIsoDate_(tx.tx_date);
       const customerName = String(tx.customer_name || "-").trim() || "-";
@@ -1117,6 +1120,18 @@ function pwaBatchUpload_(ss, transactions) {
         remainingDebt = 0;
         // Konsisten dengan rumus Input_Harian!K3: IF(M<>"Penjualan", "✅ Lunas", ...)
         statusLabel = "✅ Lunas";
+        netProfit = 0;
+      } else if (category === "Bonus") {
+        itemName = String(tx.item_name || "").trim();
+        if (!itemName) {
+          skippedErrors.push({ client_tx_id: txId, reason: "item_name kosong" });
+          continue;
+        }
+        qty = Math.max(0, Math.round(Number(tx.qty) || 0));
+        finalTotal = 0;
+        paidAmount = 0;
+        remainingDebt = 0;
+        statusLabel = String(tx.status_label || "🎁 Bonus").trim() || "🎁 Bonus";
         netProfit = 0;
       } else {
         itemName = String(tx.item_name || "").trim();
@@ -1721,21 +1736,21 @@ function pwaBatchUploadSetoran_(ss, setoranLogs) {
         const kasEntries = [
           {
             suffix: "setor",
-            cat: "Kulakan",
+            cat: "Setoran",
             item: "Setor Tahu (" + supplierName + ")",
             nominal: totalSetor,
             ket: "Setor tahu ke " + supplierName + " " + terjual + " bks (" + dibawa + " dibawa, " + pulang + " pulang)"
           },
           {
             suffix: "gaji",
-            cat: "Biaya",
+            cat: "Setoran",
             item: "Gaji Antar Tahu (" + supplierName + ")",
             nominal: gajiAntar,
             ket: "Upah antar tahu " + supplierName + " " + terjual + " bks"
           },
           {
             suffix: "celengan",
-            cat: "Celengan",
+            cat: "Setoran",
             item: "Celengan " + supplierName,
             nominal: celengan,
             ket: "Sisihan celengan harian tahu " + supplierName

@@ -5,13 +5,26 @@ import {
 } from "./pricing.js";
 
 export const PENGELUARAN_CATEGORIES = [
-  "Kulakan Telur",
-  "Plastik / Kemasan",
-  "Bensin / Transport",
-  "Parkir / Retribusi",
-  "Operasional Lain",
-  "Prive / Pribadi",
+  "Operasional & Gaji",
+  "Kulakan",
+  "Pembelian Aset",
+  "Admin & Pajak",
+  "Prive",
+  "Penggantian",
+  "Tabungan",
   "Lainnya"
+];
+
+export const PENGELUARAN_QUICK_PRESETS = [
+  { label: "💵 Gaji Harian", category: "Operasional & Gaji", item: "Gaji Harian" },
+  { label: "⛽ Bensin", category: "Operasional & Gaji", item: "Bensin" },
+  { label: "🍚 Makan & Minum", category: "Operasional & Gaji", item: "Makan & Minum" },
+  { label: "🛍️ Plastik / Tali", category: "Operasional & Gaji", item: "Kantong Plastik / Tali" },
+  { label: "🏛️ Pajak Pasar", category: "Admin & Pajak", item: "Pajak Pasar Harian" },
+  { label: "🤲 Infaq", category: "Tabungan", item: "Infaq" },
+  { label: "🏦 Tabungan Modal", category: "Tabungan", item: "Tabungan Modal Toko" },
+  { label: "🏠 Prive / Dapur", category: "Prive", item: "Keperluan Pribadi / Dapur" },
+  { label: "🤝 Talangan / Org", category: "Penggantian", item: "Talangan Kegiatan (Diganti)" }
 ];
 
 /**
@@ -40,7 +53,7 @@ export function formatPengeluaranKeterangan(
 export function buildPengeluaranEntry({
   clientTxId,
   expenseDate,
-  category = "Operasional Lain",
+  category = "Operasional & Gaji",
   item,
   amount,
   paymentMethod = "Tunai",
@@ -48,7 +61,7 @@ export function buildPengeluaranEntry({
   nowIso = new Date().toISOString()
 }) {
   const cleanCategory =
-    String(category || "").trim() || "Operasional Lain";
+    String(category || "").trim() || "Operasional & Gaji";
   const cleanItem = String(item || "").trim();
   if (!cleanItem) {
     throw new Error("Item / deskripsi pengeluaran wajib diisi.");
