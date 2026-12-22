@@ -4571,7 +4571,7 @@
     >
       <div
         @click.outside="showManualDebtModal = false"
-        class="w-full max-w-md rounded-3xl border border-slate-300 bg-white p-5 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
+        class="max-h-[94vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-slate-300 bg-white p-5 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
       >
         <div class="mb-3 flex items-start justify-between gap-2">
           <div>
@@ -4589,105 +4589,229 @@
           </button>
         </div>
 
-        <div class="space-y-3">
-          <div>
-            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-              Tanggal Utang
-            </label>
-            <div class="flex items-center gap-1.5">
-              <button type="button" @click="shiftManualDebtDate(-1)" class="min-h-[38px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-800 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200">-1h</button>
-              <div class="relative flex min-h-[38px] flex-1 items-center justify-center rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-bold text-slate-900 dark:border-[#32374a] dark:bg-[#11131a] dark:text-white">
-                <span class="pointer-events-none whitespace-nowrap" x-text="formatIndonesianFullDate(manualDebtForm.debtDate)"></span>
-                <span class="pointer-events-none ml-1.5 text-[11px]">📅</span>
-                <input type="date" x-model="manualDebtForm.debtDate" aria-label="Pilih tanggal utang" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-12">
+          <!-- Kolom Kiri: Form Utama -->
+          <div class="space-y-3 md:col-span-7">
+            <div>
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                Tanggal Utang
+              </label>
+              <div class="flex items-center gap-1.5">
+                <button type="button" @click="shiftManualDebtDate(-1)" class="min-h-[38px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-800 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200">-1h</button>
+                <div class="relative flex min-h-[38px] flex-1 items-center justify-center rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-bold text-slate-900 dark:border-[#32374a] dark:bg-[#11131a] dark:text-white">
+                  <span class="pointer-events-none whitespace-nowrap" x-text="formatIndonesianFullDate(manualDebtForm.debtDate)"></span>
+                  <span class="pointer-events-none ml-1.5 text-[11px]">📅</span>
+                  <input type="date" x-model="manualDebtForm.debtDate" @change="syncManualDebtSuggestedAmount()" aria-label="Pilih tanggal utang" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+                </div>
+                <button type="button" @click="shiftManualDebtDate(1)" class="min-h-[38px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-800 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200">+1h</button>
+                <button type="button" @click="setManualDebtDateToday()" class="min-h-[38px] rounded-xl border border-blue-300 bg-blue-50 px-3 text-xs font-bold text-blue-800 dark:border-[#324a7d] dark:bg-[#1d2538] dark:text-[#b8ccf8]">Hari Ini</button>
               </div>
-              <button type="button" @click="shiftManualDebtDate(1)" class="min-h-[38px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-800 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200">+1h</button>
-              <button type="button" @click="setManualDebtDateToday()" class="min-h-[38px] rounded-xl border border-blue-300 bg-blue-50 px-3 text-xs font-bold text-blue-800 dark:border-[#324a7d] dark:bg-[#1d2538] dark:text-[#b8ccf8]">Hari Ini</button>
             </div>
-          </div>
 
-          <div class="relative">
-            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-              Nama Pelanggan <span class="text-rose-600">*</span>
-            </label>
             <div class="relative">
-              <input
-                type="text"
-                x-model="manualDebtForm.customerName"
-                @focus="showManualDebtCustomerSuggestions = true"
-                @input="showManualDebtCustomerSuggestions = true"
-                @keydown.escape.stop="showManualDebtCustomerSuggestions = false"
-                placeholder="Ketik atau pilih nama pelanggan..."
-                class="min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 pl-3.5 pr-10 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
-              />
-              <button
-                type="button"
-                x-show="manualDebtForm.customerName && manualDebtForm.customerName.length > 0"
-                x-cloak
-                @click="manualDebtForm.customerName = ''; showManualDebtCustomerSuggestions = true"
-                class="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg bg-slate-200 text-xs font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
-              >
-                ✕
-              </button>
-            </div>
-            <div
-              x-show="showManualDebtCustomerSuggestions && manualDebtCustomerSuggestions.length > 0"
-              x-cloak
-              @click.outside="showManualDebtCustomerSuggestions = false"
-              class="absolute left-0 right-0 top-full z-30 mt-1 max-h-40 overflow-y-auto rounded-xl border border-slate-300 bg-white shadow-2xl dark:border-[#363c52] dark:bg-[#1a1d2a]"
-            >
-              <template x-for="sug in manualDebtCustomerSuggestions" :key="'md-sug-' + sug.name">
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                Nama Pelanggan <span class="text-rose-600">*</span>
+              </label>
+              <div class="relative">
+                <input
+                  type="text"
+                  x-model="manualDebtForm.customerName"
+                  @focus="showManualDebtCustomerSuggestions = true"
+                  @input="showManualDebtCustomerSuggestions = true"
+                  @keydown.escape.stop="showManualDebtCustomerSuggestions = false"
+                  placeholder="Ketik atau pilih nama pelanggan..."
+                  class="min-h-[44px] w-full rounded-xl border border-slate-300 bg-slate-50 pl-3.5 pr-10 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+                />
                 <button
                   type="button"
-                  @click="pickManualDebtCustomer(sug)"
-                  class="flex min-h-[40px] w-full items-center justify-between border-b border-slate-100 px-3 py-1.5 text-left text-xs font-extrabold text-slate-900 hover:bg-blue-50 dark:border-[#252938] dark:text-white dark:hover:bg-[#252b40]"
+                  x-show="manualDebtForm.customerName && manualDebtForm.customerName.length > 0"
+                  x-cloak
+                  @click="manualDebtForm.customerName = ''; showManualDebtCustomerSuggestions = true"
+                  class="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg bg-slate-200 text-xs font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
                 >
-                  <span x-text="sug.name"></span>
-                  <span x-show="sug.aliasHint" class="text-[10px] text-blue-600 dark:text-[#9db7f5]" x-text="sug.aliasHint"></span>
+                  ✕
                 </button>
-              </template>
+              </div>
+              <div
+                x-show="showManualDebtCustomerSuggestions && manualDebtCustomerSuggestions.length > 0"
+                x-cloak
+                @click.outside="showManualDebtCustomerSuggestions = false"
+                class="absolute left-0 right-0 top-full z-30 mt-1 max-h-40 overflow-y-auto rounded-xl border border-slate-300 bg-white shadow-2xl dark:border-[#363c52] dark:bg-[#1a1d2a]"
+              >
+                <template x-for="sug in manualDebtCustomerSuggestions" :key="'md-sug-' + sug.name">
+                  <button
+                    type="button"
+                    @click="pickManualDebtCustomer(sug)"
+                    class="flex min-h-[40px] w-full items-center justify-between border-b border-slate-100 px-3 py-1.5 text-left text-xs font-extrabold text-slate-900 hover:bg-blue-50 dark:border-[#252938] dark:text-white dark:hover:bg-[#252b40]"
+                  >
+                    <span x-text="sug.name"></span>
+                    <span x-show="sug.aliasHint" class="text-[10px] text-blue-600 dark:text-[#9db7f5]" x-text="sug.aliasHint"></span>
+                  </button>
+                </template>
+              </div>
+            </div>
+
+            <!-- Dropdown 9 Item + Kolom Input Jumlah (Sejajar) -->
+            <div>
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                Item (9 SKU) &amp; Jumlah
+              </label>
+              <div class="grid grid-cols-12 gap-2">
+                <div class="col-span-7">
+                  <select
+                    x-model="manualDebtForm.itemName"
+                    @change="onManualDebtItemChange()"
+                    class="min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+                  >
+                    <option value="">— Tanpa Item (Manual) —</option>
+                    <template x-for="opt in manualDebtItemOptions" :key="'md-item-' + opt.name">
+                      <option :value="opt.name" x-text="opt.name"></option>
+                    </template>
+                  </select>
+                </div>
+                <div class="col-span-5">
+                  <div
+                    @click="manualDebtActiveInput = 'qty'"
+                    class="flex min-h-[46px] cursor-pointer items-center justify-between rounded-xl px-2.5 transition"
+                    :class="
+                      manualDebtActiveInput === 'qty'
+                        ? 'border-2 border-blue-600 bg-blue-50/70 dark:border-[#93b4f6] dark:bg-[#1b2234]'
+                        : 'border border-slate-300 bg-slate-50 dark:border-[#2e3242] dark:bg-[#11131a]'
+                    "
+                  >
+                    <span
+                      class="font-mono text-lg font-black text-slate-900 dark:text-white"
+                      x-text="manualDebtForm.qty || 0"
+                    ></span>
+                    <span
+                      class="text-[11px] font-bold text-slate-500 dark:text-slate-400"
+                      x-text="manualDebtForm.itemName ? (manualDebtSelectedIsTelur ? 'btr' : 'bks') : 'qty'"
+                    ></span>
+                  </div>
+                </div>
+              </div>
+              <div
+                x-show="manualDebtForm.itemName && manualDebtForm.qty > 0"
+                x-cloak
+                class="mt-1 flex flex-wrap items-center justify-between gap-1 text-[11px]"
+              >
+                <span class="font-bold text-blue-700 dark:text-[#9db7f5]">
+                  <span x-show="manualDebtEggConversion" x-text="manualDebtEggConversion + ' · '"></span>
+                  <span x-text="'Estimasi: ' + formatRupiah(manualDebtSuggestedAmount)"></span>
+                </span>
+                <button
+                  type="button"
+                  x-show="manualDebtForm.amountTouched"
+                  @click="recalcManualDebtAmount()"
+                  class="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-black text-blue-800 dark:bg-[#2a3859] dark:text-[#b8ccf8]"
+                >
+                  Reset Rp Otomatis
+                </button>
+              </div>
+            </div>
+
+            <!-- Nominal Utang (Rp) -->
+            <div>
+              <div class="mb-1 flex items-center justify-between">
+                <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                  Nominal Utang (Rp) <span class="text-rose-600">*</span>
+                </label>
+                <span
+                  x-show="manualDebtForm.itemName && !manualDebtForm.amountTouched"
+                  class="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300"
+                >
+                  AUTO HARGA
+                </span>
+              </div>
+              <div
+                @click="manualDebtActiveInput = 'amount'"
+                class="flex min-h-[48px] cursor-pointer items-center justify-between rounded-xl px-3.5 transition"
+                :class="
+                  manualDebtActiveInput === 'amount'
+                    ? 'border-2 border-blue-600 bg-blue-50/70 dark:border-[#93b4f6] dark:bg-[#1b2234]'
+                    : 'border border-slate-300 bg-slate-50 dark:border-[#2e3242] dark:bg-[#11131a]'
+                "
+              >
+                <span class="font-mono text-sm font-bold text-slate-500 dark:text-slate-400">Rp</span>
+                <span
+                  class="font-mono text-xl font-black text-rose-600 dark:text-[#e57373]"
+                  x-text="(Number(manualDebtForm.amount) || 0).toLocaleString('id-ID')"
+                ></span>
+              </div>
+              <div class="mt-1.5 flex flex-wrap gap-1.5">
+                <button type="button" @click="manualDebtForm.amountTouched = true; manualDebtForm.amount = (Number(manualDebtForm.amount) || 0) + 10000" class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-black text-slate-800 dark:bg-[#212534] dark:text-slate-200">+10rb</button>
+                <button type="button" @click="manualDebtForm.amountTouched = true; manualDebtForm.amount = (Number(manualDebtForm.amount) || 0) + 50000" class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-black text-slate-800 dark:bg-[#212534] dark:text-slate-200">+50rb</button>
+                <button type="button" @click="manualDebtForm.amountTouched = true; manualDebtForm.amount = (Number(manualDebtForm.amount) || 0) + 100000" class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-black text-slate-800 dark:bg-[#212534] dark:text-slate-200">+100rb</button>
+              </div>
+            </div>
+
+            <div>
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                Catatan Tambahan (Opsional)
+              </label>
+              <input
+                type="text"
+                x-model="manualDebtForm.detail"
+                placeholder="Mis. Sisa catatan buku tanggal 20/12"
+                class="min-h-[42px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-bold text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+              />
             </div>
           </div>
 
-          <div>
-            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-              Nominal Utang (Rp) <span class="text-rose-600">*</span>
-            </label>
-            <input
-              type="number"
-              min="0"
-              step="1000"
-              inputmode="numeric"
-              x-model.number="manualDebtForm.amount"
-              placeholder="0"
-              class="min-h-[50px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 font-mono text-xl font-black text-rose-600 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-[#e57373]"
-            />
-            <div class="mt-1.5 flex flex-wrap gap-1.5">
-              <button type="button" @click="manualDebtForm.amount = (Number(manualDebtForm.amount) || 0) + 10000" class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-black text-slate-800 dark:bg-[#212534] dark:text-slate-200">+10rb</button>
-              <button type="button" @click="manualDebtForm.amount = (Number(manualDebtForm.amount) || 0) + 50000" class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-black text-slate-800 dark:bg-[#212534] dark:text-slate-200">+50rb</button>
-              <button type="button" @click="manualDebtForm.amount = (Number(manualDebtForm.amount) || 0) + 100000" class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-black text-slate-800 dark:bg-[#212534] dark:text-slate-200">+100rb</button>
+          <!-- Kolom Kanan: Kalkulator Mini (Numpad 4x4) -->
+          <div class="flex flex-col gap-2 md:col-span-5">
+            <div class="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-100 px-2.5 py-1.5 text-[11px] font-extrabold dark:border-[#2a2e3e] dark:bg-[#11131a]">
+              <span class="text-slate-500 dark:text-slate-400">Input Mini:</span>
+              <div class="flex gap-1">
+                <button
+                  type="button"
+                  @click="manualDebtActiveInput = 'qty'"
+                  class="rounded-lg px-2 py-0.5 transition"
+                  :class="manualDebtActiveInput === 'qty' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-600 dark:text-slate-400'"
+                >
+                  Jumlah
+                </button>
+                <button
+                  type="button"
+                  @click="manualDebtActiveInput = 'amount'"
+                  class="rounded-lg px-2 py-0.5 transition"
+                  :class="manualDebtActiveInput === 'amount' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-600 dark:text-slate-400'"
+                >
+                  Nominal
+                </button>
+              </div>
             </div>
-          </div>
 
-          <div>
-            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-              Detail Barang / Catatan (Opsional)
-            </label>
-            <input
-              type="text"
-              x-model="manualDebtForm.detail"
-              placeholder="Mis. Telur (S) 1 rak, Tahu (B) 3 bks"
-              class="min-h-[44px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-bold text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
-            />
-          </div>
+            <div class="grid flex-1 grid-cols-4 grid-rows-4 gap-1.5">
+              <button type="button" @click="manualDebtPressDigit('7')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">7</button>
+              <button type="button" @click="manualDebtPressDigit('8')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">8</button>
+              <button type="button" @click="manualDebtPressDigit('9')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">9</button>
+              <button type="button" @click="manualDebtPressBackspace()" aria-label="Hapus digit" class="flex min-h-[48px] items-center justify-center rounded-xl bg-slate-500 text-sm font-black text-white active:scale-95 dark:bg-[#475166]">⌫</button>
 
-          <button
-            type="button"
-            @click="saveManualDebt()"
-            class="min-h-[52px] w-full rounded-2xl bg-rose-600 text-base font-black text-white shadow-lg hover:bg-rose-700 active:scale-[0.99]"
-          >
-            ✅ Simpan Catatan Utang
-          </button>
+              <button type="button" @click="manualDebtPressDigit('4')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">4</button>
+              <button type="button" @click="manualDebtPressDigit('5')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">5</button>
+              <button type="button" @click="manualDebtPressDigit('6')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">6</button>
+              <button type="button" @click="manualDebtPressCE()" class="min-h-[48px] rounded-xl bg-red-600 text-sm font-black text-white active:scale-95 dark:bg-[#992622]">CE</button>
+
+              <button type="button" @click="manualDebtPressDigit('1')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">1</button>
+              <button type="button" @click="manualDebtPressDigit('2')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">2</button>
+              <button type="button" @click="manualDebtPressDigit('3')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">3</button>
+              <button type="button" @click="manualDebtPressSideTop()" class="min-h-[48px] rounded-xl bg-indigo-700 px-1 text-[11px] font-black text-white active:scale-95 dark:bg-[#324a7d]" x-text="manualDebtSideTopLabel"></button>
+
+              <button type="button" @click="manualDebtPressDigit('00')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-base font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">00</button>
+              <button type="button" @click="manualDebtPressDigit('0')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">0</button>
+              <button type="button" @click="manualDebtPressDigit('000')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-sm font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">000</button>
+              <button type="button" @click="manualDebtPressSideBottom()" class="min-h-[48px] rounded-xl bg-indigo-700 px-1 text-[11px] font-black text-white active:scale-95 dark:bg-[#324a7d]" x-text="manualDebtSideBottomLabel"></button>
+            </div>
+
+            <button
+              type="button"
+              @click="saveManualDebt()"
+              class="min-h-[52px] w-full rounded-2xl bg-rose-600 text-sm font-black text-white shadow-lg hover:bg-rose-700 active:scale-[0.99]"
+            >
+              ✅ Simpan Catatan Utang
+            </button>
+          </div>
         </div>
       </div>
     </div>

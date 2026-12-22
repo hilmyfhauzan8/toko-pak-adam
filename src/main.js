@@ -262,11 +262,15 @@ function kasirApp() {
     manualDebts: [],
     showManualDebtModal: false,
     showManualDebtCustomerSuggestions: false,
+    manualDebtActiveInput: "qty", // "qty" | "amount"
     manualDebtForm: {
       debtDate: getTodayDateString(),
       customerName: "",
+      itemName: "",
+      qty: 0,
       detail: "",
-      amount: 0
+      amount: 0,
+      amountTouched: false
     },
     debtPaymentMethod: "Tunai",
 
@@ -2415,15 +2419,155 @@ function kasirApp() {
       this.debtPanelMode = "pay";
     },
 
+    get manualDebtItemOptions() {
+      const targetDate = this.manualDebtForm.debtDate || this.stickyDate;
+      return resolveProductsForDate(
+        targetDate,
+        this.priceHistory,
+        this.products
+      );
+    },
+
+    get manualDebtSelectedProduct() {
+      const sku = String(this.manualDebtForm.itemName || "").trim();
+      if (!sku) return null;
+      return (
+        this.manualDebtItemOptions.find((p) => p.name === sku) ||
+        DEFAULT_PRODUCTS.find((p) => p.name === sku) ||
+        null
+      );
+    },
+
+    get manualDebtSelectedIsTelur() {
+      return isEggItemName(this.manualDebtForm.itemName);
+    },
+
+    get manualDebtEggConversion() {
+      if (!this.manualDebtSelectedIsTelur) return "";
+      const q = Math.max(0, Math.round(Number(this.manualDebtForm.qty) || 0));
+      if (q <= 0) return "";
+      return formatTelurPhysicalStock(q);
+    },
+
+    get manualDebtSuggestedAmount() {
+      const prod = this.manualDebtSelectedProduct;
+      const q = Math.max(0, Math.round(Number(this.manualDebtForm.qty) || 0));
+      if (!prod || q <= 0) return 0;
+      const calc = calculatePricing(prod, q);
+      return Math.round(Number(calc.suggestedTotal) || 0);
+    },
+
+    get manualDebtSideTopLabel() {
+      if (this.manualDebtActiveInput === "amount") return "+5rb";
+      return this.manualDebtSelectedIsTelur ? "½ RAK" : "+1";
+    },
+
+    get manualDebtSideBottomLabel() {
+      if (this.manualDebtActiveInput === "amount") return "+10rb";
+      return this.manualDebtSelectedIsTelur ? "RAK" : "+5";
+    },
+
     openManualDebtModal() {
+      this.manualDebtActiveInput = "amount";
       this.manualDebtForm = {
         debtDate: this.stickyDate || getTodayDateString(),
         customerName: "",
+        itemName: "",
+        qty: 0,
         detail: "",
-        amount: 0
+        amount: 0,
+        amountTouched: false
       };
       this.showManualDebtCustomerSuggestions = false;
       this.showManualDebtModal = true;
+    },
+
+    onManualDebtItemChange() {
+      if (this.manualDebtForm.itemName) {
+        this.manualDebtActiveInput = "qty";
+        this.manualDebtForm.amountTouched = false;
+        this.syncManualDebtSuggestedAmount();
+      } else {
+        this.manualDebtForm.qty = 0;
+        this.manualDebtActiveInput = "amount";
+      }
+    },
+
+    syncManualDebtSuggestedAmount() {
+      if (!this.manualDebtForm.amountTouched && this.manualDebtSelectedProduct) {
+        this.manualDebtForm.amount = this.manualDebtSuggestedAmount;
+      }
+    },
+
+    recalcManualDebtAmount() {
+      this.manualDebtForm.amountTouched = false;
+      this.manualDebtForm.amount = this.manualDebtSuggestedAmount;
+    },
+
+    manualDebtPressDigit(digitStr) {
+      if (this.manualDebtActiveInput === "qty") {
+        if (!this.manualDebtForm.itemName) {
+          this.showToast("Pilih item dulu untuk input jumlah, atau pindah ke Nominal (Rp).", "warning");
+          return;
+        }
+        const cur = Math.max(0, Math.round(Number(this.manualDebtForm.qty) || 0));
+        const nextStr = (cur === 0 ? "" : String(cur)) + String(digitStr);
+        this.manualDebtForm.qty = Math.min(99999, Number(nextStr) || 0);
+        this.syncManualDebtSuggestedAmount();
+      } else {
+        this.manualDebtForm.amountTouched = true;
+        const cur = Math.max(0, Math.round(Number(this.manualDebtForm.amount) || 0));
+        const nextStr = (cur === 0 ? "" : String(cur)) + String(digitStr);
+        this.manualDebtForm.amount = Math.min(99999999, Number(nextStr) || 0);
+      }
+    },
+
+    manualDebtPressBackspace() {
+      if (this.manualDebtActiveInput === "qty") {
+        const s = String(Math.max(0, Math.round(Number(this.manualDebtForm.qty) || 0)));
+        this.manualDebtForm.qty = s.length <= 1 ? 0 : Number(s.slice(0, -1)) || 0;
+        this.syncManualDebtSuggestedAmount();
+      } else {
+        this.manualDebtForm.amountTouched = true;
+        const s = String(Math.max(0, Math.round(Number(this.manualDebtForm.amount) || 0)));
+        this.manualDebtForm.amount = s.length <= 1 ? 0 : Number(s.slice(0, -1)) || 0;
+      }
+    },
+
+    manualDebtPressCE() {
+      if (this.manualDebtActiveInput === "qty") {
+        this.manualDebtForm.qty = 0;
+        this.syncManualDebtSuggestedAmount();
+      } else {
+        this.manualDebtForm.amountTouched = true;
+        this.manualDebtForm.amount = 0;
+      }
+    },
+
+    manualDebtPressSideTop() {
+      if (this.manualDebtActiveInput === "amount") {
+        this.manualDebtForm.amountTouched = true;
+        this.manualDebtForm.amount =
+          Math.max(0, Math.round(Number(this.manualDebtForm.amount) || 0)) + 5000;
+        return;
+      }
+      if (!this.manualDebtForm.itemName) return;
+      const cur = Math.max(0, Math.round(Number(this.manualDebtForm.qty) || 0));
+      this.manualDebtForm.qty = cur + (this.manualDebtSelectedIsTelur ? 15 : 1);
+      this.syncManualDebtSuggestedAmount();
+    },
+
+    manualDebtPressSideBottom() {
+      if (this.manualDebtActiveInput === "amount") {
+        this.manualDebtForm.amountTouched = true;
+        this.manualDebtForm.amount =
+          Math.max(0, Math.round(Number(this.manualDebtForm.amount) || 0)) + 10000;
+        return;
+      }
+      if (!this.manualDebtForm.itemName) return;
+      const cur = Math.max(0, Math.round(Number(this.manualDebtForm.qty) || 0));
+      this.manualDebtForm.qty = cur + (this.manualDebtSelectedIsTelur ? 30 : 5);
+      this.syncManualDebtSuggestedAmount();
     },
 
     shiftManualDebtDate(delta) {
@@ -2431,10 +2575,12 @@ function kasirApp() {
         this.manualDebtForm.debtDate || this.stickyDate,
         delta
       );
+      this.syncManualDebtSuggestedAmount();
     },
 
     setManualDebtDateToday() {
       this.manualDebtForm.debtDate = getTodayDateString();
+      this.syncManualDebtSuggestedAmount();
     },
 
     pickManualDebtCustomer(sug) {
@@ -2444,10 +2590,22 @@ function kasirApp() {
 
     async saveManualDebt() {
       try {
+        const sku = String(this.manualDebtForm.itemName || "").trim();
+        const qtyVal = Math.max(0, Math.round(Number(this.manualDebtForm.qty) || 0));
+        const userNote = String(this.manualDebtForm.detail || "").trim();
+        let combinedDetail = userNote;
+        if (sku && qtyVal > 0) {
+          const unitLabel = isEggItemName(sku) ? "Butir" : "Bungkus";
+          const itemLabel = `${sku} (${qtyVal} ${unitLabel})`;
+          combinedDetail = userNote ? `${itemLabel} - ${userNote}` : itemLabel;
+        } else if (sku && !userNote) {
+          combinedDetail = sku;
+        }
+
         const entry = buildManualDebtEntry({
           debtDate: this.manualDebtForm.debtDate || this.stickyDate,
           customerName: this.manualDebtForm.customerName,
-          detail: this.manualDebtForm.detail,
+          detail: combinedDetail,
           amount: this.manualDebtForm.amount
         });
         await addManualDebt(entry);
