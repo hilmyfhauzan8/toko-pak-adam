@@ -8,7 +8,9 @@ const CONFIG = {
   COL_ITEM: 4,          // Kolom D: Nama Barang
   COL_HARGA_TOTAL: 7,   // Kolom G: Harga Total
   COL_LABA_BERSIH: 12,  // Kolom L: Keuntungan Bersih
-  REF_RANGE: "Referensi_Harga!$B$3:$F$11"
+  // Tab Referensi_Harga sekarang memakai riwayat modal per tanggal (A3:K).
+  // PWA menghitung harga & laba sesuai Tanggal Berlaku; rumus fallback manual VLOOKUP memakai $C$3:$H.
+  REF_RANGE: "Referensi_Harga!$C$3:$H"
 };
 
 function onOpen() {
@@ -113,12 +115,12 @@ function kunciRekapSemua() {
   const ref = CONFIG.REF_RANGE;
 
   if (sheet.getRange(nextRow, CONFIG.COL_HARGA_TOTAL).getFormula() === "") {
-    const formulaG = `=IF(D${nextRow}="", "", IFS(REGEXMATCH(D${nextRow}, "Tahu"), E${nextRow} * IFERROR(VLOOKUP(D${nextRow}, ${ref}, 2, 0), 0), REGEXMATCH(D${nextRow}, "Telur"), (INT(E${nextRow}/30) * IFERROR(VLOOKUP(D${nextRow}, ${ref}, 2, 0), 0)) + (MOD(E${nextRow}, 30) * IFERROR(VLOOKUP(D${nextRow}, ${ref}, 3, 0), 0)), TRUE, 0))`;
+    const formulaG = `=IF(D${nextRow}="", "", IFS(REGEXMATCH(D${nextRow}, "Tahu"), E${nextRow} * IFERROR(VLOOKUP(D${nextRow}, ${ref}, 3, 0), 0), REGEXMATCH(D${nextRow}, "Telur"), (INT(E${nextRow}/30) * IFERROR(VLOOKUP(D${nextRow}, ${ref}, 3, 0), 0)) + (MOD(E${nextRow}, 30) * IFERROR(VLOOKUP(D${nextRow}, ${ref}, 4, 0), 0)), TRUE, 0))`;
     sheet.getRange(nextRow, CONFIG.COL_HARGA_TOTAL).setFormula(formulaG);
   }
 
   if (sheet.getRange(nextRow, CONFIG.COL_LABA_BERSIH).getFormula() === "") {
-    const formulaL = `=IF(D${nextRow}="", "", G${nextRow} - IF(REGEXMATCH(D${nextRow}, "Tahu"), E${nextRow} * IFERROR(VLOOKUP(D${nextRow}, ${ref}, 4, 0), 0), IF(REGEXMATCH(D${nextRow}, "Telur"), (INT(E${nextRow}/30) * IFERROR(VLOOKUP(D${nextRow}, ${ref}, 4, 0), 0)) + (MOD(E${nextRow}, 30) * IFERROR(VLOOKUP(D${nextRow}, ${ref}, 5, 0), 0)), 0)))`;
+    const formulaL = `=IF(D${nextRow}="", "", G${nextRow} - IF(REGEXMATCH(D${nextRow}, "Tahu"), E${nextRow} * IFERROR(VLOOKUP(D${nextRow}, ${ref}, 5, 0), 0), IF(REGEXMATCH(D${nextRow}, "Telur"), (INT(E${nextRow}/30) * IFERROR(VLOOKUP(D${nextRow}, ${ref}, 5, 0), 0)) + (MOD(E${nextRow}, 30) * IFERROR(VLOOKUP(D${nextRow}, ${ref}, 6, 0), 0)), 0)))`;
     sheet.getRange(nextRow, CONFIG.COL_LABA_BERSIH).setFormula(formulaL);
   }
 
@@ -637,24 +639,48 @@ function botHandleHarga_(ss, itemQuery) {
   const shRef = ss.getSheetByName("Referensi_Harga");
   if (!shRef) return "❌ Tab Referensi_Harga tidak ditemukan.";
 
-  const rows = shRef.getRange("B3:F11").getValues().filter(r => r[0] !== "");
+  const tz = ss.getSpreadsheetTimeZone();
+  const maxRow = Math.max(shRef.getLastRow(), 3);
+  const rawRows = shRef.getRange(3, 1, maxRow - 2, 11).getValues();
+  const latestBySku = {};
+
+  for (let i = 0; i < rawRows.length; i++) {
+    const r = rawRows[i];
+    const nama = String(r[2] || "").trim();
+    if (!nama) continue;
+    const tglIso = r[1] instanceof Date
+      ? Utilities.formatDate(r[1], tz, "yyyy-MM-dd")
+      : String(r[1] || "").trim();
+    const cur = latestBySku[nama];
+    if (!cur || tglIso >= cur.tglIso) {
+      latestBySku[nama] = {
+        nama: nama,
+        tglIso: tglIso || "-",
+        jualRak: Number(r[4]) || 0,
+        jualBtr: Number(r[5]) || 0,
+        modalRak: Number(r[6]) || 0
+      };
+    }
+  }
+
+  const rows = Object.keys(latestBySku).map(k => latestBySku[k]);
   const q = itemQuery.toLowerCase();
-  const filtered = q ? rows.filter(r => String(r[0]).toLowerCase().includes(q)) : rows;
+  const filtered = q ? rows.filter(r => r.nama.toLowerCase().includes(q)) : rows;
 
   if (filtered.length === 0) {
     return `❌ Barang *"${itemQuery}"* tidak ada di Referensi_Harga.`;
   }
 
-  let lines = ["🏷️ *DAFTAR HARGA & MODAL*\n"];
+  let lines = ["🏷️ *DAFTAR HARGA & MODAL TERBARU*\n"];
   filtered.forEach(r => {
-    const nama = String(r[0]);
+    const nama = r.nama;
     if (nama.toLowerCase().includes("telur")) {
       lines.push(
-        `• *${nama}*: Jual ${formatRupiah_(r[1])}/rak (${formatRupiah_(r[2])}/btr) | Modal ${formatRupiah_(r[3])}/rak`
+        `• *${nama}* (${r.tglIso}): Jual ${formatRupiah_(r.jualRak)}/rak (${formatRupiah_(r.jualBtr)}/btr) | Modal ${formatRupiah_(r.modalRak)}/rak`
       );
     } else {
       lines.push(
-        `• *${nama}*: Jual ${formatRupiah_(r[1])}/bks | Modal ${formatRupiah_(r[3])}/bks`
+        `• *${nama}* (${r.tglIso}): Jual ${formatRupiah_(r.jualRak)}/bks | Modal ${formatRupiah_(r.modalRak)}/bks`
       );
     }
   });

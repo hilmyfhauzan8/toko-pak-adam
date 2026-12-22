@@ -5,6 +5,10 @@ import {
   KASIR_GRID_BUTTONS,
   PAYMENT_METHODS,
   calculatePricing,
+  computeAutoTelurPrices,
+  resolvePriceForDate,
+  resolveProductsForDate,
+  buildPriceHistoryEntry,
   buildSaleTransaction,
   buildCartSaleTransactions,
   buildDebtPaymentTransaction,
@@ -23,6 +27,12 @@ import {
   initDatabase,
   getProducts,
   replaceProducts,
+  getPriceHistory,
+  replacePriceHistory,
+  getPriceHistoryLogs,
+  addPriceHistoryLog,
+  deletePriceHistoryLog,
+  markPriceHistoryLogsSynced,
   getCustomers,
   replaceCustomers,
   getCustomerProfiles,
@@ -76,7 +86,8 @@ import {
   uploadPendingBatches,
   uploadPendingStockBatches,
   uploadPendingSetoranBatches,
-  uploadPendingPengeluaranBatches
+  uploadPendingPengeluaranBatches,
+  uploadPendingPriceHistoryBatches
 } from "./lib/sync.js";
 import {
   PENGELUARAN_CATEGORIES,
@@ -84,6 +95,8 @@ import {
 } from "./lib/pengeluaran.js";
 import {
   convertRakToButir,
+  combineRakAndButir,
+  formatRakDecimalFromButir,
   formatTelurPhysicalStock,
   buildStockLogEntry,
   computeLiveStocks
@@ -158,6 +171,8 @@ function kasirApp() {
 
     // Data Master (IndexedDB)
     products: [...DEFAULT_PRODUCTS],
+    priceHistory: [],
+    priceHistoryLogs: [],
     stocks: [],
     stockLogs: [],
     setoranLogs: [],
@@ -230,12 +245,17 @@ function kasirApp() {
     stockTypeFilter: "all", // "all" | "Telur" | "Tahu"
     showStockModal: false,
     editingStockId: null,
+    editingPriceId: null,
     stockForm: {
       itemName: "Telur (K)",
       status: "Masuk",
-      inputUnit: "rak", // "rak" | "butir" | "bungkus"
-      qtyInput: 0,
+      qtyRak: 0,
+      qtyButir: 0,
+      qtyBungkus: 0,
       stockDate: getTodayDateString(),
+      nota: "",
+      modalRak: 0,
+      overrideJualRak: "",
       note: ""
     },
 
@@ -351,6 +371,8 @@ function kasirApp() {
     async loadAllFromDb() {
       const [
         products,
+        priceHistory,
+        priceHistoryLogs,
         customers,
         customerProfiles,
         topThr,
@@ -364,6 +386,8 @@ function kasirApp() {
         transactions
       ] = await Promise.all([
         getProducts(),
+        getPriceHistory(),
+        getPriceHistoryLogs(),
         getCustomers(),
         getCustomerProfiles(),
         getTopThr(),
@@ -377,6 +401,8 @@ function kasirApp() {
         getAllTransactions()
       ]);
       this.products = products.length > 0 ? products : [...DEFAULT_PRODUCTS];
+      this.priceHistory = priceHistory;
+      this.priceHistoryLogs = priceHistoryLogs;
       this.customers = customers;
       this.customerProfiles = customerProfiles;
       this.topThr = topThr;
@@ -390,15 +416,67 @@ function kasirApp() {
       this.allTransactions = transactions;
     },
 
-    // --- Computed Getters: Produk & Pricing ---
+    // --- Computed Getters: Produk & Pricing Berbasis Tanggal ---
     get kasirGrid() {
       return KASIR_GRID_BUTTONS;
     },
 
+    get activePricingDate() {
+      return this.editingTxId !== null
+        ? this.editTxDate || this.stickyDate
+        : this.stickyDate;
+    },
+
+    get pendingPriceHistoryLogs() {
+      return this.priceHistoryLogs
+        .filter((l) => l.sync_status === "pending")
+        .sort((a, b) =>
+          String(b.created_at || "").localeCompare(String(a.created_at || ""))
+        );
+    },
+
+    get pendingPriceHistoryLogsChronological() {
+      return this.priceHistoryLogs
+        .filter((l) => l.sync_status === "pending")
+        .sort((a, b) =>
+          String(a.created_at || "").localeCompare(String(b.created_at || ""))
+        );
+    },
+
+    get combinedPriceHistory() {
+      return [...(this.priceHistory || []), ...(this.pendingPriceHistoryLogs || [])];
+    },
+
+    get activeProducts() {
+      return resolveProductsForDate(
+        this.activePricingDate,
+        this.combinedPriceHistory,
+        this.products
+      );
+    },
+
+    get productsForStickyDate() {
+      return resolveProductsForDate(
+        this.stickyDate,
+        this.combinedPriceHistory,
+        this.products
+      );
+    },
+
+    get recentPriceHistoryDisplay() {
+      return [...this.combinedPriceHistory]
+        .sort((a, b) =>
+          String(b.tanggalBerlaku || "").localeCompare(
+            String(a.tanggalBerlaku || "")
+          )
+        )
+        .slice(0, 30);
+    },
+
     get selectedProduct() {
       return (
-        this.products.find((p) => p.name === this.selectedProductName) ||
-        this.products[0] ||
+        this.activeProducts.find((p) => p.name === this.selectedProductName) ||
+        this.activeProducts[0] ||
         null
       );
     },
@@ -429,7 +507,7 @@ function kasirApp() {
     get allBasketItems() {
       const combined = this.cartItems.map((item) => {
         const prod =
-          this.products.find((p) => p.name === item.productName) ||
+          this.activeProducts.find((p) => p.name === item.productName) ||
           DEFAULT_PRODUCTS.find((p) => p.name === item.productName);
         const calc = calculatePricing(
           prod,
@@ -732,14 +810,63 @@ function kasirApp() {
     },
 
     get stockFormComputedQty() {
-      if (this.stockFormItemIsTelur && this.stockForm.inputUnit === "rak") {
-        return convertRakToButir(this.stockForm.qtyInput);
+      if (this.stockFormItemIsTelur) {
+        return combineRakAndButir(
+          this.stockForm.qtyRak,
+          this.stockForm.qtyButir
+        );
       }
-      return Math.max(0, Math.round(Number(this.stockForm.qtyInput) || 0));
+      return Math.max(0, Math.round(Number(this.stockForm.qtyBungkus) || 0));
+    },
+
+    get stockFormQtyRakDecimal() {
+      return formatRakDecimalFromButir(this.stockFormComputedQty);
     },
 
     get stockFormEggConversionLabel() {
       return formatTelurPhysicalStock(this.stockFormComputedQty);
+    },
+
+    get stockFormPricePreview() {
+      const modalRak = Math.round(Number(this.stockForm.modalRak) || 0);
+      if (this.stockForm.status !== "Masuk" || modalRak <= 0) {
+        return null;
+      }
+      const auto = computeAutoTelurPrices(
+        this.stockForm.itemName,
+        modalRak,
+        this.stockForm.overrideJualRak,
+        this.products
+      );
+      const targetDate = this.stockForm.stockDate || this.stickyDate;
+      const simulated = [
+        ...this.combinedPriceHistory.filter(
+          (h) => !this.editingPriceId || h.client_price_id !== this.editingPriceId
+        ),
+        {
+          tanggalBerlaku: targetDate,
+          sku: this.stockForm.itemName,
+          qtyRak: this.stockFormItemIsTelur
+            ? this.stockFormQtyRakDecimal
+            : Math.max(0, Number(this.stockForm.qtyBungkus) || 0),
+          modalRakBks: modalRak,
+          jualRakBks: auto.jualRakBks,
+          jualButir: auto.jualButir
+        }
+      ];
+      const resolved = resolvePriceForDate(
+        this.stockForm.itemName,
+        targetDate,
+        simulated,
+        this.products
+      );
+      return {
+        ...auto,
+        weightedModalRak: resolved?.modalRakBks ?? auto.modalRakBks,
+        isWeightedAverage: Boolean(resolved?.isWeightedAverage),
+        sourceCount: resolved?.sourceCount ?? 1,
+        totalQtyRak: resolved?.totalQtyRak ?? this.stockFormQtyRakDecimal
+      };
     },
 
     get totalPendingUploadCount() {
@@ -747,7 +874,8 @@ function kasirApp() {
         this.readyToUploadTransactions.length +
         this.pendingStockLogs.length +
         this.pendingSetoranLogs.length +
-        this.pendingPengeluaranLogs.length
+        this.pendingPengeluaranLogs.length +
+        this.pendingPriceHistoryLogs.length
       );
     },
 
@@ -880,7 +1008,7 @@ function kasirApp() {
     },
 
     get modalTahuPerBks() {
-      return getModalTahuFromProducts(this.products);
+      return getModalTahuFromProducts(this.productsForStickyDate);
     },
 
     get setoranCalculation() {
@@ -1573,7 +1701,7 @@ function kasirApp() {
 
         const txList = buildCartSaleTransactions({
           cartItems: itemsToSave,
-          products: this.products,
+          products: this.activeProducts,
           txDate: effectiveDate,
           customerName: this.customerName,
           totalPaidAmount: pendingPayment ? 0 : this.effectivePaidAmount,
@@ -2011,12 +2139,13 @@ function kasirApp() {
     recalculatePendingProfits() {
       const preview = recalculatePendingProfitFromMaster(
         this.pendingTransactions,
-        this.products
+        this.products,
+        this.combinedPriceHistory
       );
 
       if (preview.updatedCount === 0) {
         this.showToast(
-          "Semua laba transaksi pending sudah sesuai dengan Master Harga saat ini.",
+          "Semua laba transaksi pending sudah sesuai dengan riwayat harga sesuai tanggal masing-masing.",
           "info"
         );
         return;
@@ -2029,7 +2158,7 @@ function kasirApp() {
       this.openConfirmDialog({
         title: "Hitung Ulang Laba Antrean Pending?",
         message:
-          `Sebanyak ${preview.updatedCount} transaksi Penjualan pending memiliki selisih laba terhadap Master Harga saat ini ` +
+          `Sebanyak ${preview.updatedCount} transaksi Penjualan pending memiliki selisih laba terhadap Master & Riwayat Harga sesuai tanggal masing-masing transaksi ` +
           `(total laba: ${formatRupiah(preview.totalOldProfit)} → ${formatRupiah(preview.totalNewProfit)}, selisih ${deltaLabel}). ` +
           `Nominal belanja, bayar, dan utang pelanggan TIDAK berubah. Lanjutkan?`,
         confirmLabel: `Ya, Perbarui (${preview.updatedCount})`,
@@ -2230,16 +2359,20 @@ function kasirApp() {
       });
     },
 
-    // --- Stock Management Actions (Stok_Telur & Stok_Tahu) ---
+    // --- Stock Management Actions (Stok_Telur, Stok_Tahu, & Modal Baru Referensi_Harga) ---
     openStockModal(itemName = "Telur (K)", status = "Masuk") {
-      const isTelur = isEggItemName(itemName);
       this.editingStockId = null;
+      this.editingPriceId = null;
       this.stockForm = {
         itemName: itemName || "Telur (K)",
         status: status === "Keluar" ? "Keluar" : "Masuk",
-        inputUnit: isTelur ? (status === "Keluar" ? "butir" : "rak") : "bungkus",
-        qtyInput: 0,
+        qtyRak: 0,
+        qtyButir: 0,
+        qtyBungkus: 0,
         stockDate: this.stickyDate || getTodayDateString(),
+        nota: "",
+        modalRak: 0,
+        overrideJualRak: "",
         note: ""
       };
       this.showStockModal = true;
@@ -2247,36 +2380,25 @@ function kasirApp() {
 
     selectStockFormItem(name) {
       this.stockForm.itemName = name;
-      const isTelur = isEggItemName(name);
-      if (isTelur) {
-        if (this.stockForm.inputUnit === "bungkus") {
-          this.stockForm.inputUnit =
-            this.stockForm.status === "Keluar" ? "butir" : "rak";
-        }
-      } else {
-        this.stockForm.inputUnit = "bungkus";
-      }
     },
 
-    setStockFormUnit(unit) {
-      if (!this.stockFormItemIsTelur) {
-        this.stockForm.inputUnit = "bungkus";
-        return;
-      }
-      const prev = this.stockForm.inputUnit;
-      if (prev === unit) return;
-      const curVal = Number(this.stockForm.qtyInput) || 0;
-      if (prev === "rak" && unit === "butir" && curVal > 0) {
-        this.stockForm.qtyInput = convertRakToButir(curVal);
-      } else if (prev === "butir" && unit === "rak" && curVal > 0) {
-        this.stockForm.qtyInput = Math.round((curVal / 30) * 100) / 100;
-      }
-      this.stockForm.inputUnit = unit;
+    addStockQuickRak(delta) {
+      const cur = Math.max(0, Math.floor(Number(this.stockForm.qtyRak) || 0));
+      this.stockForm.qtyRak = Math.max(0, cur + delta);
     },
 
-    addStockQuickQty(delta) {
-      const cur = Number(this.stockForm.qtyInput) || 0;
-      this.stockForm.qtyInput = Math.max(0, Math.round((cur + delta) * 100) / 100);
+    addStockQuickButir(delta) {
+      const total = combineRakAndButir(
+        this.stockForm.qtyRak,
+        (Number(this.stockForm.qtyButir) || 0) + delta
+      );
+      this.stockForm.qtyRak = Math.floor(total / 30);
+      this.stockForm.qtyButir = total % 30;
+    },
+
+    addStockQuickBungkus(delta) {
+      const cur = Math.max(0, Math.round(Number(this.stockForm.qtyBungkus) || 0));
+      this.stockForm.qtyBungkus = Math.max(0, cur + delta);
     },
 
     shiftStockDate(delta) {
@@ -2294,12 +2416,26 @@ function kasirApp() {
       if (!log || log.sync_status !== "pending") return;
       this.editingStockId = log.client_stock_id;
       const isTelur = isEggItemName(log.item_name);
+      const totalQty = Math.max(0, Math.round(Number(log.qty) || 0));
+      const linkedPrice = this.priceHistoryLogs.find(
+        (p) =>
+          p.sync_status === "pending" &&
+          p.client_stock_id === log.client_stock_id
+      );
+      this.editingPriceId = linkedPrice?.client_price_id || null;
       this.stockForm = {
         itemName: log.item_name,
         status: log.status === "Keluar" ? "Keluar" : "Masuk",
-        inputUnit: isTelur ? "butir" : "bungkus",
-        qtyInput: Number(log.qty) || 0,
+        qtyRak: isTelur ? Math.floor(totalQty / 30) : 0,
+        qtyButir: isTelur ? totalQty % 30 : 0,
+        qtyBungkus: isTelur ? 0 : totalQty,
         stockDate: log.stock_date || this.stickyDate,
+        nota: linkedPrice?.nota || "",
+        modalRak: Number(linkedPrice?.modalRakBks) || 0,
+        overrideJualRak:
+          Number(linkedPrice?.overrideJualRak) > 0
+            ? Number(linkedPrice.overrideJualRak)
+            : "",
         note: log.note || ""
       };
       this.showStockModal = true;
@@ -2318,14 +2454,41 @@ function kasirApp() {
 
         if (this.editingStockId) {
           await updateStockLog(entry.client_stock_id, entry);
+        } else {
+          await addStockLog(entry);
+        }
+
+        const modalVal = Math.round(Number(this.stockForm.modalRak) || 0);
+        let savedPriceEntry = null;
+        if (entry.status === "Masuk" && modalVal > 0) {
+          const isTelur = isEggItemName(entry.item_name);
+          const qtyForPrice = isTelur
+            ? formatRakDecimalFromButir(entry.qty)
+            : entry.qty;
+          savedPriceEntry = buildPriceHistoryEntry({
+            clientPriceId: this.editingPriceId || undefined,
+            clientStockId: entry.client_stock_id,
+            tanggalBerlaku: entry.stock_date,
+            sku: entry.item_name,
+            qtyRak: qtyForPrice,
+            modalRakBks: modalVal,
+            overrideJualRak: this.stockForm.overrideJualRak,
+            nota: this.stockForm.nota,
+            keterangan: entry.note
+          });
+          await addPriceHistoryLog(savedPriceEntry);
+        } else if (this.editingPriceId) {
+          await deletePriceHistoryLog(this.editingPriceId);
+        }
+
+        if (this.editingStockId) {
           this.showToast(
-            `Mutasi stok diperbarui: ${entry.item_name} ${entry.status} ${entry.qty} ${entry.unit}.`,
+            `Mutasi stok diperbarui: ${entry.item_name} ${entry.status} ${entry.qty} ${entry.unit}${savedPriceEntry ? " + Modal Baru" : ""}.`,
             "success"
           );
         } else {
-          await addStockLog(entry);
           this.showToast(
-            `Stok ${entry.status} dicatat: ${entry.item_name} (${entry.qty} ${entry.unit}).`,
+            `Stok ${entry.status} dicatat: ${entry.item_name} (${entry.qty} ${entry.unit})${savedPriceEntry ? " + antrean Referensi Harga" : ""}.`,
             "success"
           );
         }
@@ -2333,6 +2496,7 @@ function kasirApp() {
         await this.loadAllFromDb();
         this.showStockModal = false;
         this.editingStockId = null;
+        this.editingPriceId = null;
       } catch (err) {
         this.showToast(err.message || "Gagal menyimpan mutasi stok.", "error");
       }
@@ -2347,8 +2511,31 @@ function kasirApp() {
         danger: true,
         onConfirm: async () => {
           await deleteStockLog(log.client_stock_id);
+          const linkedPrices = this.priceHistoryLogs.filter(
+            (p) =>
+              p.sync_status === "pending" &&
+              p.client_stock_id === log.client_stock_id
+          );
+          for (const lp of linkedPrices) {
+            await deletePriceHistoryLog(lp.client_price_id);
+          }
           await this.loadAllFromDb();
           this.showToast("Catatan stok pending dihapus.", "info");
+        }
+      });
+    },
+
+    removePendingPriceHistoryLog(log) {
+      if (!log || log.sync_status !== "pending") return;
+      this.openConfirmDialog({
+        title: "Hapus Antrean Harga Modal?",
+        message: `Hapus catatan modal ${log.sku} (${formatRupiah(log.modalRakBks)}) tanggal ${formatIndonesianFullDate(log.tanggalBerlaku)} dari antrean lokal?`,
+        confirmLabel: "Ya, Hapus",
+        danger: true,
+        onConfirm: async () => {
+          await deletePriceHistoryLog(log.client_price_id);
+          await this.loadAllFromDb();
+          this.showToast("Antrean modal baru dihapus.", "info");
         }
       });
     },
@@ -2853,6 +3040,9 @@ function kasirApp() {
         if (Array.isArray(res.products) && res.products.length > 0) {
           await replaceProducts(res.products);
         }
+        if (Array.isArray(res.priceHistory)) {
+          await replacePriceHistory(res.priceHistory);
+        }
         if (Array.isArray(res.customers)) {
           await replaceCustomers(res.customers);
         }
@@ -2904,12 +3094,14 @@ function kasirApp() {
       const pendingStock = this.pendingStockLogsChronological;
       const pendingSetoran = this.pendingSetoranLogsChronological;
       const pendingExpense = this.pendingPengeluaranLogsChronological;
+      const pendingPriceHistory = this.pendingPriceHistoryLogsChronological;
       const heldPaymentCount = this.pendingPaymentTransactions.length;
       const totalItemsToUpload =
         pendingTx.length +
         pendingStock.length +
         pendingSetoran.length +
-        pendingExpense.length;
+        pendingExpense.length +
+        pendingPriceHistory.length;
 
       if (totalItemsToUpload === 0) {
         if (heldPaymentCount > 0) {
@@ -2920,7 +3112,7 @@ function kasirApp() {
           return;
         }
         this.showToast(
-          "Tidak ada transaksi, mutasi stok, setoran, maupun pengeluaran pending untuk di-upload.",
+          "Tidak ada transaksi, mutasi stok, harga modal, setoran, maupun pengeluaran pending untuk di-upload.",
           "info"
         );
         return;
@@ -2945,6 +3137,9 @@ function kasirApp() {
       }
       if (pendingStock.length > 0) {
         detailParts.push(`${pendingStock.length} mutasi stok`);
+      }
+      if (pendingPriceHistory.length > 0) {
+        detailParts.push(`${pendingPriceHistory.length} harga modal`);
       }
       if (pendingSetoran.length > 0) {
         detailParts.push(`${pendingSetoran.length} setoran tahu`);
@@ -2974,12 +3169,14 @@ function kasirApp() {
       const pendingStock = this.pendingStockLogsChronological;
       const pendingSetoran = this.pendingSetoranLogsChronological;
       const pendingExpense = this.pendingPengeluaranLogsChronological;
+      const pendingPriceHistory = this.pendingPriceHistoryLogsChronological;
       const heldPaymentCount = this.pendingPaymentTransactions.length;
       const totalItemsToUpload =
         pendingTx.length +
         pendingStock.length +
         pendingSetoran.length +
-        pendingExpense.length;
+        pendingExpense.length +
+        pendingPriceHistory.length;
 
       if (totalItemsToUpload === 0) return;
 
@@ -3006,6 +3203,7 @@ function kasirApp() {
         let stockResult = { ...emptyRes };
         let setorResult = { ...emptyRes };
         let expResult = { ...emptyRes };
+        let priceResult = { ...emptyRes };
 
         if (pendingTx.length > 0) {
           txResult = await uploadPendingBatches({
@@ -3106,21 +3304,56 @@ function kasirApp() {
         }
 
         if (
+          !txResult.stoppedEarly &&
+          !stockResult.stoppedEarly &&
+          !setorResult.stoppedEarly &&
+          !expResult.stoppedEarly &&
+          pendingPriceHistory.length > 0
+        ) {
+          priceResult = await uploadPendingPriceHistoryBatches({
+            url: this.settingsForm.appsScriptUrl,
+            syncKey: this.settingsForm.syncKey,
+            pendingPriceHistoryLogs: pendingPriceHistory,
+            onBatchProgress: (progress) => {
+              const overallDone =
+                pendingTx.length +
+                pendingStock.length +
+                pendingSetoran.length +
+                pendingExpense.length +
+                progress.processedCount;
+              this.uploadProgress = {
+                ...progress,
+                totalCount: totalItemsToUpload,
+                processedCount: overallDone,
+                percent: Math.round((overallDone / totalItemsToUpload) * 100)
+              };
+            },
+            onBatchConfirmed: async (confirmedIds) => {
+              await markPriceHistoryLogsSynced(confirmedIds);
+              await this.loadAllFromDb();
+            }
+          });
+        }
+
+        if (
           txResult.stoppedEarly ||
           stockResult.stoppedEarly ||
           setorResult.stoppedEarly ||
-          expResult.stoppedEarly
+          expResult.stoppedEarly ||
+          priceResult.stoppedEarly
         ) {
           const confirmed =
             txResult.totalConfirmed +
             stockResult.totalConfirmed +
             setorResult.totalConfirmed +
-            expResult.totalConfirmed;
+            expResult.totalConfirmed +
+            priceResult.totalConfirmed;
           const errMsg =
             txResult.errorMessage ||
             stockResult.errorMessage ||
             setorResult.errorMessage ||
-            expResult.errorMessage;
+            expResult.errorMessage ||
+            priceResult.errorMessage;
           this.showToast(
             `Update berhenti di tengah (${confirmed}/${totalItemsToUpload} masuk). Error: ${errMsg}`,
             "warning"
@@ -3130,17 +3363,20 @@ function kasirApp() {
             txResult.totalInserted +
             stockResult.totalInserted +
             setorResult.totalInserted +
-            expResult.totalInserted;
+            expResult.totalInserted +
+            priceResult.totalInserted;
           const totalDup =
             txResult.totalDuplicates +
             stockResult.totalDuplicates +
             setorResult.totalDuplicates +
-            expResult.totalDuplicates;
+            expResult.totalDuplicates +
+            priceResult.totalDuplicates;
           const totalSkip =
             txResult.skippedErrors.length +
             stockResult.skippedErrors.length +
             setorResult.skippedErrors.length +
-            expResult.skippedErrors.length;
+            expResult.skippedErrors.length +
+            priceResult.skippedErrors.length;
           const extraHeld =
             heldPaymentCount > 0
               ? ` (${heldPaymentCount} Pending Bayar tetap menunggu konfirmasi lokal)`
@@ -3151,6 +3387,9 @@ function kasirApp() {
           }
           if (pendingStock.length > 0) {
             parts.push(`${stockResult.totalInserted} mutasi stok`);
+          }
+          if (pendingPriceHistory.length > 0) {
+            parts.push(`${priceResult.totalInserted} harga modal`);
           }
           if (pendingSetoran.length > 0) {
             parts.push(`${setorResult.totalInserted} setoran tahu`);

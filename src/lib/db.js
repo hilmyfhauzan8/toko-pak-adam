@@ -126,6 +126,30 @@ db.version(7).stores({
   settings: "key"
 });
 
+db.version(8).stores({
+  transactions:
+    "client_tx_id, sync_status, tx_date, category, customer_name, created_at",
+  products: "name, jenis, order",
+  priceHistory: "++id, sku, tanggalBerlaku, nota",
+  priceHistoryLogs:
+    "client_price_id, sync_status, tanggalBerlaku, sku, created_at",
+  customers: "name",
+  customerProfiles: "nama, statusLoyalitas, totalOmzet",
+  topThr: "rank, nama",
+  localCustomers: "id, nama",
+  aliases: "++id, lama, resmi",
+  debts: "++id, nama, jenis",
+  stocks: "name, jenis, order",
+  stockLogs:
+    "client_stock_id, sync_status, stock_date, item_name, status, created_at",
+  setoranLogs:
+    "client_setor_id, sync_status, setor_date, supplier_name, created_at",
+  pengeluaranLogs:
+    "client_tx_id, sync_status, expense_date, category, payment_method, created_at",
+  dailyOpenings: "date",
+  settings: "key"
+});
+
 const DEFAULT_SETTINGS = {
   appsScriptUrl: "",
   syncKey: "",
@@ -150,6 +174,80 @@ export async function initDatabase() {
 export async function getProducts() {
   const rows = await db.products.toArray();
   return rows.sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+}
+
+export async function getPriceHistory() {
+  const rows = await db.priceHistory.toArray();
+  return rows.sort((a, b) =>
+    String(a.tanggalBerlaku || "").localeCompare(String(b.tanggalBerlaku || ""))
+  );
+}
+
+export async function replacePriceHistory(history) {
+  if (!Array.isArray(history)) return;
+  const clean = history
+    .map((h) => ({
+      no: Number(h.no) || 0,
+      tanggalBerlaku: String(h.tanggalBerlaku || "").trim(),
+      sku: String(h.sku || "").trim(),
+      satuan: String(h.satuan || "").trim(),
+      jualRakBks: Math.round(Number(h.jualRakBks) || 0),
+      jualButir: Math.round(Number(h.jualButir) || 0),
+      modalRakBks: Math.round(Number(h.modalRakBks) || 0),
+      modalButir: Number(h.modalButir) || 0,
+      qtyRak: Number(h.qtyRak) || 0,
+      nota: String(h.nota || "").trim(),
+      keterangan: String(h.keterangan || "").trim()
+    }))
+    .filter((h) => h.sku && h.tanggalBerlaku);
+
+  await db.transaction("rw", db.priceHistory, async () => {
+    await db.priceHistory.clear();
+    if (clean.length > 0) {
+      await db.priceHistory.bulkAdd(clean);
+    }
+  });
+}
+
+export async function getPriceHistoryLogs() {
+  const rows = await db.priceHistoryLogs.toArray();
+  return rows.sort((a, b) =>
+    String(b.tanggalBerlaku || b.created_at || "").localeCompare(
+      String(a.tanggalBerlaku || a.created_at || "")
+    )
+  );
+}
+
+export async function addPriceHistoryLog(entry) {
+  await db.priceHistoryLogs.put(entry);
+  return entry;
+}
+
+export async function deletePriceHistoryLog(clientPriceId) {
+  await db.priceHistoryLogs.delete(clientPriceId);
+}
+
+export async function markPriceHistoryLogsSynced(
+  clientPriceIds,
+  syncedAt = new Date().toISOString()
+) {
+  if (!Array.isArray(clientPriceIds) || clientPriceIds.length === 0) return 0;
+  const idSet = new Set(clientPriceIds);
+  let count = 0;
+  await db.transaction("rw", db.priceHistoryLogs, async () => {
+    for (const id of idSet) {
+      const existing = await db.priceHistoryLogs.get(id);
+      if (existing && existing.sync_status !== "synced") {
+        await db.priceHistoryLogs.update(id, {
+          sync_status: "synced",
+          synced_at: syncedAt,
+          updated_at: syncedAt
+        });
+        count++;
+      }
+    }
+  });
+  return count;
 }
 
 export async function replaceProducts(products) {
@@ -759,6 +857,8 @@ export async function exportBackup({ includeSecret = false } = {}) {
   const [
     transactions,
     products,
+    priceHistory,
+    priceHistoryLogs,
     customers,
     customerProfiles,
     topThr,
@@ -774,6 +874,8 @@ export async function exportBackup({ includeSecret = false } = {}) {
   ] = await Promise.all([
     db.transactions.toArray(),
     db.products.toArray(),
+    db.priceHistory.toArray(),
+    db.priceHistoryLogs.toArray(),
     db.customers.toArray(),
     db.customerProfiles.toArray(),
     db.topThr.toArray(),
@@ -795,10 +897,12 @@ export async function exportBackup({ includeSecret = false } = {}) {
 
   return {
     app: "toko_pak_adam_pwa",
-    version: 5,
+    version: 6,
     exported_at: new Date().toISOString(),
     transactions,
     products,
+    priceHistory,
+    priceHistoryLogs,
     customers: customers.map((c) => c.name),
     customerProfiles,
     topThr,
@@ -851,6 +955,30 @@ export async function importBackup(backupData) {
 
   if (Array.isArray(backupData.products) && backupData.products.length > 0) {
     await replaceProducts(backupData.products);
+  }
+  if (Array.isArray(backupData.priceHistory) && backupData.priceHistory.length > 0) {
+    await replacePriceHistory(backupData.priceHistory);
+  }
+  if (Array.isArray(backupData.priceHistoryLogs) && backupData.priceHistoryLogs.length > 0) {
+    await db.transaction("rw", db.priceHistoryLogs, async () => {
+      const existingKeys = new Set(
+        await db.priceHistoryLogs.toCollection().primaryKeys()
+      );
+      const toAdd = [];
+      for (const l of backupData.priceHistoryLogs) {
+        if (!l || !l.client_price_id || existingKeys.has(l.client_price_id)) {
+          continue;
+        }
+        existingKeys.add(l.client_price_id);
+        toAdd.push({
+          ...l,
+          sync_status: l.sync_status === "synced" ? "synced" : "pending"
+        });
+      }
+      if (toAdd.length > 0) {
+        await db.priceHistoryLogs.bulkAdd(toAdd);
+      }
+    });
   }
   if (Array.isArray(backupData.customers) && backupData.customers.length > 0) {
     await replaceCustomers(backupData.customers);

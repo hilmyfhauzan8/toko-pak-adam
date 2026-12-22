@@ -364,3 +364,52 @@ export async function uploadPendingPengeluaranBatches({
     fallbackErrorMessage: "Koneksi terputus saat upload pengeluaran."
   });
 }
+
+export function serializePriceHistoryForUpload(entry) {
+  return {
+    client_price_id: entry.client_price_id,
+    tanggalBerlaku: entry.tanggalBerlaku,
+    sku: String(entry.sku || "").trim(),
+    satuan: String(entry.satuan || "").trim(),
+    jualRakBks: Math.round(Number(entry.jualRakBks) || 0),
+    overrideJualRak: Math.round(Number(entry.overrideJualRak) || 0),
+    modalRakBks: Math.round(Number(entry.modalRakBks) || 0),
+    qtyRak: Math.max(0, Math.round((Number(entry.qtyRak) || 0) * 100) / 100),
+    nota: String(entry.nota || "").trim(),
+    keterangan: String(entry.keterangan || "").trim(),
+    created_at: entry.created_at
+  };
+}
+
+export function buildBatchUploadPriceHistoryPayload(priceHistoryLogs, syncKey = "") {
+  return {
+    source: APP_SOURCE_ID,
+    action: "batch_upload_price_history",
+    syncKey: String(syncKey || "").trim(),
+    priceHistoryLogs: (priceHistoryLogs || []).map(serializePriceHistoryForUpload)
+  };
+}
+
+export async function uploadPendingPriceHistoryBatches({
+  url,
+  syncKey = "",
+  pendingPriceHistoryLogs = [],
+  batchSize = MAX_BATCH_SIZE,
+  onBatchProgress = null,
+  onBatchConfirmed = null,
+  fetchImpl = fetch
+}) {
+  const validLogs = (pendingPriceHistoryLogs || []).filter(
+    (l) => l && l.client_price_id && String(l.sku || "").trim() !== "" && Number(l.modalRakBks) > 0
+  );
+  return runBatchUploadLoop({
+    url,
+    items: validLogs,
+    batchSize,
+    buildPayload: (chunk) => buildBatchUploadPriceHistoryPayload(chunk, syncKey),
+    onBatchProgress,
+    onBatchConfirmed,
+    fetchImpl,
+    fallbackErrorMessage: "Koneksi terputus saat upload riwayat harga modal."
+  });
+}

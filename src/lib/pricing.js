@@ -1,12 +1,12 @@
 /**
- * Master default 9 SKU dari Referensi_Harga!B3:F11
- * Digunakan sebagai seed offline sebelum sinkronisasi pertama.
+ * Master default 9 SKU dari Referensi_Harga (Master Default 2026-12-20)
+ * Digunakan sebagai seed offline sebelum sinkronisasi pertama atau tanggal sebelum catatan nota pertama.
  */
 export const DEFAULT_PRODUCTS = [
   {
     name: "Telur (SK)",
-    jualRakBks: 42000,
-    jualButir: 1400,
+    jualRakBks: 39000,
+    jualButir: 1300,
     modalRakBks: 34000,
     modalButir: 1133.33,
     jenis: "Telur",
@@ -14,7 +14,7 @@ export const DEFAULT_PRODUCTS = [
   },
   {
     name: "Telur (K)",
-    jualRakBks: 48000,
+    jualRakBks: 47000,
     jualButir: 1600,
     modalRakBks: 42000,
     modalButir: 1400,
@@ -23,7 +23,7 @@ export const DEFAULT_PRODUCTS = [
   },
   {
     name: "Telur (S)",
-    jualRakBks: 50000,
+    jualRakBks: 51000,
     jualButir: 1700,
     modalRakBks: 46000,
     modalButir: 1533.33,
@@ -32,7 +32,7 @@ export const DEFAULT_PRODUCTS = [
   },
   {
     name: "Telur (B)",
-    jualRakBks: 56000,
+    jualRakBks: 55000,
     jualButir: 1900,
     modalRakBks: 46000,
     modalButir: 1533.33,
@@ -114,6 +114,231 @@ export function isTahuItemName(itemName) {
 
 export function isEggItemName(itemName) {
   return String(itemName || "").toLowerCase().includes("telur");
+}
+
+/**
+ * Hitung harga jual otomatis & modal per butir mengikuti rumus live Referensi_Harga:
+ * - Telur (SK), Telur (K), Telur (S): Jual/Rak = Modal + 5000
+ * - Telur (B): Jual/Rak = Modal + 9000
+ * - Telur (P) / Tahu: pakai override atau fallback harga tetap
+ * - Jual/Butir = ROUNDUP(JualRak / 30, -2) (kelipatan Rp100 ke atas)
+ */
+export function computeAutoTelurPrices(
+  sku,
+  modalRakBks,
+  overrideJualRak = null,
+  fallbackProducts = DEFAULT_PRODUCTS
+) {
+  const cleanSku = String(sku || "").trim();
+  const isTahu = isTahuItemName(cleanSku);
+  const modalRak = Math.max(0, Math.round(Number(modalRakBks) || 0));
+  const overrideVal = Number(overrideJualRak);
+  const hasOverride =
+    overrideJualRak !== null &&
+    overrideJualRak !== undefined &&
+    overrideJualRak !== "" &&
+    Number.isFinite(overrideVal) &&
+    overrideVal > 0;
+
+  const fb = (fallbackProducts || DEFAULT_PRODUCTS).find((p) => p && p.name === cleanSku);
+  let jualRakBks = Math.round(Number(fb?.jualRakBks) || 0);
+
+  if (hasOverride) {
+    jualRakBks = Math.round(overrideVal);
+  } else if (cleanSku === "Telur (B)") {
+    jualRakBks = modalRak + 9000;
+  } else if (
+    cleanSku === "Telur (SK)" ||
+    cleanSku === "Telur (K)" ||
+    cleanSku === "Telur (S)"
+  ) {
+    jualRakBks = modalRak + 5000;
+  }
+
+  const jualButir = isTahu ? 0 : Math.ceil(jualRakBks / 30 / 100) * 100;
+  const modalButir = isTahu ? 0 : Math.round((modalRak / 30) * 100) / 100;
+
+  return {
+    jualRakBks,
+    jualButir,
+    modalRakBks: modalRak,
+    modalButir,
+    isOverridden: hasOverride
+  };
+}
+
+/**
+ * Cari harga & modal efektif untuk 1 SKU pada `txDate` (Effective Date lookup):
+ * - Ambil semua baris dengan SKU sama dan Tanggal Berlaku <= txDate.
+ * - Pilih Tanggal Berlaku paling besar (terdekat dengan txDate).
+ * - Jika ada beberapa entri pada tanggal tersebut, hitung Weighted Average Cost modal/rak berdasarkan Qty (Rak).
+ * - Jika belum ada baris <= txDate, fallback ke tanggal paling awal di priceHistory atau DEFAULT_PRODUCTS.
+ */
+export function resolvePriceForDate(
+  sku,
+  txDate,
+  priceHistory = [],
+  fallbackProducts = DEFAULT_PRODUCTS
+) {
+  const cleanSku = String(sku || "").trim();
+  const targetDate = normalizeDateString(txDate);
+  const fbList =
+    Array.isArray(fallbackProducts) && fallbackProducts.length > 0
+      ? fallbackProducts
+      : DEFAULT_PRODUCTS;
+  const fbProduct =
+    fbList.find((p) => p && p.name === cleanSku) ||
+    DEFAULT_PRODUCTS.find((p) => p && p.name === cleanSku) ||
+    null;
+
+  const skuRows = (priceHistory || [])
+    .filter((h) => h && String(h.sku || h.name || "").trim() === cleanSku)
+    .map((h, idx) => ({
+      ...h,
+      sku: cleanSku,
+      tanggalBerlaku: normalizeDateString(h.tanggalBerlaku),
+      _order: idx
+    }));
+
+  if (skuRows.length === 0) {
+    return fbProduct
+      ? {
+          ...fbProduct,
+          tanggalBerlaku: targetDate,
+          isWeightedAverage: false,
+          sourceCount: 0,
+          totalQtyRak: 0
+        }
+      : null;
+  }
+
+  const eligible = skuRows.filter((h) => h.tanggalBerlaku <= targetDate);
+  let chosenDate = "";
+  let pool = [];
+
+  if (eligible.length > 0) {
+    chosenDate = eligible.reduce(
+      (max, h) => (h.tanggalBerlaku > max ? h.tanggalBerlaku : max),
+      eligible[0].tanggalBerlaku
+    );
+    pool = eligible.filter((h) => h.tanggalBerlaku === chosenDate);
+  } else {
+    chosenDate = skuRows.reduce(
+      (min, h) => (h.tanggalBerlaku < min ? h.tanggalBerlaku : min),
+      skuRows[0].tanggalBerlaku
+    );
+    pool = skuRows.filter((h) => h.tanggalBerlaku === chosenDate);
+  }
+
+  const isTahu = isTahuItemName(cleanSku);
+  const lastEntry = pool[pool.length - 1];
+
+  let totalQtyRak = 0;
+  let weightedSum = 0;
+  for (const row of pool) {
+    const q = Number(row.qtyRak) || 0;
+    if (q > 0) {
+      totalQtyRak += q;
+      weightedSum += q * (Number(row.modalRakBks) || 0);
+    }
+  }
+
+  const modalRakBks =
+    totalQtyRak > 0
+      ? Math.round(weightedSum / totalQtyRak)
+      : Math.round(Number(lastEntry.modalRakBks) || 0);
+  const modalButir = isTahu ? 0 : Math.round((modalRakBks / 30) * 100) / 100;
+
+  let jualRakBks = Math.round(Number(lastEntry.jualRakBks) || 0);
+  if (jualRakBks <= 0) {
+    jualRakBks = computeAutoTelurPrices(cleanSku, modalRakBks, null, fbList).jualRakBks;
+  }
+  const jualButir = isTahu
+    ? 0
+    : Math.round(Number(lastEntry.jualButir) || 0) || Math.ceil(jualRakBks / 30 / 100) * 100;
+
+  return {
+    name: cleanSku,
+    jualRakBks,
+    jualButir,
+    modalRakBks,
+    modalButir,
+    jenis: isTahu ? "Tahu" : "Telur",
+    order: fbProduct?.order ?? 99,
+    tanggalBerlaku: chosenDate,
+    isWeightedAverage: pool.length > 1 && totalQtyRak > 0,
+    sourceCount: pool.length,
+    totalQtyRak: Math.round(totalQtyRak * 100) / 100
+  };
+}
+
+/**
+ * Bangun daftar lengkap 9 SKU aktif sesuai tanggal `txDate`.
+ */
+export function resolveProductsForDate(
+  txDate,
+  priceHistory = [],
+  fallbackProducts = DEFAULT_PRODUCTS
+) {
+  const baseList =
+    Array.isArray(fallbackProducts) && fallbackProducts.length > 0
+      ? fallbackProducts
+      : DEFAULT_PRODUCTS;
+  return baseList.map((base, idx) => {
+    const resolved = resolvePriceForDate(base.name, txDate, priceHistory, baseList);
+    return {
+      ...(resolved || base),
+      order: base.order ?? idx + 1
+    };
+  });
+}
+
+/**
+ * Bangun entri antrean lokal riwayat modal baru untuk Referensi_Harga!A:K.
+ */
+export function buildPriceHistoryEntry({
+  clientPriceId,
+  clientStockId = "",
+  tanggalBerlaku,
+  sku,
+  qtyRak = 0,
+  modalRakBks,
+  overrideJualRak = null,
+  nota = "",
+  keterangan = "",
+  nowIso = new Date().toISOString()
+}) {
+  const cleanSku = String(sku || "").trim();
+  if (!cleanSku) {
+    throw new Error("SKU wajib dipilih untuk catatan modal.");
+  }
+  const modal = Math.round(Number(modalRakBks) || 0);
+  if (modal <= 0) {
+    throw new Error("Harga Modal / Rak harus lebih dari Rp0.");
+  }
+  const isTahu = isTahuItemName(cleanSku);
+  const cleanQtyRak = Math.max(0, Math.round((Number(qtyRak) || 0) * 100) / 100);
+  const calc = computeAutoTelurPrices(cleanSku, modal, overrideJualRak);
+
+  return {
+    client_price_id: clientPriceId || `prc-${generateUUID()}`,
+    client_stock_id: String(clientStockId || "").trim(),
+    tanggalBerlaku: normalizeDateString(tanggalBerlaku),
+    sku: cleanSku,
+    satuan: isTahu ? "Bungkus" : "Rak",
+    jualRakBks: calc.jualRakBks,
+    jualButir: calc.jualButir,
+    overrideJualRak: calc.isOverridden ? calc.jualRakBks : 0,
+    modalRakBks: calc.modalRakBks,
+    modalButir: calc.modalButir,
+    qtyRak: cleanQtyRak,
+    nota: String(nota || "").trim(),
+    keterangan: String(keterangan || "").trim(),
+    sync_status: "pending",
+    created_at: nowIso,
+    updated_at: nowIso,
+    synced_at: null
+  };
 }
 
 /**
@@ -378,16 +603,24 @@ export function settlePendingPaymentTransaction(
 }
 
 /**
- * Hitung ulang net_profit & suggested_total antrean pending Penjualan memakai Master Harga terbaru,
- * tanpa mengubah final_total, paid_amount, maupun remaining_debt yang sudah disepakati saat transaksi.
+ * Hitung ulang net_profit & suggested_total antrean pending Penjualan memakai Master Harga terbaru
+ * sesuai tanggal masing-masing transaksi (`tx.tx_date`) bila `priceHistory` tersedia.
+ * Tidak mengubah final_total, paid_amount, maupun remaining_debt yang sudah disepakati saat transaksi.
  */
 export function recalculatePendingProfitFromMaster(
   pendingTransactions = [],
   products = DEFAULT_PRODUCTS,
+  priceHistoryOrNowIso = [],
   nowIso = new Date().toISOString()
 ) {
   const catalog =
     Array.isArray(products) && products.length > 0 ? products : DEFAULT_PRODUCTS;
+  const priceHistory = Array.isArray(priceHistoryOrNowIso)
+    ? priceHistoryOrNowIso
+    : [];
+  const effectiveNowIso =
+    typeof priceHistoryOrNowIso === "string" ? priceHistoryOrNowIso : nowIso;
+
   const updatedTransactions = [];
   let updatedCount = 0;
   let totalOldProfit = 0;
@@ -398,8 +631,10 @@ export function recalculatePendingProfitFromMaster(
       continue;
     }
     const product =
-      catalog.find((p) => p && p.name === tx.item_name) ||
-      DEFAULT_PRODUCTS.find((p) => p && p.name === tx.item_name);
+      priceHistory.length > 0
+        ? resolvePriceForDate(tx.item_name, tx.tx_date, priceHistory, catalog)
+        : catalog.find((p) => p && p.name === tx.item_name) ||
+          DEFAULT_PRODUCTS.find((p) => p && p.name === tx.item_name);
     if (!product) continue;
 
     const recalc = calculatePricing(product, tx.qty, tx.final_total);
@@ -415,7 +650,7 @@ export function recalculatePendingProfitFromMaster(
         ...tx,
         suggested_total: recalc.suggestedTotal,
         net_profit: newProfit,
-        updated_at: nowIso
+        updated_at: effectiveNowIso
       });
     }
   }

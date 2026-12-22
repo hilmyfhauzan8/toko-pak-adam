@@ -10,7 +10,7 @@ Dokumentasi ringkas struktur aktual Google Sheets **TOKO PAK ADAM** (hasil inspe
 | Nama Tab | `lastRow` | `lastCol` | `maxRows` | `maxCols` | Fungsi Utama |
 | :--- | ---: | ---: | ---: | ---: | :--- |
 | `Input_Harian` | 25.003 | 22 (`V`) | 25.003 | 29 | Log transaksi harian, rekap harian, & lookup alias |
-| `Referensi_Harga` | 11 | 6 (`F`) | 20.005 | 27 | Master harga jual & modal 9 SKU |
+| `Referensi_Harga` | 72 | 18 (`R`) | 20.005 | 27 | Riwayat modal per tanggal (`A1:K`) & ringkasan (`M1:R7`) |
 | `Monitoring_Loyalitas` | 1.000 | 21 (`U`) | 1.000 | 26 | Skor loyalitas, bonus, ringkasan, Top 30 THR, & Kamus Alias |
 | `Utang` | 25.437 | 16 (`P`) | 25.437 | 28 | Piutang Baru (dari `Input_Harian`), ringkasan, & Utang Lama (2023–2025) |
 | `Arus_Kas` | 20.002 | 10 (`J`) | 20.002 | 26 | Log kas masuk/keluar & saldo kas tunai |
@@ -53,14 +53,20 @@ Dokumentasi ringkas struktur aktual Google Sheets **TOKO PAK ADAM** (hasil inspe
 
 ## 3. Peta `Referensi_Harga`
 
-- **Header:** Baris 2 (`A2:F2`)
-- **Data:** Baris 3 s.d. 11 (`A3:F11`), total 9 SKU:
-  - `A`: `No.` (`=IF(B3="","",ROW()-2)`)
-  - `B`: `Nama Barang` (`Telur (SK)`, `Telur (K)`, `Telur (S)`, `Telur (B)`, `Telur (P)`, `Tahu (K)`, `Tahu (B)`, `Tahu (KO)`, `Tahu (G)`)
-  - `C`: `Nominal per Rak (Telur)/Bungkus (Tahu) (Rp)`
-  - `D`: `Nominal per Butir (Telur) (Rp)`
-  - `E`: `Modal per Rak (Telur)/Bungkus (Tahu) (Rp)`
-  - `F`: **`Modal per Butir (Telur) (Rp)`** — `ARRAYFORMULA` di `F3`: `ROUND(E3:E/30, 2)` khusus item `Telur` (`0` untuk `Tahu`)
+- **Tabel Utama (`Tabel_Riwayat_Modal_per_Tanggal`, `A1:K`):** Header di baris 2 (`A2:K2`), data mulai baris 3 (`A3:K`):
+  - `A`: `No.`
+  - `B`: `Tanggal Berlaku` (`YYYY-MM-DD`, urutan baris boleh acak/backfill)
+  - `C`: `Nama Barang (SKU)` (`Telur (SK)`, `Telur (K)`, `Telur (S)`, `Telur (B)`, `Telur (P)`, `Tahu (K)`, `Tahu (B)`, `Tahu (KO)`, `Tahu (G)`)
+  - `D`: `Satuan (Rak / Bungkus)` (`"Rak"` / `"Bungkus"`)
+  - `E`: `Harga Jual / Rak atau Bungkus (Rp)` (`=G{row}+5000` untuk `SK/K/S`, `=G{row}+9000` untuk `B`, atau override/tetap)
+  - `F`: `Harga Jual / Butir (Rp)` (`=ROUNDUP(E{row}/30,-2)` khusus `Telur`, `0` untuk `Tahu`)
+  - `G`: `Harga Modal / Rak atau Bungkus (Rp)`
+  - `H`: `Harga Modal / Butir (Rp)` (`=IFERROR(ROUND(G{row}/30,2),0)` khusus `Telur`, `0` untuk `Tahu`)
+  - `I`: `Qty (Rak)` (dipakai sebagai bobot *Weighted Average Cost* bila ada beberapa nota pada tanggal yang sama)
+  - `J`: `No. Nota / Sumber`
+  - `K`: `Keterangan`
+- **Tabel Ringkasan (`Tabel_Ringkasan_Modal_Telur`, `M1:R7`):** Hanya ringkasan visual/rumus Sheets — **dilarang** dibaca/ditulis oleh Apps Script sync.
+- **PWA IndexedDB (`version(8)`):** Menyimpan snapshot sinkron `priceHistory` serta antrean lokal `priceHistoryLogs` (`action: "batch_upload_price_history"`).
 
 ---
 

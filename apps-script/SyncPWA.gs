@@ -143,6 +143,10 @@ function pwaHandleRequest_(payload) {
     return pwaJsonResponse_(pwaBatchUploadPengeluaran_(ss, payload.pengeluaranLogs));
   }
 
+  if (action === "batch_upload_price_history") {
+    return pwaJsonResponse_(pwaBatchUploadPriceHistory_(ss, payload.priceHistoryLogs));
+  }
+
   if (action === "inspect_sheet") {
     return pwaJsonResponse_(pwaInspectSheet_(ss, payload));
   }
@@ -201,33 +205,17 @@ function pwaInspectSheet_(ss, payload) {
 
 /**
  * Tarik data master terbaru dari Google Sheets:
- * - Referensi_Harga!B3:F11
- * - Monitoring_Loyalitas!B3:B (Nama Resmi)
- * - Monitoring_Loyalitas!S3:U (Kamus Alias)
- * - Utang (Piutang Baru A3:H & Utang Lama 2023-2025 J8:P / J9:P)
+ * - Referensi_Harga!A3:K (Riwayat Modal per Tanggal; abaikan M1:R7)
+ * - Monitoring_Loyalitas!B3:B (Nama Resmi) & A3:K, Top 30 THR M13:Q42, Kamus Alias S3:U
+ * - Utang (Piutang Baru A3:H & Utang Lama 2023-2025 J9:P)
  */
 function pwaSyncMaster_(ss) {
   const tz = ss.getSpreadsheetTimeZone();
 
-  // 1. Produk dari Referensi_Harga!B3:F11
-  const products = [];
+  // 1. Riwayat Harga & Modal per Tanggal dari Referensi_Harga!A3:K (abaikan M1:R7)
   const shRef = ss.getSheetByName(PWA_CONFIG.REF_SHEET);
-  if (shRef) {
-    const refRows = shRef.getRange("B3:F11").getValues();
-    for (let i = 0; i < refRows.length; i++) {
-      const name = String(refRows[i][0] || "").trim();
-      if (!name) continue;
-      const isTahu = name.toLowerCase().indexOf("tahu") !== -1;
-      products.push({
-        name: name,
-        jualRakBks: Number(refRows[i][1]) || 0,
-        jualButir: Number(refRows[i][2]) || 0,
-        modalRakBks: Number(refRows[i][3]) || 0,
-        modalButir: Number(refRows[i][4]) || 0,
-        jenis: isTahu ? "Tahu" : "Telur"
-      });
-    }
-  }
+  const priceHistory = pwaReadPriceHistory_(shRef, tz);
+  const products = pwaResolveProductsFromPriceHistory_(priceHistory);
 
   // 2. Pelanggan Resmi, Profil Loyalitas (A3:K), Top 30 THR (M13:Q42), & Kamus Alias (S3:U)
   const customers = [];
@@ -519,6 +507,7 @@ function pwaSyncMaster_(ss) {
     ok: true,
     syncedAt: new Date().toISOString(),
     products: products,
+    priceHistory: priceHistory,
     customers: customers,
     customerProfiles: customerProfiles,
     topThr: topThr,
@@ -529,6 +518,303 @@ function pwaSyncMaster_(ss) {
     setoranLogs: setoranLogs.slice(0, 120),
     pengeluaranLogs: pengeluaranLogs.slice(0, 120)
   };
+}
+
+/**
+ * Baca tabel utama Referensi_Harga!A3:K (abaikan M1:R7 Tabel_Ringkasan_Modal_Telur).
+ * Urutan baris boleh acak/backfill; hasil diurutkan kronologis berdasarkan Tanggal Berlaku.
+ */
+function pwaReadPriceHistory_(shRef, tz) {
+  if (!shRef) return [];
+  const maxRow = Math.max(shRef.getLastRow(), PWA_CONFIG.START_ROW);
+  const scanLen = maxRow - PWA_CONFIG.START_ROW + 1;
+  if (scanLen <= 0) return [];
+
+  const rows = shRef.getRange(PWA_CONFIG.START_ROW, 1, scanLen, 11).getValues();
+  const list = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const dateIso = pwaFormatIsoDate_(r[1], tz);
+    const sku = String(r[2] || "").trim();
+    if (!dateIso && !sku) continue;
+    if (!sku) continue;
+
+    const isTahu = sku.toLowerCase().indexOf("tahu") !== -1;
+    const satuan = String(r[3] || "").trim() || (isTahu ? "Bungkus" : "Rak");
+    const jualRakBks = Math.round(Number(r[4]) || 0);
+    const modalRakBks = Math.round(Number(r[6]) || 0);
+    let jualButir = Math.round(Number(r[5]) || 0);
+    if (!isTahu && jualButir === 0 && jualRakBks > 0) {
+      jualButir = Math.ceil((jualRakBks / 30) / 100) * 100;
+    }
+    let modalButir = Number(r[7]) || 0;
+    if (!isTahu && modalButir === 0 && modalRakBks > 0) {
+      modalButir = Math.round((modalRakBks / 30) * 100) / 100;
+    }
+
+    list.push({
+      rowNumber: PWA_CONFIG.START_ROW + i,
+      no: Number(r[0]) || list.length + 1,
+      tanggalBerlaku: dateIso || "2026-12-20",
+      sku: sku,
+      satuan: satuan,
+      jualRakBks: jualRakBks,
+      jualButir: isTahu ? 0 : jualButir,
+      modalRakBks: modalRakBks,
+      modalButir: isTahu ? 0 : modalButir,
+      qtyRak: Number(r[8]) || 0,
+      nota: String(r[9] || "").trim(),
+      keterangan: String(r[10] || "").trim()
+    });
+  }
+
+  list.sort(function (a, b) {
+    if (a.tanggalBerlaku !== b.tanggalBerlaku) {
+      return a.tanggalBerlaku < b.tanggalBerlaku ? -1 : 1;
+    }
+    return a.rowNumber - b.rowNumber;
+  });
+
+  return list;
+}
+
+/**
+ * Ambil snapshot 9 SKU terbaru (compatibility field `products`) dari priceHistory,
+ * menggunakan Weighted Average Cost bila ada beberapa nota pada tanggal berlaku terbaru.
+ */
+function pwaResolveProductsFromPriceHistory_(priceHistory) {
+  const canonicalOrder = [
+    "Telur (SK)",
+    "Telur (K)",
+    "Telur (S)",
+    "Telur (B)",
+    "Telur (P)",
+    "Tahu (K)",
+    "Tahu (B)",
+    "Tahu (KO)",
+    "Tahu (G)"
+  ];
+  const bySku = {};
+  for (let i = 0; i < (priceHistory || []).length; i++) {
+    const h = priceHistory[i];
+    if (!h || !h.sku) continue;
+    if (!bySku[h.sku]) bySku[h.sku] = [];
+    bySku[h.sku].push(h);
+  }
+
+  const orderedSkus = [];
+  const seen = {};
+  for (let i = 0; i < canonicalOrder.length; i++) {
+    const s = canonicalOrder[i];
+    if (bySku[s] && !seen[s]) {
+      seen[s] = true;
+      orderedSkus.push(s);
+    }
+  }
+  for (let i = 0; i < (priceHistory || []).length; i++) {
+    const s = priceHistory[i].sku;
+    if (s && !seen[s]) {
+      seen[s] = true;
+      orderedSkus.push(s);
+    }
+  }
+
+  const products = [];
+  for (let i = 0; i < orderedSkus.length; i++) {
+    const sku = orderedSkus[i];
+    const entries = bySku[sku];
+    let maxDate = entries[0].tanggalBerlaku;
+    for (let j = 1; j < entries.length; j++) {
+      if (entries[j].tanggalBerlaku > maxDate) {
+        maxDate = entries[j].tanggalBerlaku;
+      }
+    }
+    const latestGroup = [];
+    for (let j = 0; j < entries.length; j++) {
+      if (entries[j].tanggalBerlaku === maxDate) {
+        latestGroup.push(entries[j]);
+      }
+    }
+
+    const isTahu = sku.toLowerCase().indexOf("tahu") !== -1;
+    const lastEntry = latestGroup[latestGroup.length - 1];
+
+    let totalQty = 0;
+    let totalWeightedModal = 0;
+    for (let j = 0; j < latestGroup.length; j++) {
+      const q = Number(latestGroup[j].qtyRak) || 0;
+      if (q > 0) {
+        totalQty += q;
+        totalWeightedModal += q * (Number(latestGroup[j].modalRakBks) || 0);
+      }
+    }
+    const modalRakBks =
+      totalQty > 0
+        ? Math.round(totalWeightedModal / totalQty)
+        : Math.round(Number(lastEntry.modalRakBks) || 0);
+    const modalButir = isTahu ? 0 : Math.round((modalRakBks / 30) * 100) / 100;
+
+    products.push({
+      name: sku,
+      jualRakBks: Math.round(Number(lastEntry.jualRakBks) || 0),
+      jualButir: isTahu ? 0 : Math.round(Number(lastEntry.jualButir) || 0),
+      modalRakBks: modalRakBks,
+      modalButir: modalButir,
+      jenis: isTahu ? "Tahu" : "Telur"
+    });
+  }
+  return products;
+}
+
+/**
+ * Tulis riwayat modal baru ke baris kosong berikutnya di Referensi_Harga!A:K (abaikan M:R).
+ * Menulis rumus jual otomatis Telur (=G+5000 / =G+9000 & =ROUNDUP(E/30,-2)) kecuali bila ada override manual.
+ */
+function pwaBatchUploadPriceHistory_(ss, priceHistoryLogs) {
+  if (!Array.isArray(priceHistoryLogs) || priceHistoryLogs.length === 0) {
+    return {
+      ok: true,
+      insertedIds: [],
+      duplicateIds: [],
+      skippedErrors: []
+    };
+  }
+
+  const shRef = ss.getSheetByName(PWA_CONFIG.REF_SHEET);
+  if (!shRef) {
+    return {
+      ok: false,
+      error: 'Tab "' + PWA_CONFIG.REF_SHEET + '" tidak ditemukan.'
+    };
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(PWA_CONFIG.LOCK_TIMEOUT_MS);
+
+  try {
+    const tz = ss.getSpreadsheetTimeZone();
+    const startRow = PWA_CONFIG.START_ROW;
+    const sheetMaxRow = Math.max(shRef.getLastRow(), startRow);
+    const scanLen = sheetMaxRow - startRow + 1;
+    const existingRows = shRef.getRange(startRow, 1, scanLen, 11).getValues();
+
+    let lastFilledRow = startRow - 1;
+    let maxNo = 0;
+    const existingCompositeKeys = {};
+
+    for (let i = 0; i < existingRows.length; i++) {
+      const r = existingRows[i];
+      const dateIso = pwaFormatIsoDate_(r[1], tz);
+      const sku = String(r[2] || "").trim();
+      const hasData = dateIso !== "" || sku !== "";
+      if (hasData) {
+        lastFilledRow = startRow + i;
+      }
+      const rowNo = Number(r[0]) || 0;
+      if (rowNo > maxNo) {
+        maxNo = rowNo;
+      }
+      if (dateIso !== "" && sku !== "") {
+        const keyModal = Math.round(Number(r[6]) || 0);
+        const keyQty = Math.round((Number(r[8]) || 0) * 100) / 100;
+        const keyNota = String(r[9] || "").trim().toLowerCase();
+        existingCompositeKeys[
+          dateIso + "|" + sku.toLowerCase() + "|" + keyModal + "|" + keyQty + "|" + keyNota
+        ] = true;
+      }
+    }
+
+    const insertedIds = [];
+    const duplicateIds = [];
+    const skippedErrors = [];
+    const rowsAK = [];
+
+    for (let k = 0; k < priceHistoryLogs.length; k++) {
+      const item = priceHistoryLogs[k] || {};
+      const id = String(item.client_price_id || "").trim();
+      const sku = String(item.sku || "").trim();
+      const dateIso = String(item.tanggalBerlaku || "").trim();
+      const modalRak = Math.round(Number(item.modalRakBks) || 0);
+      const qtyRak = Math.max(0, Math.round((Number(item.qtyRak) || 0) * 100) / 100);
+      const nota = String(item.nota || "").trim();
+
+      if (!id) {
+        skippedErrors.push({ index: k, reason: "client_price_id kosong" });
+        continue;
+      }
+      if (!sku || !/^\d{4}-\d{2}-\d{2}$/.test(dateIso) || modalRak < 0) {
+        skippedErrors.push({ client_price_id: id, reason: "sku, tanggalBerlaku, atau modal tidak valid" });
+        continue;
+      }
+
+      const compKey =
+        dateIso + "|" + sku.toLowerCase() + "|" + modalRak + "|" + qtyRak + "|" + nota.toLowerCase();
+      if (existingCompositeKeys[compKey]) {
+        duplicateIds.push(id);
+        continue;
+      }
+
+      const rowNum = lastFilledRow + 1 + rowsAK.length;
+      maxNo++;
+      const isTahu = sku.toLowerCase().indexOf("tahu") !== -1;
+      const satuan = String(item.satuan || "").trim() || (isTahu ? "Bungkus" : "Rak");
+      const overrideJual = Math.round(Number(item.overrideJualRak) || 0);
+
+      let colEValue = Math.round(Number(item.jualRakBks) || 0);
+      if (overrideJual > 0) {
+        colEValue = overrideJual;
+      } else if (sku === "Telur (B)") {
+        colEValue = "=G" + rowNum + "+9000";
+      } else if (sku === "Telur (SK)" || sku === "Telur (K)" || sku === "Telur (S)") {
+        colEValue = "=G" + rowNum + "+5000";
+      }
+
+      const colFValue = isTahu ? 0 : "=ROUNDUP(E" + rowNum + "/30,-2)";
+      const colHValue = isTahu ? 0 : "=IFERROR(ROUND(G" + rowNum + "/30,2),0)";
+
+      rowsAK.push([
+        maxNo,
+        pwaParseIsoDate_(dateIso),
+        sku,
+        satuan,
+        colEValue,
+        colFValue,
+        modalRak,
+        colHValue,
+        qtyRak,
+        nota,
+        String(item.keterangan || "").trim()
+      ]);
+
+      existingCompositeKeys[compKey] = true;
+      insertedIds.push(id);
+    }
+
+    if (rowsAK.length > 0) {
+      const writeStartRow = lastFilledRow + 1;
+      const rngAll = shRef.getRange(writeStartRow, 1, rowsAK.length, 11);
+      rngAll.setValues(rowsAK);
+      const rngDates = shRef.getRange(writeStartRow, 2, rowsAK.length, 1);
+      if (typeof rngDates.setNumberFormat === "function") {
+        rngDates.setNumberFormat("yyyy-mm-dd");
+      }
+      const rngMoney = shRef.getRange(writeStartRow, 5, rowsAK.length, 4);
+      if (typeof rngMoney.setNumberFormat === "function") {
+        rngMoney.setNumberFormat("#,##0");
+      }
+      SpreadsheetApp.flush();
+    }
+
+    return {
+      ok: true,
+      insertedIds: insertedIds,
+      duplicateIds: duplicateIds,
+      skippedErrors: skippedErrors
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function pwaCollectRecentStockLogs_(sheet, jenis, unit, tz, outList) {

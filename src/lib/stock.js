@@ -30,6 +30,24 @@ export function convertRakToButir(rakAmount) {
 }
 
 /**
+ * Gabungkan input 2 kolom Telur (Rak + Butir) menjadi total Butir bulat positif.
+ */
+export function combineRakAndButir(rak, butir) {
+  const cleanRak = Math.max(0, Math.floor(Number(rak) || 0));
+  const cleanButir = Math.max(0, Math.round(Number(butir) || 0));
+  return cleanRak * 30 + cleanButir;
+}
+
+/**
+ * Konversi total Butir menjadi angka desimal Rak (2 angka belakang koma) untuk kolom Qty (Rak) Referensi_Harga.
+ */
+export function formatRakDecimalFromButir(totalButir) {
+  const qty = Math.max(0, Number(totalButir) || 0);
+  if (qty <= 0) return 0;
+  return Math.round((qty / 30) * 100) / 100;
+}
+
+/**
  * Format sisa stok Telur persis seperti rumus Stok_Telur!M3:
  * "X Rak Y Butir" jika >= 0, atau "⚠️ Minus Z Butir" jika negatif.
  */

@@ -6,6 +6,10 @@ import {
   DEFAULT_PRODUCTS,
   KASIR_GRID_BUTTONS,
   calculatePricing,
+  computeAutoTelurPrices,
+  resolvePriceForDate,
+  resolveProductsForDate,
+  buildPriceHistoryEntry,
   buildSaleTransaction,
   buildCartSaleTransactions,
   buildDebtPaymentTransaction,
@@ -32,7 +36,9 @@ import {
   buildBatchUploadSetoranPayload,
   uploadPendingSetoranBatches,
   buildBatchUploadPengeluaranPayload,
-  uploadPendingPengeluaranBatches
+  uploadPendingPengeluaranBatches,
+  buildBatchUploadPriceHistoryPayload,
+  uploadPendingPriceHistoryBatches
 } from "../src/lib/sync.js";
 import {
   PENGELUARAN_CATEGORIES,
@@ -41,6 +47,8 @@ import {
 } from "../src/lib/pengeluaran.js";
 import {
   convertRakToButir,
+  combineRakAndButir,
+  formatRakDecimalFromButir,
   formatTelurPhysicalStock,
   formatTahuPhysicalStock,
   buildStockLogEntry,
@@ -61,25 +69,25 @@ function findSku(name) {
 }
 
 describe("Logika Harga & Laba Bersih Toko Pak Adam", () => {
-  it("Telur (K) 30 butir = Rp48.000 dengan satuan Butir & modal Rp42.000", () => {
+  it("Telur (K) 30 butir = Rp47.000 dengan satuan Butir & modal Rp42.000 (Master Default 2026-12-20)", () => {
     const sku = findSku("Telur (K)");
     const res = calculatePricing(sku, 30);
     expect(res.qty).toBe(30);
     expect(res.unit).toBe("Butir");
-    expect(res.suggestedTotal).toBe(48000);
-    expect(res.finalTotal).toBe(48000);
-    expect(res.netProfit).toBe(6000);
+    expect(res.suggestedTotal).toBe(47000);
+    expect(res.finalTotal).toBe(47000);
+    expect(res.netProfit).toBe(5000);
   });
 
-  it("Telur (K) 43 butir = Rp68.800 dan override ke Rp69.000 mengubah laba", () => {
+  it("Telur (K) 43 butir = Rp67.800 dan override ke Rp68.000 mengubah laba", () => {
     const sku = findSku("Telur (K)");
     const base = calculatePricing(sku, 43);
-    expect(base.suggestedTotal).toBe(68800);
+    expect(base.suggestedTotal).toBe(67800);
     expect(formatEggConversion(43)).toBe("43 Butir = 1 Rak 13 Butir");
 
-    const overridden = calculatePricing(sku, 43, 69000);
-    expect(overridden.suggestedTotal).toBe(68800);
-    expect(overridden.finalTotal).toBe(69000);
+    const overridden = calculatePricing(sku, 43, 68000);
+    expect(overridden.suggestedTotal).toBe(67800);
+    expect(overridden.finalTotal).toBe(68000);
     expect(overridden.netProfit).toBeCloseTo(base.netProfit + 200, 2);
   });
 
@@ -128,16 +136,16 @@ describe("Logika Harga & Laba Bersih Toko Pak Adam", () => {
     });
 
     const telurS = calculatePricing(findSku("Telur (S)"), 30);
-    expect(telurS.suggestedTotal).toBe(50000);
-    expect(telurS.netProfit).toBe(4000);
+    expect(telurS.suggestedTotal).toBe(51000);
+    expect(telurS.netProfit).toBe(5000);
 
     const telurSk = calculatePricing(findSku("Telur (SK)"), 30);
-    expect(telurSk.suggestedTotal).toBe(42000);
+    expect(telurSk.suggestedTotal).toBe(39000);
     expect(telurSk.modalTotal).toBe(34000);
-    expect(telurSk.netProfit).toBe(8000);
+    expect(telurSk.netProfit).toBe(5000);
   });
 
-  it("Urutan DEFAULT_PRODUCTS mengikuti persis Referensi_Harga!B3:F11", () => {
+  it("Urutan DEFAULT_PRODUCTS mengikuti persis 9 SKU Referensi_Harga", () => {
     const sorted = [...DEFAULT_PRODUCTS].sort((a, b) => a.order - b.order);
     expect(sorted.map((p) => p.name)).toEqual([
       "Telur (SK)",
@@ -395,8 +403,8 @@ describe("Tab Pelanggan: Bonus Progress, Fuzzy Match, Overlay Pending, & Arsip U
         txDate: "2026-12-20",
         customerName: "Mas Andi",
         product: findSku("Telur (K)"),
-        qty: 150, // totalTelur jadi 300 -> berhak bonus!
-        paidAmount: 240000
+        qty: 150, // totalTelur jadi 300 -> berhak bonus! (5 rak x 47rb = 235rb)
+        paidAmount: 235000
       }),
       buildDebtPaymentTransaction({
         clientTxId: "ov-2",
@@ -420,7 +428,7 @@ describe("Tab Pelanggan: Bonus Progress, Fuzzy Match, Overlay Pending, & Arsip U
     expect(andi.thrRank).toBe(1);
     expect(andi.pendingCount).toBe(1);
     expect(andi.totalTelur).toBe(300);
-    expect(andi.totalOmzet).toBe(480000);
+    expect(andi.totalOmzet).toBe(475000);
     expect(andi.bonus.isEligibleBonus).toBe(true);
     expect(andi.frekuensiHari).toBe(2);
 
@@ -1176,8 +1184,8 @@ describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris,
       qty: 30,
       paidAmount: 0
     });
-    expect(txOldS.net_profit).toBe(5000);
-    expect(txOldS.remaining_debt).toBe(50000);
+    expect(txOldS.net_profit).toBe(6000);
+    expect(txOldS.remaining_debt).toBe(51000);
 
     // Transaksi custom harga & synced & pelunasan tidak boleh berubah bayar/utang atau ikut tersentuh jika synced
     const txSynced = {
@@ -1203,15 +1211,15 @@ describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris,
     );
 
     expect(res.updatedCount).toBe(1);
-    expect(res.totalOldProfit).toBe(5000);
-    expect(res.totalNewProfit).toBe(4000);
+    expect(res.totalOldProfit).toBe(6000);
+    expect(res.totalNewProfit).toBe(5000);
     expect(res.profitDelta).toBe(-1000);
 
     const updated = res.updatedTransactions[0];
-    expect(updated.net_profit).toBe(4000);
-    expect(updated.final_total).toBe(50000);
+    expect(updated.net_profit).toBe(5000);
+    expect(updated.final_total).toBe(51000);
     expect(updated.paid_amount).toBe(0);
-    expect(updated.remaining_debt).toBe(50000);
+    expect(updated.remaining_debt).toBe(51000);
   });
 
   it("pwaSyncMaster_ membaca tail >1.000 baris untuk stockLogs, setoranLogs, & pengeluaranLogs meski banyak baris formula kosong", () => {
@@ -1310,9 +1318,9 @@ describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris,
     expect(synced.setoranLogs.some((s) => s.client_setor_id === "setor-r402")).toBe(true);
   });
 
-  it("apps-script/Code.gs memakai Referensi_Harga!$B$3:$F$11 & bot bebas getDataRange serta tepat baris Utang/THR", () => {
+  it("apps-script/Code.gs memakai Referensi_Harga!$C$3:$H & bot bebas getDataRange serta tepat baris Utang/THR", () => {
     const botCode = fs.readFileSync(path.resolve("apps-script/Code.gs"), "utf8");
-    expect(botCode).toContain('REF_RANGE: "Referensi_Harga!$B$3:$F$11"');
+    expect(botCode).toContain('REF_RANGE: "Referensi_Harga!$C$3:$H"');
     expect(botCode).not.toContain('REF_RANGE: "Referensi_Harga!$B$3:$F$10"');
 
     const shLoyal = createFakeSheet("Monitoring_Loyalitas", [
@@ -1389,5 +1397,279 @@ describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris,
     expect(thrMsg).not.toContain("Top 30 Pelanggan (THR) —");
     expect(thrMsg).toContain("Mas Andi");
     expect(thrMsg).toContain("Pelanggan Ke-30");
+  });
+});
+
+describe("Riwayat Harga Berbasis Tanggal (Referensi_Harga!A3:K), Weighted Average, & Sortir", () => {
+  const sampleHistory = [
+    // Sengaja urut acak (Desember dulu, baru Maret, lalu 21 Des)
+    {
+      no: 1,
+      tanggalBerlaku: "2026-12-20",
+      sku: "Telur (S)",
+      satuan: "Rak",
+      jualRakBks: 51000,
+      jualButir: 1700,
+      modalRakBks: 46000,
+      modalButir: 1533.33,
+      qtyRak: 0,
+      nota: "Master Default"
+    },
+    {
+      no: 15,
+      tanggalBerlaku: "2026-03-05",
+      sku: "Telur (S)",
+      satuan: "Rak",
+      jualRakBks: 44000,
+      jualButir: 1500,
+      modalRakBks: 39000,
+      modalButir: 1300,
+      qtyRak: 30,
+      nota: "00001201"
+    },
+    {
+      no: 69,
+      tanggalBerlaku: "2026-12-21",
+      sku: "Telur (S)",
+      satuan: "Rak",
+      jualRakBks: 52000,
+      jualButir: 1800,
+      modalRakBks: 47000,
+      modalButir: 1566.67,
+      qtyRak: 67.93,
+      nota: "00008514"
+    },
+    {
+      no: 70,
+      tanggalBerlaku: "2026-12-21",
+      sku: "Telur (K)",
+      satuan: "Rak",
+      jualRakBks: 49000,
+      jualButir: 1700,
+      modalRakBks: 47000,
+      modalButir: 1566.67,
+      qtyRak: 8.07,
+      nota: "00008514"
+    }
+  ];
+
+  it("resolvePriceForDate memilih harga sesuai tanggal transaksi (Maret, kemarin, dan hari ini)", () => {
+    const maret = resolvePriceForDate("Telur (S)", "2026-03-10", sampleHistory);
+    expect(maret.modalRakBks).toBe(39000);
+    expect(maret.jualRakBks).toBe(44000);
+    expect(maret.jualButir).toBe(1500);
+    expect(maret.tanggalBerlaku).toBe("2026-03-05");
+
+    const kemarin = resolvePriceForDate("Telur (S)", "2026-12-20", sampleHistory);
+    expect(kemarin.modalRakBks).toBe(46000);
+    expect(kemarin.jualRakBks).toBe(51000);
+    expect(kemarin.jualButir).toBe(1700);
+
+    const hariIni = resolvePriceForDate("Telur (S)", "2026-12-22", sampleHistory);
+    expect(hariIni.modalRakBks).toBe(47000);
+    expect(hariIni.jualRakBks).toBe(52000);
+    expect(hariIni.jualButir).toBe(1800);
+
+    // Tanggal sebelum catatan pertama fallback ke catatan paling awal
+    const januari = resolvePriceForDate("Telur (S)", "2026-01-10", sampleHistory);
+    expect(januari.modalRakBks).toBe(39000);
+    expect(januari.tanggalBerlaku).toBe("2026-03-05");
+  });
+
+  it("Weighted Average Telur (K) menghitung modal rata-rata tertimbang saat ada 2 nota pada tanggal yang sama", () => {
+    const twoSources = [
+      ...sampleHistory,
+      {
+        no: 71,
+        tanggalBerlaku: "2026-12-21",
+        sku: "Telur (K)",
+        satuan: "Rak",
+        jualRakBks: 49000,
+        jualButir: 1700,
+        modalRakBks: 42000,
+        modalButir: 1400,
+        qtyRak: 10,
+        nota: "00008515"
+      }
+    ];
+    const resolved = resolvePriceForDate("Telur (K)", "2026-12-21", twoSources);
+    // (8.07 * 47000 + 10 * 42000) / (8.07 + 10) = 799290 / 18.07 = 44232.98 -> 44233
+    expect(resolved.isWeightedAverage).toBe(true);
+    expect(resolved.sourceCount).toBe(2);
+    expect(resolved.modalRakBks).toBe(44233);
+    expect(resolved.modalButir).toBeCloseTo(1474.43, 2);
+  });
+
+  it("computeAutoTelurPrices memakai +5000 (SK/K/S), +9000 (B), ROUNDUP ke 100-an/butir, dan mendukung override", () => {
+    const sk = computeAutoTelurPrices("Telur (SK)", 34000);
+    expect(sk.jualRakBks).toBe(39000);
+    expect(sk.jualButir).toBe(1300);
+
+    const s = computeAutoTelurPrices("Telur (S)", 47000);
+    expect(s.jualRakBks).toBe(52000);
+    // 52000 / 30 = 1733.33 -> ROUNDUP(-2) = 1800
+    expect(s.jualButir).toBe(1800);
+
+    const b = computeAutoTelurPrices("Telur (B)", 47000);
+    expect(b.jualRakBks).toBe(56000);
+    // 56000 / 30 = 1866.67 -> ROUNDUP(-2) = 1900
+    expect(b.jualButir).toBe(1900);
+
+    const kOverride = computeAutoTelurPrices("Telur (K)", 47000, 49000);
+    expect(kOverride.jualRakBks).toBe(49000);
+    // 49000 / 30 = 1633.33 -> ROUNDUP(-2) = 1700
+    expect(kOverride.jualButir).toBe(1700);
+    expect(kOverride.isOverridden).toBe(true);
+  });
+
+  it("recalculatePendingProfitFromMaster mencocokkan setiap transaksi pending dengan tanggal transaksinya masing-masing", () => {
+    const prod20 = resolvePriceForDate("Telur (S)", "2026-12-20", sampleHistory);
+    // Simulasikan transaksi tgl 20 & tgl 21 sempat dihitung dengan harga keliru (modal 45rb)
+    const wrongProd = { ...prod20, modalRakBks: 45000, modalButir: 1500 };
+
+    const tx20 = buildSaleTransaction({
+      clientTxId: "dt-20",
+      txDate: "2026-12-20",
+      customerName: "Pak A",
+      product: wrongProd,
+      qty: 30,
+      paidAmount: 51000
+    });
+    const tx21 = buildSaleTransaction({
+      clientTxId: "dt-21",
+      txDate: "2026-12-21",
+      customerName: "Pak B",
+      product: wrongProd,
+      qty: 30,
+      finalTotalOverride: 51000,
+      paidAmount: 51000
+    });
+
+    const recalc = recalculatePendingProfitFromMaster(
+      [tx20, tx21],
+      DEFAULT_PRODUCTS,
+      sampleHistory
+    );
+    expect(recalc.updatedCount).toBe(2);
+    const r20 = recalc.updatedTransactions.find((t) => t.client_tx_id === "dt-20");
+    const r21 = recalc.updatedTransactions.find((t) => t.client_tx_id === "dt-21");
+    // 2026-12-20 modal 46rb -> 51rb - 46rb = 5000
+    expect(r20.net_profit).toBe(5000);
+    // 2026-12-21 modal 47rb -> 51rb - 47rb = 4000, suggestedTotal naik jadi 52rb
+    expect(r21.net_profit).toBe(4000);
+    expect(r21.suggested_total).toBe(52000);
+    expect(r21.final_total).toBe(51000);
+  });
+
+  it("combineRakAndButir & formatRakDecimalFromButir menghitung hasil sortir (8 Rak 2 Butir & 67 Rak 28 Butir)", () => {
+    const qtyK = combineRakAndButir(8, 2);
+    expect(qtyK).toBe(242);
+    expect(formatRakDecimalFromButir(qtyK)).toBe(8.07);
+
+    const qtyS = combineRakAndButir(67, 28);
+    expect(qtyS).toBe(2038);
+    expect(formatRakDecimalFromButir(qtyS)).toBe(67.93);
+  });
+
+  it("pwaSyncMaster_ membaca Referensi_Harga!A3:K (abaikan M1:R7) & pwaBatchUploadPriceHistory_ menulis rumus jual otomatis + idempoten", async () => {
+    const shRef = createFakeSheet("Referensi_Harga", [
+      [],
+      [
+        "No.",
+        "Tanggal Berlaku",
+        "Nama Barang (SKU)",
+        "Satuan (Rak / Bungkus)",
+        "Harga Jual / Rak atau Bungkus (Rp)",
+        "Harga Jual / Butir (Rp)",
+        "Harga Modal / Rak atau Bungkus (Rp)",
+        "Harga Modal / Butir (Rp)",
+        "Qty (Rak)",
+        "No. Nota / Sumber",
+        "Keterangan",
+        "",
+        "Ringkasan Modal Telur"
+      ]
+    ]);
+    const shLoyal = createFakeSheet("Monitoring_Loyalitas", [[], ["No.", "Nama"]]);
+    const shUtang = createFakeSheet("Utang", [[], ["No.", "Tgl", "Nama", "Barang", "Kredit", "Debit", "Total", "Status"]]);
+    const shTelur = createFakeSheet("Stok_Telur", [[], ["No.", "Tgl", "Barang", "Qty", "Status", "Ket"]]);
+    const shTahu = createFakeSheet("Stok_Tahu", [[], ["No.", "Tgl", "Barang", "Qty", "Status", "Ket"]]);
+    const shKas = createFakeSheet("Arus_Kas", [[], ["No.", "Tgl", "Kat", "Item", "Tipe", "Nom", "Ket"]]);
+    const shSetor = createFakeSheet("Setoran_Tahu", [[], ["No.", "Tgl", "Penggoreng"]]);
+
+    const ctx = loadAppsScriptSandbox({
+      Referensi_Harga: shRef,
+      Monitoring_Loyalitas: shLoyal,
+      Utang: shUtang,
+      Stok_Telur: shTelur,
+      Stok_Tahu: shTahu,
+      Arus_Kas: shKas,
+      Setoran_Tahu: shSetor
+    });
+
+    const mkD = (y, m, d) => ctx.pwaParseIsoDate_(`${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
+    // Baris 3 (Maret), Baris 4 (Desember Master Default), + nilai di kolom M:R baris 3 yg TIDAK boleh terbaca
+    shRef.grid.push([1, mkD(2026, 3, 5), "Telur (S)", "Rak", 44000, 1500, 39000, 1300, 30, "00001201", "Lama", "", "ABAIKAN_RINGKASAN"]);
+    shRef.grid.push([2, mkD(2026, 12, 20), "Telur (S)", "Rak", 51000, 1700, 46000, 1533.33, 0, "Master Default", ""]);
+    shRef.grid.push([3, mkD(2026, 12, 20), "Telur (B)", "Rak", 55000, 1900, 46000, 1533.33, 0, "Master Default", ""]);
+    shRef.grid.push([4, mkD(2026, 12, 20), "Tahu (G)", "Bungkus", 10000, 0, 0, 0, 0, "Master Default", ""]);
+
+    const synced = ctx.pwaSyncMaster_(ctx.__ss);
+    expect(synced.ok).toBe(true);
+    expect(synced.priceHistory).toHaveLength(4);
+    expect(synced.priceHistory[0].tanggalBerlaku).toBe("2026-03-05");
+    expect(synced.products.find((p) => p.name === "Telur (S)").jualRakBks).toBe(51000);
+    expect(synced.products.find((p) => p.name === "Tahu (G)").modalRakBks).toBe(0);
+
+    // Tambah riwayat modal baru via buildPriceHistoryEntry + uploadPendingPriceHistoryBatches
+    const entryS = buildPriceHistoryEntry({
+      clientPriceId: "prc-s-1",
+      tanggalBerlaku: "2026-12-21",
+      sku: "Telur (S)",
+      qtyRak: 67.93,
+      modalRakBks: 47000,
+      nota: "00008514",
+      keterangan: "Sortir nota"
+    });
+    const entryKOverride = buildPriceHistoryEntry({
+      clientPriceId: "prc-k-1",
+      tanggalBerlaku: "2026-12-21",
+      sku: "Telur (K)",
+      qtyRak: 8.07,
+      modalRakBks: 47000,
+      overrideJualRak: 49000,
+      nota: "00008514"
+    });
+
+    const uploadRes = await uploadPendingPriceHistoryBatches({
+      url: "https://example.com/exec",
+      syncKey: "k",
+      pendingPriceHistoryLogs: [entryS, entryKOverride],
+      fetchImpl: vi.fn(async (_url, opts) => {
+        const body = JSON.parse(opts.body);
+        const result = ctx.pwaBatchUploadPriceHistory_(ctx.__ss, body.priceHistoryLogs);
+        return { ok: true, text: async () => JSON.stringify(result) };
+      })
+    });
+
+    expect(uploadRes.totalInserted).toBe(2);
+    // Baris 7 (index 6) = Telur (S) memakai rumus otomatis =G7+5000 & =ROUNDUP(E7/30,-2)
+    expect(shRef.grid[6][0]).toBe(5);
+    expect(shRef.grid[6][2]).toBe("Telur (S)");
+    expect(shRef.grid[6][4]).toBe("=G7+5000");
+    expect(shRef.grid[6][5]).toBe("=ROUNDUP(E7/30,-2)");
+    expect(shRef.grid[6][6]).toBe(47000);
+    expect(shRef.grid[6][7]).toBe("=IFERROR(ROUND(G7/30,2),0)");
+    expect(shRef.grid[6][12]).toBeUndefined(); // M:R tidak tersentuh
+
+    // Baris 8 (index 7) = Telur (K) memakai override 49000 + =ROUNDUP(E8/30,-2)
+    expect(shRef.grid[7][2]).toBe("Telur (K)");
+    expect(shRef.grid[7][4]).toBe(49000);
+    expect(shRef.grid[7][5]).toBe("=ROUNDUP(E8/30,-2)");
+
+    // Upload ulang data sama persis -> masuk duplicateIds, tidak menambah baris!
+    const dupRes = ctx.pwaBatchUploadPriceHistory_(ctx.__ss, [entryS]);
+    expect(dupRes.insertedIds).toEqual([]);
+    expect(dupRes.duplicateIds).toEqual(["prc-s-1"]);
   });
 });
