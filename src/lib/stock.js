@@ -9,12 +9,44 @@ import {
 
 export const STOCK_STATUS_OPTIONS = ["Masuk", "Keluar"];
 
+export const TAHU_STOCK_GROUPS = [
+  "Tahu Segitiga",
+  "Tahu Kotak",
+  "Tahu Gilingan"
+];
+
+export const DEFAULT_STOCK_TAHU_SUPPLIERS = ["Anny", "Pak Amir"];
+
+export function normalizeTahuStockKey(itemName) {
+  const clean = String(itemName || "").trim().toLowerCase();
+  if (!clean) return "";
+  if (
+    clean === "tahu segitiga" ||
+    clean === "tahu (k)" ||
+    clean === "tahu (b)" ||
+    clean === "tahu kecil" ||
+    clean === "tahu besar"
+  ) {
+    return "Tahu Segitiga";
+  }
+  if (clean === "tahu kotak" || clean === "tahu (ko)") {
+    return "Tahu Kotak";
+  }
+  if (clean === "tahu gilingan" || clean === "tahu (g)") {
+    return "Tahu Gilingan";
+  }
+  return String(itemName || "").trim();
+}
+
 const SKU_FRIENDLY_LABELS = {
   "Telur (SK)": "Telur Spesial Kecil",
   "Telur (K)": "Telur Kecil",
   "Telur (S)": "Telur Sedang",
   "Telur (B)": "Telur Besar",
   "Telur (P)": "Telur Pecah",
+  "Tahu Segitiga": "Gabungan Tahu (K) & (B)",
+  "Tahu Kotak": "Stok Tahu (KO)",
+  "Tahu Gilingan": "Stok Tahu (G)",
   "Tahu (K)": "Tahu Kecil",
   "Tahu (B)": "Tahu Besar",
   "Tahu (KO)": "Tahu Kotak",
@@ -261,25 +293,49 @@ export function computeLiveStocks({
       ? [...products].sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
       : [...DEFAULT_PRODUCTS];
 
+  // Kelompokkan syncedStocks: Telur per SKU (5), Tahu digabung jadi 3 jenis (Segitiga/Kotak/Gilingan)
   const syncedMap = new Map();
+  const addSynced = (key, s) => {
+    const prev = syncedMap.get(key) || {
+      masuk: 0,
+      keluarNonJual: 0,
+      terjualKasir: 0,
+      order: s?.order
+    };
+    syncedMap.set(key, {
+      masuk: prev.masuk + (Number(s?.masuk) || 0),
+      keluarNonJual: prev.keluarNonJual + (Number(s?.keluarNonJual) || 0),
+      terjualKasir: prev.terjualKasir + (Number(s?.terjualKasir) || 0),
+      order: prev.order ?? s?.order
+    });
+  };
   for (const s of syncedStocks || []) {
     if (!s || !s.name) continue;
-    syncedMap.set(s.name, s);
+    const key = isTahuItemName(s.name)
+      ? normalizeTahuStockKey(s.name)
+      : s.name;
+    addSynced(key, s);
   }
 
-  // Pastikan seluruh SKU yang ada di syncedStocks maupun catalog masuk
+  // Pastikan 5 SKU Telur + 3 Jenis Tahu selalu tampil
   const orderedNames = [];
   const seen = new Set();
   for (const p of baseCatalog) {
-    if (p?.name && !seen.has(p.name)) {
+    if (p?.name && isEggItemName(p.name) && !seen.has(p.name)) {
       seen.add(p.name);
       orderedNames.push(p.name);
     }
   }
   for (const s of syncedStocks || []) {
-    if (s?.name && !seen.has(s.name)) {
+    if (s?.name && isEggItemName(s.name) && !seen.has(s.name)) {
       seen.add(s.name);
       orderedNames.push(s.name);
+    }
+  }
+  for (const group of TAHU_STOCK_GROUPS) {
+    if (!seen.has(group)) {
+      seen.add(group);
+      orderedNames.push(group);
     }
   }
 
@@ -289,16 +345,13 @@ export function computeLiveStocks({
     if (!log || log.sync_status !== "pending" || !log.item_name) continue;
     const qty = Math.max(0, Math.round(Number(log.qty) || 0));
     if (qty <= 0) continue;
+    const key = isTahuItemName(log.item_name)
+      ? normalizeTahuStockKey(log.item_name)
+      : log.item_name;
     if (log.status === "Keluar") {
-      localKeluarMap.set(
-        log.item_name,
-        (localKeluarMap.get(log.item_name) || 0) + qty
-      );
+      localKeluarMap.set(key, (localKeluarMap.get(key) || 0) + qty);
     } else {
-      localMasukMap.set(
-        log.item_name,
-        (localMasukMap.get(log.item_name) || 0) + qty
-      );
+      localMasukMap.set(key, (localMasukMap.get(key) || 0) + qty);
     }
   }
 
@@ -314,10 +367,10 @@ export function computeLiveStocks({
     }
     const qty = Math.max(0, Math.round(Number(tx.qty) || 0));
     if (qty <= 0) continue;
-    localTerjualMap.set(
-      tx.item_name,
-      (localTerjualMap.get(tx.item_name) || 0) + qty
-    );
+    const key = isTahuItemName(tx.item_name)
+      ? normalizeTahuStockKey(tx.item_name)
+      : tx.item_name;
+    localTerjualMap.set(key, (localTerjualMap.get(key) || 0) + qty);
   }
 
   return orderedNames.map((name, index) => {

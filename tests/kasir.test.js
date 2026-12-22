@@ -50,6 +50,9 @@ import {
   buildPengeluaranEntry
 } from "../src/lib/pengeluaran.js";
 import {
+  TAHU_STOCK_GROUPS,
+  DEFAULT_STOCK_TAHU_SUPPLIERS,
+  normalizeTahuStockKey,
   convertRakToButir,
   combineRakAndButir,
   formatRakDecimalFromButir,
@@ -613,7 +616,7 @@ describe("Stok Telur & Tahu (Stok_Telur & Stok_Tahu)", () => {
       pendingTransactions
     });
 
-    expect(live).toHaveLength(9);
+    expect(live).toHaveLength(8);
 
     const telurSk = live.find((s) => s.name === "Telur (SK)");
     expect(telurSk.totalMasuk).toBe(500); // 200 + 300
@@ -622,10 +625,81 @@ describe("Stok Telur & Tahu (Stok_Telur & Stok_Tahu)", () => {
     expect(telurSk.sisa).toBe(445); // 500 - 10 - 45 = 445 -> 14 Rak 25 Butir
     expect(telurSk.physicalDisplay).toBe("14 Rak 25 Butir");
 
-    const tahuK = live.find((s) => s.name === "Tahu (K)");
-    expect(tahuK.totalTerjual).toBe(71); // 61 + 10
-    expect(tahuK.sisa).toBe(54); // 125 - 71
-    expect(tahuK.physicalDisplay).toBe("54 Bungkus");
+    const tahuSegitiga = live.find((s) => s.name === "Tahu Segitiga");
+    expect(tahuSegitiga.totalTerjual).toBe(71); // 61 + 10
+    expect(tahuSegitiga.sisa).toBe(54); // 125 - 71
+    expect(tahuSegitiga.physicalDisplay).toBe("54 Bungkus");
+  });
+
+  it("Tahu Segitiga menggabungkan Tahu (K) & (B) untuk masuk, keluar, penjualan, dan bonus; default supplier Anny & Pak Amir", () => {
+    expect(TAHU_STOCK_GROUPS).toEqual([
+      "Tahu Segitiga",
+      "Tahu Kotak",
+      "Tahu Gilingan"
+    ]);
+    expect(DEFAULT_STOCK_TAHU_SUPPLIERS).toEqual(["Anny", "Pak Amir"]);
+    expect(normalizeTahuStockKey("Tahu (K)")).toBe("Tahu Segitiga");
+    expect(normalizeTahuStockKey("Tahu (B)")).toBe("Tahu Segitiga");
+    expect(normalizeTahuStockKey("Tahu Segitiga")).toBe("Tahu Segitiga");
+    expect(normalizeTahuStockKey("Tahu (KO)")).toBe("Tahu Kotak");
+    expect(normalizeTahuStockKey("Tahu (G)")).toBe("Tahu Gilingan");
+
+    const findSku = (name) => DEFAULT_PRODUCTS.find((p) => p.name === name);
+    const live = computeLiveStocks({
+      products: DEFAULT_PRODUCTS,
+      syncedStocks: [
+        { name: "Tahu (K)", masuk: 100, keluarNonJual: 2, terjualKasir: 60 },
+        { name: "Tahu (B)", masuk: 80, keluarNonJual: 1, terjualKasir: 70 },
+        { name: "Tahu Kotak", masuk: 20, keluarNonJual: 0, terjualKasir: 5 },
+        { name: "Tahu Gilingan", masuk: 4, keluarNonJual: 0, terjualKasir: 1 }
+      ],
+      pendingStockLogs: [
+        buildStockLogEntry({
+          clientStockId: "stk-sg-1",
+          stockDate: "2026-12-22",
+          itemName: "Tahu Segitiga",
+          qty: 50,
+          status: "Masuk",
+          note: "[Anny]"
+        })
+      ],
+      pendingTransactions: [
+        buildSaleTransaction({
+          clientTxId: "sale-k",
+          txDate: "2026-12-22",
+          customerName: "-",
+          product: findSku("Tahu (K)"),
+          qty: 12
+        }),
+        buildSaleTransaction({
+          clientTxId: "sale-b",
+          txDate: "2026-12-22",
+          customerName: "-",
+          product: findSku("Tahu (B)"),
+          qty: 8
+        }),
+        buildBonusTransaction({
+          clientTxId: "bonus-b",
+          txDate: "2026-12-22",
+          customerName: "Mas Andi",
+          itemName: "Tahu (B)",
+          qty: 1
+        })
+      ]
+    });
+
+    const seg = live.find((s) => s.name === "Tahu Segitiga");
+    expect(seg.totalMasuk).toBe(230); // 100 + 80 + 50
+    expect(seg.totalKeluar).toBe(3); // 2 + 1
+    expect(seg.totalTerjual).toBe(151); // 60 + 70 + 12 + 8 + 1
+    expect(seg.sisa).toBe(76); // 230 - 3 - 151
+    expect(seg.physicalDisplay).toBe("76 Bungkus");
+
+    const kotak = live.find((s) => s.name === "Tahu Kotak");
+    expect(kotak.sisa).toBe(15);
+
+    const gil = live.find((s) => s.name === "Tahu Gilingan");
+    expect(gil.sisa).toBe(3);
   });
 
   it("uploadPendingStockBatches memakai action batch_upload_stock & anti-CORS text/plain", async () => {

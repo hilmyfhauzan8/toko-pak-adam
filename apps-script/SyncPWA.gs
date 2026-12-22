@@ -374,7 +374,7 @@ function pwaSyncMaster_(ss) {
 
   const shTahu = ss.getSheetByName(PWA_CONFIG.STOK_TAHU_SHEET);
   if (shTahu) {
-    const sumTahu = shTahu.getRange("H3:L6").getValues();
+    const sumTahu = shTahu.getRange("H3:L5").getValues();
     for (let i = 0; i < sumTahu.length; i++) {
       const sName = String(sumTahu[i][0] || "").trim();
       if (!sName) continue;

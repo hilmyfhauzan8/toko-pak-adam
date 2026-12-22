@@ -1895,7 +1895,7 @@
             Stok Telur &amp; Tahu (Real-Time + Lokal)
           </h2>
           <p class="text-xs text-slate-600 dark:text-slate-400">
-            Ringkasan dari <code>Stok_Telur!H3:M7</code> &amp; <code>Stok_Tahu!H3:L6</code> ditambah mutasi stok dan penjualan lokal belum upload.
+            Ringkasan dari <code>Stok_Telur!H3:M7</code> &amp; <code>Stok_Tahu!H3:L5</code> ditambah mutasi stok dan penjualan lokal belum upload.
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -2039,10 +2039,10 @@
         <!-- Kolom Kanan: Stok Tahu -->
         <section class="space-y-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-3.5 dark:border-emerald-500/30 dark:bg-emerald-950/15">
           <div class="flex items-center justify-between">
-            <h3 class="text-sm font-black text-emerald-900 dark:text-emerald-200">🟨 Stok Tahu (4 SKU)</h3>
+            <h3 class="text-sm font-black text-emerald-900 dark:text-emerald-200">🟨 Stok Tahu (3 Jenis)</h3>
             <button
               type="button"
-              @click="openStockModal('Tahu (B)', 'Masuk')"
+              @click="openStockModal('Tahu Segitiga', 'Masuk')"
               class="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-extrabold text-white dark:bg-emerald-500 dark:text-slate-950"
             >
               + Tambah Tahu
@@ -4460,23 +4460,31 @@
           </button>
         </div>
 
-        <!-- Pilih Mode Input: Satuan vs Hasil Sortir Nota -->
-        <div x-show="editingStockId === null" class="mb-3.5 grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-slate-100 p-1 dark:border-[#2a2e3e] dark:bg-[#11131a]">
+        <!-- Pilih Mode Input: Stok Telur vs Stok Tahu vs Hasil Sortir Nota -->
+        <div x-show="editingStockId === null" class="mb-3.5 grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-200 bg-slate-100 p-1 dark:border-[#2a2e3e] dark:bg-[#11131a]">
           <button
             type="button"
-            @click="stockModalMode = 'single'"
-            class="min-h-[40px] rounded-xl text-xs font-black transition"
-            :class="stockModalMode === 'single' ? 'bg-white text-blue-700 shadow dark:bg-[#252c3f] dark:text-[#b8ccf8]' : 'text-slate-600 dark:text-slate-400'"
+            @click="switchStockModalTab('telur')"
+            class="min-h-[40px] rounded-xl px-2 text-xs font-black transition"
+            :class="stockModalMode === 'single' && stockFormItemIsTelur ? 'bg-white text-blue-700 shadow dark:bg-[#252c3f] dark:text-[#b8ccf8]' : 'text-slate-600 dark:text-slate-400'"
           >
-            📦 Input Satuan
+            🥚 Stok Telur
           </button>
           <button
             type="button"
-            @click="stockModalMode = 'sortir'"
-            class="min-h-[40px] rounded-xl text-xs font-black transition"
+            @click="switchStockModalTab('tahu')"
+            class="min-h-[40px] rounded-xl px-2 text-xs font-black transition"
+            :class="stockModalMode === 'single' && !stockFormItemIsTelur ? 'bg-white text-emerald-700 shadow dark:bg-[#1f332c] dark:text-emerald-300' : 'text-slate-600 dark:text-slate-400'"
+          >
+            🟨 Stok Tahu
+          </button>
+          <button
+            type="button"
+            @click="switchStockModalTab('sortir')"
+            class="min-h-[40px] rounded-xl px-2 text-xs font-black transition"
             :class="stockModalMode === 'sortir' ? 'bg-white text-indigo-700 shadow dark:bg-[#2b3452] dark:text-[#b8ccf8]' : 'text-slate-600 dark:text-slate-400'"
           >
-            📋 Input Hasil Sortir Nota
+            📋 Sortir Nota
           </button>
         </div>
 
@@ -4695,57 +4703,39 @@
           </button>
         </div>
 
-        <!-- Pilih SKU -->
-        <div class="mb-3.5 space-y-2">
-          <label class="block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-            Pilih Jenis Barang
-          </label>
-          <div class="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
-            <template x-for="sku in liveTelurStocks" :key="'sf-' + sku.name">
-              <button
-                type="button"
-                @click="selectStockFormItem(sku.name)"
-                class="min-h-[40px] rounded-xl border px-1.5 text-[11px] font-black transition"
-                :class="
-                  stockForm.itemName === sku.name
-                    ? 'border-blue-600 bg-blue-600 text-white dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]'
-                    : 'border-blue-200 bg-blue-50/70 text-blue-900 dark:border-blue-500/30 dark:bg-blue-950/30 dark:text-blue-200'
-                "
-                x-text="sku.name"
-              ></button>
-            </template>
-          </div>
-          <div class="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-            <template x-for="sku in liveTahuStocks" :key="'sf-' + sku.name">
-              <button
-                type="button"
-                @click="selectStockFormItem(sku.name)"
-                class="min-h-[40px] rounded-xl border px-1.5 text-[11px] font-black transition"
-                :class="
-                  stockForm.itemName === sku.name
-                    ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-500 dark:text-slate-950'
-                    : 'border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950/30 dark:text-emerald-200'
-                "
-                x-text="sku.name"
-              ></button>
-            </template>
-          </div>
-        </div>
-
-        <!-- Jumlah & Konversi Satuan (Telur: 2 Kolom Rak + Butir | Tahu: Bungkus) -->
-        <div class="mb-3.5 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-[#2a2e3e] dark:bg-[#12141c]">
-          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-              <span x-text="stockFormItemIsTelur ? 'Jumlah (Rak & Butir)' : 'Jumlah (Bungkus)'"></span>
-            </label>
-            <div class="font-mono text-xs font-black text-blue-700 dark:text-[#9db7f5]">
-              <span x-show="stockFormItemIsTelur" x-text="'= ' + stockFormComputedQty + ' Butir (' + stockFormEggConversionLabel + ')'"></span>
-              <span x-show="!stockFormItemIsTelur" x-text="'= ' + stockFormComputedQty + ' Bungkus'"></span>
+        <!-- === FORM KHUSUS TELUR === -->
+        <template x-if="stockFormItemIsTelur">
+          <div>
+            <!-- Pilih SKU Telur -->
+            <div class="mb-3.5 space-y-2">
+              <label class="block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                Pilih Jenis Telur
+              </label>
+              <div class="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+                <template x-for="sku in liveTelurStocks" :key="'sf-' + sku.name">
+                  <button
+                    type="button"
+                    @click="selectStockFormItem(sku.name)"
+                    class="min-h-[42px] rounded-xl border px-1.5 text-[11px] font-black transition"
+                    :class="
+                      stockForm.itemName === sku.name
+                        ? 'border-blue-600 bg-blue-600 text-white dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]'
+                        : 'border-blue-200 bg-blue-50/70 text-blue-900 dark:border-blue-500/30 dark:bg-blue-950/30 dark:text-blue-200'
+                    "
+                    x-text="sku.name"
+                  ></button>
+                </template>
+              </div>
             </div>
-          </div>
 
-          <template x-if="stockFormItemIsTelur">
-            <div class="space-y-2">
+            <!-- Jumlah Telur (2 Kolom Rak + Butir) -->
+            <div class="mb-3.5 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-[#2a2e3e] dark:bg-[#12141c]">
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                  Jumlah (Rak &amp; Butir)
+                </label>
+                <div class="font-mono text-xs font-black text-blue-700 dark:text-[#9db7f5]" x-text="'= ' + stockFormComputedQty + ' Butir (' + stockFormEggConversionLabel + ')'"></div>
+              </div>
               <div class="grid grid-cols-2 gap-2.5">
                 <div>
                   <label class="mb-1 block text-[11px] font-extrabold text-slate-600 dark:text-slate-400">
@@ -4787,103 +4777,187 @@
                 </div>
               </div>
             </div>
-          </template>
 
-          <template x-if="!stockFormItemIsTelur">
-            <div>
-              <input
-                type="number"
-                min="0"
-                step="1"
-                inputmode="numeric"
-                x-model.number="stockForm.qtyBungkus"
-                placeholder="0"
-                class="min-h-[48px] w-full rounded-xl border border-slate-300 bg-white px-3.5 font-mono text-xl font-black text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white dark:focus:border-[#93b4f6]"
-              />
-              <div class="mt-2 flex flex-wrap gap-1.5">
-                <button type="button" @click="addStockQuickBungkus(10)" class="rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-black text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">+10</button>
-                <button type="button" @click="addStockQuickBungkus(25)" class="rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-black text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">+25</button>
-                <button type="button" @click="addStockQuickBungkus(50)" class="rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-black text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">+50</button>
-                <button type="button" @click="addStockQuickBungkus(100)" class="rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-black text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">+100</button>
-              </div>
-            </div>
-          </template>
-        </div>
-
-        <!-- Modal Baru & Hasil Sortir (Opsional untuk Stok Masuk -> Referensi_Harga) -->
-        <div
-          x-show="stockForm.status === 'Masuk'"
-          class="mb-3.5 space-y-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-3 dark:border-indigo-500/30 dark:bg-indigo-950/20"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-extrabold uppercase text-indigo-900 dark:text-indigo-200">
-              🏷️ Catat Harga Modal Baru (Opsional)
-            </span>
-            <span class="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-              Kosongkan Rp jika pakai modal lama
-            </span>
-          </div>
-
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <div>
-              <label class="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                No. Nota / Sumber
-              </label>
-              <input
-                type="text"
-                x-model="stockForm.nota"
-                placeholder="Mis. 00008514"
-                class="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white"
-              />
-            </div>
-            <div>
-              <label class="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                <span x-text="stockFormItemIsTelur ? 'Modal / Rak (Rp)' : 'Modal / Bks (Rp)'"></span>
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="500"
-                inputmode="numeric"
-                x-model.number="stockForm.modalRak"
-                placeholder="0"
-                class="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-2.5 font-mono text-sm font-black text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white"
-              />
-            </div>
-            <div>
-              <label class="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                Override Jual / Rak
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="500"
-                inputmode="numeric"
-                x-model="stockForm.overrideJualRak"
-                placeholder="Otomatis"
-                class="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-2.5 font-mono text-sm font-black text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white"
-              />
-            </div>
-          </div>
-
-          <template x-if="stockFormPricePreview">
-            <div class="space-y-1 rounded-xl border border-indigo-200 bg-white p-2.5 text-xs dark:border-[#2e354a] dark:bg-[#171a24]">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="font-bold text-slate-600 dark:text-slate-400">Preview Harga Jual Otomatis:</span>
-                <span class="font-mono font-black text-blue-700 dark:text-[#9db7f5]">
-                  <span x-text="formatRupiah(stockFormPricePreview.jualRakBks)"></span>
-                  <span x-show="stockFormPricePreview.jualButir > 0" x-text="' (' + formatRupiah(stockFormPricePreview.jualButir) + '/btr)'"></span>
+            <!-- Modal Baru (Opsional khusus Telur Masuk -> Referensi_Harga) -->
+            <div
+              x-show="stockForm.status === 'Masuk'"
+              class="mb-3.5 space-y-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-3 dark:border-indigo-500/30 dark:bg-indigo-950/20"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-extrabold uppercase text-indigo-900 dark:text-indigo-200">
+                  🏷️ Catat Harga Modal Baru (Opsional)
+                </span>
+                <span class="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                  Kosongkan Rp jika pakai modal lama
                 </span>
               </div>
-              <div
-                x-show="stockFormPricePreview.isWeightedAverage"
-                class="rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-extrabold text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
-              >
-                ⚖️ Weighted Average (<span x-text="stockFormPricePreview.sourceCount"></span> nota tanggal ini, total <span x-text="stockFormPricePreview.totalQtyRak"></span> rak): Modal rata-rata <span class="font-mono" x-text="formatRupiah(stockFormPricePreview.weightedModalRak)"></span>/rak
+
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div>
+                  <label class="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    No. Nota / Sumber
+                  </label>
+                  <input
+                    type="text"
+                    x-model="stockForm.nota"
+                    placeholder="Mis. 00008514"
+                    class="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label class="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    Modal / Rak (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="500"
+                    inputmode="numeric"
+                    x-model.number="stockForm.modalRak"
+                    placeholder="0"
+                    class="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-2.5 font-mono text-sm font-black text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label class="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    Override Jual / Rak
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="500"
+                    inputmode="numeric"
+                    x-model="stockForm.overrideJualRak"
+                    placeholder="Otomatis"
+                    class="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-2.5 font-mono text-sm font-black text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <template x-if="stockFormPricePreview">
+                <div class="space-y-1 rounded-xl border border-indigo-200 bg-white p-2.5 text-xs dark:border-[#2e354a] dark:bg-[#171a24]">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-bold text-slate-600 dark:text-slate-400">Preview Harga Jual Otomatis:</span>
+                    <span class="font-mono font-black text-blue-700 dark:text-[#9db7f5]">
+                      <span x-text="formatRupiah(stockFormPricePreview.jualRakBks)"></span>
+                      <span x-show="stockFormPricePreview.jualButir > 0" x-text="' (' + formatRupiah(stockFormPricePreview.jualButir) + '/btr)'"></span>
+                    </span>
+                  </div>
+                  <div
+                    x-show="stockFormPricePreview.isWeightedAverage"
+                    class="rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-extrabold text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+                  >
+                    ⚖️ Weighted Average (<span x-text="stockFormPricePreview.sourceCount"></span> nota tanggal ini, total <span x-text="stockFormPricePreview.totalQtyRak"></span> rak): Modal rata-rata <span class="font-mono" x-text="formatRupiah(stockFormPricePreview.weightedModalRak)"></span>/rak
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+
+        <!-- === FORM KHUSUS TAHU (Tanpa Kolom Modal) === -->
+        <template x-if="!stockFormItemIsTelur">
+          <div class="mb-3.5 space-y-3">
+            <!-- 1. Pilih Penggoreng Tahu (Anny / Pak Amir + Tambah Baru) -->
+            <div>
+              <div class="mb-1.5 flex items-center justify-between">
+                <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                  Penggoreng / Supplier Tahu
+                </label>
+                <button
+                  type="button"
+                  @click="showAddStockSupplierInline = !showAddStockSupplierInline"
+                  class="rounded-lg bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-900/50 dark:text-emerald-300"
+                >
+                  <span x-text="showAddStockSupplierInline ? 'Tutup' : '+ Tambah Nama'"></span>
+                </button>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <template x-for="sup in stockTahuSuppliers" :key="'st-sup-' + sup">
+                  <button
+                    type="button"
+                    @click="selectStockTahuSupplier(sup)"
+                    class="min-h-[42px] rounded-xl border px-4 text-xs font-black transition"
+                    :class="
+                      stockForm.supplierName === sup
+                        ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm dark:bg-emerald-500 dark:text-slate-950'
+                        : 'border-slate-300 bg-slate-50 text-slate-800 hover:bg-emerald-50 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-200'
+                    "
+                    x-text="sup"
+                  ></button>
+                </template>
+              </div>
+              <div x-show="showAddStockSupplierInline" x-cloak class="mt-2 flex gap-2">
+                <input
+                  type="text"
+                  x-model="newStockSupplierName"
+                  @keydown.enter.prevent="addCustomStockTahuSupplier()"
+                  placeholder="Nama penggoreng baru..."
+                  class="min-h-[40px] flex-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 focus:border-emerald-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+                />
+                <button
+                  type="button"
+                  @click="addCustomStockTahuSupplier()"
+                  class="min-h-[40px] rounded-xl bg-emerald-600 px-3.5 text-xs font-black text-white dark:bg-emerald-500 dark:text-slate-950"
+                >
+                  Simpan
+                </button>
               </div>
             </div>
-          </template>
-        </div>
+
+            <!-- 2. Jenis Tahu & Jumlah (Bungkus) Sejajar -->
+            <div class="grid grid-cols-1 gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-3 sm:grid-cols-2 dark:border-emerald-500/30 dark:bg-emerald-950/15">
+              <div>
+                <label class="mb-1.5 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                  Jenis Tahu
+                </label>
+                <div class="space-y-1.5">
+                  <template x-for="sku in liveTahuStocks" :key="'sf-tahu-' + sku.name">
+                    <button
+                      type="button"
+                      @click="selectStockFormItem(sku.name)"
+                      class="flex min-h-[44px] w-full items-center justify-between rounded-xl border px-3 text-left transition"
+                      :class="
+                        stockForm.itemName === sku.name
+                          ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm dark:border-emerald-400 dark:bg-emerald-500 dark:text-slate-950'
+                          : 'border-emerald-200 bg-white text-emerald-950 dark:border-emerald-500/30 dark:bg-[#171a24] dark:text-emerald-200'
+                      "
+                    >
+                      <span class="text-xs font-black" x-text="sku.name"></span>
+                      <span class="text-[10px] font-bold opacity-80" x-text="sku.name === 'Tahu Segitiga' ? 'K & B' : (sku.name === 'Tahu Kotak' ? 'KO' : 'G')"></span>
+                    </button>
+                  </template>
+                </div>
+              </div>
+
+              <div class="flex flex-col justify-between">
+                <div>
+                  <label class="mb-1.5 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                    Jumlah (Bungkus)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputmode="numeric"
+                    x-model.number="stockForm.qtyBungkus"
+                    placeholder="0"
+                    class="min-h-[56px] w-full rounded-xl border border-emerald-300 bg-white px-3.5 font-mono text-2xl font-black text-slate-900 focus:border-emerald-600 focus:outline-none dark:border-emerald-500/40 dark:bg-[#171a24] dark:text-white"
+                  />
+                  <div class="mt-2 flex flex-wrap gap-1.5">
+                    <button type="button" @click="addStockQuickBungkus(10)" class="rounded-lg bg-emerald-100 px-2.5 py-1.5 text-xs font-black text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">+10</button>
+                    <button type="button" @click="addStockQuickBungkus(25)" class="rounded-lg bg-emerald-100 px-2.5 py-1.5 text-xs font-black text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">+25</button>
+                    <button type="button" @click="addStockQuickBungkus(50)" class="rounded-lg bg-emerald-100 px-2.5 py-1.5 text-xs font-black text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">+50</button>
+                    <button type="button" @click="addStockQuickBungkus(100)" class="rounded-lg bg-emerald-100 px-2.5 py-1.5 text-xs font-black text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">+100</button>
+                  </div>
+                </div>
+                <p class="mt-2 text-[10px] font-semibold text-slate-600 dark:text-slate-400">
+                  Penjualan <strong>Tahu (K)</strong> &amp; <strong>Tahu (B)</strong> otomatis memotong stok <strong>Tahu Segitiga</strong>. Modal tahu tetap Rp9.000/bks (Tahu G gratis).
+                </p>
+              </div>
+            </div>
+          </div>
+        </template>
 
         <!-- Tanggal -->
         <div class="mb-3.5">

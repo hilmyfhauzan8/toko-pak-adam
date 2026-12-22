@@ -97,6 +97,9 @@ import {
   buildPengeluaranEntry
 } from "./lib/pengeluaran.js";
 import {
+  TAHU_STOCK_GROUPS,
+  DEFAULT_STOCK_TAHU_SUPPLIERS,
+  normalizeTahuStockKey,
   convertRakToButir,
   combineRakAndButir,
   formatRakDecimalFromButir,
@@ -268,8 +271,12 @@ function kasirApp() {
     stockModalMode: "single", // "single" | "sortir"
     editingStockId: null,
     editingPriceId: null,
+    stockTahuSuppliers: [...DEFAULT_STOCK_TAHU_SUPPLIERS],
+    showAddStockSupplierInline: false,
+    newStockSupplierName: "",
     stockForm: {
       itemName: "Telur (K)",
+      supplierName: "Anny",
       status: "Masuk",
       qtyRak: 0,
       qtyButir: 0,
@@ -414,6 +421,20 @@ function kasirApp() {
         }
       }
       this.tahuSuppliers = mergedSups;
+
+      // Default daftar penggoreng untuk input Stok Tahu: Anny & Pak Amir (+ tambahan manual)
+      const savedStockSups = Array.isArray(settings.stockTahuSuppliers)
+        ? settings.stockTahuSuppliers
+        : [];
+      const mergedStockSups = [...DEFAULT_STOCK_TAHU_SUPPLIERS];
+      for (const raw of savedStockSups) {
+        const name = String(raw || "").trim();
+        if (!name) continue;
+        if (!mergedStockSups.some((s) => s.toLowerCase() === name.toLowerCase())) {
+          mergedStockSups.push(name);
+        }
+      }
+      this.stockTahuSuppliers = mergedStockSups;
 
       await this.loadDailyOpeningForDate(this.stickyDate);
       this.expenseForm.expenseDate = this.stickyDate;
@@ -2819,9 +2840,17 @@ function kasirApp() {
     openStockModal(itemName = "Telur (K)", status = "Masuk", mode = "single") {
       this.editingStockId = null;
       this.editingPriceId = null;
+      this.showAddStockSupplierInline = false;
+      this.newStockSupplierName = "";
       this.stockModalMode = mode === "sortir" ? "sortir" : "single";
+      const normalizedItem = isTahuItemName(itemName)
+        ? normalizeTahuStockKey(itemName)
+        : itemName || "Telur (K)";
+      const defaultSupplier =
+        normalizedItem === "Tahu Kotak" ? "Pak Amir" : this.stockTahuSuppliers[0] || "Anny";
       this.stockForm = {
-        itemName: itemName || "Telur (K)",
+        itemName: normalizedItem,
+        supplierName: defaultSupplier,
         status: status === "Keluar" ? "Keluar" : "Masuk",
         qtyRak: 0,
         qtyButir: 0,
@@ -2871,8 +2900,9 @@ function kasirApp() {
     },
 
     async saveSortirNotaEntries() {
+      let batch;
       try {
-        const { stockEntries, priceEntries } = buildSortirNotaBatch({
+        batch = buildSortirNotaBatch({
           stockDate: this.sortirForm.stockDate || this.stickyDate,
           nota: this.sortirForm.nota,
           modalSkRak: this.sortirForm.modalSkRak,
@@ -2908,23 +2938,88 @@ function kasirApp() {
             }
           ]
         });
-
-        for (const se of stockEntries) {
-          await addStockLog(se);
-        }
-        for (const pe of priceEntries) {
-          await addPriceHistoryLog(pe);
-        }
-
-        await this.loadAllFromDb();
-        this.showStockModal = false;
-        this.showToast(
-          `Sortir Nota dicatat: ${stockEntries.length} entri stok telur & ${priceEntries.length} entri modal masuk antrean.`,
-          "success"
-        );
       } catch (err) {
-        this.showToast(err.message || "Gagal menyimpan hasil sortir nota.", "error");
+        this.showToast(err.message || "Gagal memvalidasi hasil sortir nota.", "error");
+        return;
       }
+
+      const { stockEntries, priceEntries } = batch;
+      const summaryLines = stockEntries.map(
+        (se) => `• ${se.item_name}: ${se.qty} btr (${Math.floor(se.qty / 30)} Rak ${se.qty % 30} Btr)`
+      );
+      this.openConfirmDialog({
+        title: "Simpan Hasil Sortir Nota?",
+        message:
+          `Tanggal: ${formatIndonesianFullDate(this.sortirForm.stockDate || this.stickyDate)}\n` +
+          (this.sortirForm.nota ? `No. Nota: ${this.sortirForm.nota}\n` : "") +
+          `${summaryLines.join("\n")}\n\n` +
+          `Otomatis membuat ${stockEntries.length} entri stok telur & ${priceEntries.length} entri modal ke antrean.`,
+        confirmLabel: "✅ Ya, Simpan Sortir",
+        danger: false,
+        onConfirm: async () => {
+          for (const se of stockEntries) {
+            await addStockLog(se);
+          }
+          for (const pe of priceEntries) {
+            await addPriceHistoryLog(pe);
+          }
+          await this.loadAllFromDb();
+          this.showStockModal = false;
+          this.showToast(
+            `Sortir Nota dicatat: ${stockEntries.length} entri stok telur & ${priceEntries.length} entri modal masuk antrean.`,
+            "success"
+          );
+        }
+      });
+    },
+
+    switchStockModalTab(tab) {
+      if (tab === "sortir") {
+        this.stockModalMode = "sortir";
+        return;
+      }
+      this.stockModalMode = "single";
+      if (tab === "tahu") {
+        if (!isTahuItemName(this.stockForm.itemName)) {
+          this.stockForm.itemName =
+            this.stockForm.supplierName === "Pak Amir"
+              ? "Tahu Kotak"
+              : "Tahu Segitiga";
+        }
+        this.stockForm.modalRak = 0;
+        this.stockForm.nota = "";
+        this.stockForm.overrideJualRak = "";
+      } else if (!isEggItemName(this.stockForm.itemName)) {
+        this.stockForm.itemName = "Telur (K)";
+      }
+    },
+
+    selectStockTahuSupplier(name) {
+      this.stockForm.supplierName = name;
+      if (name === "Pak Amir") {
+        this.stockForm.itemName = "Tahu Kotak";
+      } else if (name === "Anny") {
+        this.stockForm.itemName = "Tahu Segitiga";
+      }
+    },
+
+    async addCustomStockTahuSupplier() {
+      const name = String(this.newStockSupplierName || "").trim();
+      if (!name) return;
+      const existing = this.stockTahuSuppliers.find(
+        (s) => s.toLowerCase() === name.toLowerCase()
+      );
+      if (existing) {
+        this.stockForm.supplierName = existing;
+      } else {
+        const next = [...this.stockTahuSuppliers, name];
+        this.stockTahuSuppliers = next;
+        this.stockForm.supplierName = name;
+        await saveSettings({ stockTahuSuppliers: next });
+      }
+      this.newStockSupplierName = "";
+      this.showAddStockSupplierInline = false;
+      this.showToast(`Penggoreng "${this.stockForm.supplierName}" siap dipilih.`, "success");
     },
 
     selectStockFormItem(name) {
@@ -2964,6 +3059,8 @@ function kasirApp() {
     editPendingStockLog(log) {
       if (!log || log.sync_status !== "pending") return;
       this.stockModalMode = "single";
+      this.showAddStockSupplierInline = false;
+      this.newStockSupplierName = "";
       this.editingStockId = log.client_stock_id;
       const isTelur = isEggItemName(log.item_name);
       const totalQty = Math.max(0, Math.round(Number(log.qty) || 0));
@@ -2973,8 +3070,22 @@ function kasirApp() {
           p.client_stock_id === log.client_stock_id
       );
       this.editingPriceId = linkedPrice?.client_price_id || null;
+
+      let parsedSupplier = "Anny";
+      let cleanNote = String(log.note || "").trim();
+      if (!isTelur) {
+        const match = /^\[([^\]]+)\]\s*(.*)$/.exec(cleanNote);
+        if (match) {
+          parsedSupplier = match[1].trim();
+          cleanNote = match[2].trim();
+        } else if (normalizeTahuStockKey(log.item_name) === "Tahu Kotak") {
+          parsedSupplier = "Pak Amir";
+        }
+      }
+
       this.stockForm = {
-        itemName: log.item_name,
+        itemName: isTelur ? log.item_name : normalizeTahuStockKey(log.item_name),
+        supplierName: parsedSupplier,
         status: log.status === "Keluar" ? "Keluar" : "Masuk",
         qtyRak: isTelur ? Math.floor(totalQty / 30) : 0,
         qtyButir: isTelur ? totalQty % 30 : 0,
@@ -2986,70 +3097,104 @@ function kasirApp() {
           Number(linkedPrice?.overrideJualRak) > 0
             ? Number(linkedPrice.overrideJualRak)
             : "",
-        note: log.note || ""
+        note: cleanNote
       };
       this.showStockModal = true;
     },
 
-    async saveStockLogEntry() {
+    saveStockLogEntry() {
+      let entry;
+      const isTelur = isEggItemName(this.stockForm.itemName);
+      const supplierName = !isTelur
+        ? String(this.stockForm.supplierName || "").trim()
+        : "";
+      const rawNote = String(this.stockForm.note || "").trim();
+      const combinedNote = supplierName
+        ? rawNote
+          ? `[${supplierName}] ${rawNote}`
+          : `[${supplierName}]`
+        : rawNote;
+
       try {
-        const entry = buildStockLogEntry({
+        entry = buildStockLogEntry({
           clientStockId: this.editingStockId || undefined,
           stockDate: this.stockForm.stockDate || this.stickyDate,
           itemName: this.stockForm.itemName,
           qty: this.stockFormComputedQty,
           status: this.stockForm.status,
-          note: this.stockForm.note
+          note: combinedNote
         });
-
-        if (this.editingStockId) {
-          await updateStockLog(entry.client_stock_id, entry);
-        } else {
-          await addStockLog(entry);
-        }
-
-        const modalVal = Math.round(Number(this.stockForm.modalRak) || 0);
-        let savedPriceEntry = null;
-        if (entry.status === "Masuk" && modalVal > 0) {
-          const isTelur = isEggItemName(entry.item_name);
-          const qtyForPrice = isTelur
-            ? formatRakDecimalFromButir(entry.qty)
-            : entry.qty;
-          savedPriceEntry = buildPriceHistoryEntry({
-            clientPriceId: this.editingPriceId || undefined,
-            clientStockId: entry.client_stock_id,
-            tanggalBerlaku: entry.stock_date,
-            sku: entry.item_name,
-            qtyRak: qtyForPrice,
-            modalRakBks: modalVal,
-            overrideJualRak: this.stockForm.overrideJualRak,
-            nota: this.stockForm.nota,
-            keterangan: entry.note
-          });
-          await addPriceHistoryLog(savedPriceEntry);
-        } else if (this.editingPriceId) {
-          await deletePriceHistoryLog(this.editingPriceId);
-        }
-
-        if (this.editingStockId) {
-          this.showToast(
-            `Mutasi stok diperbarui: ${entry.item_name} ${entry.status} ${entry.qty} ${entry.unit}${savedPriceEntry ? " + Modal Baru" : ""}.`,
-            "success"
-          );
-        } else {
-          this.showToast(
-            `Stok ${entry.status} dicatat: ${entry.item_name} (${entry.qty} ${entry.unit})${savedPriceEntry ? " + antrean Referensi Harga" : ""}.`,
-            "success"
-          );
-        }
-
-        await this.loadAllFromDb();
-        this.showStockModal = false;
-        this.editingStockId = null;
-        this.editingPriceId = null;
       } catch (err) {
-        this.showToast(err.message || "Gagal menyimpan mutasi stok.", "error");
+        this.showToast(err.message || "Gagal memvalidasi catatan stok.", "error");
+        return;
       }
+
+      const modalVal = isTelur ? Math.round(Number(this.stockForm.modalRak) || 0) : 0;
+      const qtyLabel = isTelur
+        ? `${entry.qty} Butir (${formatTelurPhysicalStock(entry.qty)})`
+        : `${entry.qty} Bungkus`;
+      const isEditing = Boolean(this.editingStockId);
+
+      const lines = [
+        `Jenis: ${entry.status === "Keluar" ? "📤 Keluar Non-Jual" : "📥 Stok Masuk"}`,
+        `Barang: ${entry.item_name}`,
+        ...(supplierName ? [`Penggoreng: ${supplierName}`] : []),
+        `Jumlah: ${qtyLabel}`,
+        `Tanggal: ${formatIndonesianFullDate(entry.stock_date)}`,
+        ...(entry.status === "Masuk" && modalVal > 0
+          ? [`Modal Baru: ${formatRupiah(modalVal)}/rak (masuk antrean Referensi Harga)`]
+          : []),
+        ...(entry.note ? [`Keterangan: ${entry.note}`] : [])
+      ];
+
+      this.openConfirmDialog({
+        title: isEditing ? "Update Catatan Stok?" : "Simpan Catatan Stok?",
+        message: lines.join("\n"),
+        confirmLabel: isEditing ? "💾 Ya, Update" : "✅ Ya, Simpan",
+        danger: entry.status === "Keluar",
+        onConfirm: async () => {
+          if (isEditing) {
+            await updateStockLog(entry.client_stock_id, entry);
+          } else {
+            await addStockLog(entry);
+          }
+
+          let savedPriceEntry = null;
+          if (isTelur && entry.status === "Masuk" && modalVal > 0) {
+            savedPriceEntry = buildPriceHistoryEntry({
+              clientPriceId: this.editingPriceId || undefined,
+              clientStockId: entry.client_stock_id,
+              tanggalBerlaku: entry.stock_date,
+              sku: entry.item_name,
+              qtyRak: formatRakDecimalFromButir(entry.qty),
+              modalRakBks: modalVal,
+              overrideJualRak: this.stockForm.overrideJualRak,
+              nota: this.stockForm.nota,
+              keterangan: entry.note
+            });
+            await addPriceHistoryLog(savedPriceEntry);
+          } else if (this.editingPriceId) {
+            await deletePriceHistoryLog(this.editingPriceId);
+          }
+
+          if (isEditing) {
+            this.showToast(
+              `Mutasi stok diperbarui: ${entry.item_name} ${entry.status} ${entry.qty} ${entry.unit}${savedPriceEntry ? " + Modal Baru" : ""}.`,
+              "success"
+            );
+          } else {
+            this.showToast(
+              `Stok ${entry.status} dicatat: ${entry.item_name} (${entry.qty} ${entry.unit})${savedPriceEntry ? " + antrean Referensi Harga" : ""}.`,
+              "success"
+            );
+          }
+
+          await this.loadAllFromDb();
+          this.showStockModal = false;
+          this.editingStockId = null;
+          this.editingPriceId = null;
+        }
+      });
     },
 
     removePendingStockLog(log) {
