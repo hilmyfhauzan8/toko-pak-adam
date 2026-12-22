@@ -564,6 +564,28 @@ function kasirApp() {
         : this.stickyDate;
     },
 
+    get selectedTxDetailModalInfo() {
+      const tx = this.selectedTxDetail;
+      if (
+        !tx ||
+        tx.category !== "Penjualan" ||
+        !isEggItemName(tx.item_name)
+      ) {
+        return null;
+      }
+      const qty = Math.max(0, Number(tx.qty) || 0);
+      const finalTotal = Number(tx.final_total) || 0;
+      const netProfit = Number(tx.net_profit) || 0;
+      const totalModal = Math.max(0, Math.round(finalTotal - netProfit));
+      const modalPerButir = qty > 0 ? Math.round(totalModal / qty) : 0;
+      const modalPerRak = qty > 0 ? Math.round((totalModal / qty) * 30) : 0;
+      return {
+        totalModal,
+        modalPerButir,
+        modalPerRak
+      };
+    },
+
     get pendingPriceHistoryLogs() {
       return this.priceHistoryLogs
         .filter((l) => l.sync_status === "pending")
