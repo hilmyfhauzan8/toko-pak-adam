@@ -1997,6 +1997,17 @@ function kasirApp() {
       });
     },
 
+    togglePendingPaymentFilter() {
+      this.historyTab = "pending";
+      if (this.historyStatusFilter === "pending_payment") {
+        this.historyStatusFilter = "all";
+      } else {
+        this.historyStatusFilter = "pending_payment";
+        // Otomatis tampilkan semua tanggal agar Pending Bayar dari hari lain tidak tersembunyi oleh Sticky Date
+        this.historyFilter = "all";
+      }
+    },
+
     recalculatePendingProfits() {
       const preview = recalculatePendingProfitFromMaster(
         this.pendingTransactions,
@@ -2886,7 +2897,9 @@ function kasirApp() {
       }
     },
 
-    async uploadPendingToSheets() {
+    uploadPendingToSheets() {
+      if (this.isUploading) return;
+
       const pendingTx = this.readyToUploadTransactions;
       const pendingStock = this.pendingStockLogsChronological;
       const pendingSetoran = this.pendingSetoranLogsChronological;
@@ -2925,6 +2938,50 @@ function kasirApp() {
         this.showToast("Isi URL Apps Script di Pengaturan sebelum Update.", "warning");
         return;
       }
+
+      const detailParts = [];
+      if (pendingTx.length > 0) {
+        detailParts.push(`${pendingTx.length} transaksi kasir`);
+      }
+      if (pendingStock.length > 0) {
+        detailParts.push(`${pendingStock.length} mutasi stok`);
+      }
+      if (pendingSetoran.length > 0) {
+        detailParts.push(`${pendingSetoran.length} setoran tahu`);
+      }
+      if (pendingExpense.length > 0) {
+        detailParts.push(`${pendingExpense.length} pengeluaran`);
+      }
+
+      const heldNote =
+        heldPaymentCount > 0
+          ? ` (${heldPaymentCount} transaksi ⏳ Pending Bayar tetap ditahan di tablet dan TIDAK ikut ter-upload).`
+          : "";
+
+      this.openConfirmDialog({
+        title: `Upload ${totalItemsToUpload} Data ke Google Sheets?`,
+        message: `Data yang akan dikirim: ${detailParts.join(", ")}.${heldNote} Pastikan harga & antrean sudah sesuai sebelum lanjut.`,
+        confirmLabel: `☁️ Ya, Upload (${totalItemsToUpload})`,
+        danger: false,
+        onConfirm: async () => {
+          await this.executePendingUploadToSheets();
+        }
+      });
+    },
+
+    async executePendingUploadToSheets() {
+      const pendingTx = this.readyToUploadTransactions;
+      const pendingStock = this.pendingStockLogsChronological;
+      const pendingSetoran = this.pendingSetoranLogsChronological;
+      const pendingExpense = this.pendingPengeluaranLogsChronological;
+      const heldPaymentCount = this.pendingPaymentTransactions.length;
+      const totalItemsToUpload =
+        pendingTx.length +
+        pendingStock.length +
+        pendingSetoran.length +
+        pendingExpense.length;
+
+      if (totalItemsToUpload === 0) return;
 
       this.isUploading = true;
       this.uploadProgress = {
