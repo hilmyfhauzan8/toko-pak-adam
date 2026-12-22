@@ -249,6 +249,8 @@ function kasirApp() {
     historyTab: "pending", // "pending" | "synced"
     historyFilter: "date", // "date" | "all"
     historyStatusFilter: "all", // "all" | "pending_payment"
+    historyTypeFilter: "all", // "all" | "telur" | "tahu" | "pelunasan" | "bonus"
+    historyPayFilter: "all", // "all" | "debt" | "tunai" | "transfer" | "qris"
     historySearch: "",
     showSoldTelurDetail: false,
     showSoldTahuDetail: false,
@@ -1371,10 +1373,38 @@ function kasirApp() {
           ? byDate.filter((t) => t.payment_status === "pending_payment")
           : byDate;
 
-      const q = String(this.historySearch || "").trim().toLowerCase();
-      if (!q) return byStatus;
+      const byType = byStatus.filter((t) => {
+        if (this.historyTypeFilter === "all") return true;
+        if (this.historyTypeFilter === "telur") {
+          return t.category === "Penjualan" && isEggItemName(t.item_name);
+        }
+        if (this.historyTypeFilter === "tahu") {
+          return t.category === "Penjualan" && isTahuItemName(t.item_name);
+        }
+        if (this.historyTypeFilter === "pelunasan") {
+          return t.category === "Pelunasan Utang";
+        }
+        if (this.historyTypeFilter === "bonus") {
+          return t.category === "Bonus";
+        }
+        return true;
+      });
 
-      return byStatus.filter((t) => {
+      const byPay = byType.filter((t) => {
+        if (this.historyPayFilter === "all") return true;
+        if (this.historyPayFilter === "debt") {
+          return Number(t.remaining_debt) > 0;
+        }
+        return (
+          String(t.payment_method || "Tunai").toLowerCase() ===
+          this.historyPayFilter
+        );
+      });
+
+      const q = String(this.historySearch || "").trim().toLowerCase();
+      if (!q) return byPay;
+
+      return byPay.filter((t) => {
         return (
           String(t.customer_name || "").toLowerCase().includes(q) ||
           String(t.item_name || "").toLowerCase().includes(q) ||

@@ -1225,6 +1225,61 @@
         </div>
       </div>
 
+      <!-- Filter Tambahan Riwayat: Jenis Item (Telur/Tahu/Pelunasan/Bonus) & Pembayaran -->
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="mr-0.5 text-[11px] font-extrabold uppercase text-slate-500 dark:text-slate-400">Jenis:</span>
+          <template
+            x-for="tf in [
+              { key: 'all', label: 'Semua' },
+              { key: 'telur', label: '🥚 Telur' },
+              { key: 'tahu', label: '🟨 Tahu' },
+              { key: 'pelunasan', label: '💳 Pelunasan' },
+              { key: 'bonus', label: '🎁 Bonus' }
+            ]"
+            :key="'htype-' + tf.key"
+          >
+            <button
+              type="button"
+              @click="historyTypeFilter = tf.key"
+              class="min-h-[34px] rounded-xl border px-2.5 text-xs font-extrabold transition"
+              :class="
+                historyTypeFilter === tf.key
+                  ? 'border-blue-600 bg-blue-600 text-white shadow-sm dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]'
+                  : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-300'
+              "
+              x-text="tf.label"
+            ></button>
+          </template>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="mr-0.5 text-[11px] font-extrabold uppercase text-slate-500 dark:text-slate-400">Bayar:</span>
+          <template
+            x-for="pf in [
+              { key: 'all', label: 'Semua' },
+              { key: 'debt', label: '⚠️ Ada Utang' },
+              { key: 'tunai', label: '💵 Tunai' },
+              { key: 'qris', label: '📱 QRIS' },
+              { key: 'transfer', label: '🏦 Transfer' }
+            ]"
+            :key="'hpay-' + pf.key"
+          >
+            <button
+              type="button"
+              @click="historyPayFilter = pf.key"
+              class="min-h-[34px] rounded-xl border px-2.5 text-xs font-extrabold transition"
+              :class="
+                historyPayFilter === pf.key
+                  ? 'border-indigo-700 bg-indigo-700 text-white shadow-sm dark:border-[#324a7d] dark:bg-[#324a7d]'
+                  : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-300'
+              "
+              x-text="pf.label"
+            ></button>
+          </template>
+        </div>
+      </div>
+
       <div class="space-y-2">
         <template x-if="filteredHistoryList.length === 0">
           <div class="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm font-semibold text-slate-500 dark:border-[#2e3242] dark:bg-[#14161f] dark:text-slate-400">
