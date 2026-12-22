@@ -489,8 +489,8 @@ function kasirApp() {
         touchStartPreventDefault: false,
         noSwiping: true,
         noSwipingSelector: "input, textarea, select, [data-no-swipe]",
-        observer: true,
-        observeParents: true,
+        observer: false,
+        observeParents: false,
         on: {
           slideChange: (sw) => {
             const next = order[sw.activeIndex];
