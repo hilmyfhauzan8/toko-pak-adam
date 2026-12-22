@@ -432,7 +432,7 @@
         <div class="swiper-slide flex w-full flex-col" :class="activeScreen === 'kasir' ? 'lg:h-full' : ''">
     <!-- ==================== LAYAR 1: KASIR UTAMA (8 TOMBOL GRID 4x2 + NUMPAD) ==================== -->
     <main
-      class="mx-auto flex w-full max-w-[1600px] flex-1 flex-col p-2.5 lg:min-h-0 lg:overflow-hidden lg:p-3"
+      class="mx-auto flex w-full max-w-[1600px] flex-1 flex-col p-2.5 lg:h-[calc(100dvh-132px)] lg:min-h-0 lg:overflow-hidden lg:p-3"
     >
       <!-- Banner Edit Merah Lebih Besar & Mencolok -->
       <div
@@ -629,8 +629,8 @@
             </button>
           </div>
 
-          <!-- Daftar Belanjaan Multi-Item (Diperbesar & Mode Edit dibatasi 1 item) -->
-          <div class="shrink-0 rounded-2xl border border-slate-300 bg-white px-3 py-2 dark:border-[#2e3242] dark:bg-[#14161f]">
+          <!-- Daftar Belanjaan Multi-Item (Tinggi statis di lg agar numpad tidak bergeser) -->
+          <div class="shrink-0 rounded-2xl border border-slate-300 bg-white px-3 py-2 dark:border-[#2e3242] dark:bg-[#14161f] lg:flex lg:h-[104px] lg:flex-col">
             <div class="flex items-center justify-between gap-2">
               <span
                 class="text-[11px] font-extrabold uppercase tracking-wider"
@@ -660,7 +660,7 @@
             <div
               x-show="allBasketItems.length > 0"
               x-cloak
-              class="mt-1.5 max-h-[116px] space-y-1.5 overflow-y-auto pr-0.5"
+              class="mt-1.5 max-h-[116px] space-y-1.5 overflow-y-auto pr-0.5 lg:min-h-0 lg:flex-1 lg:max-h-none"
             >
               <template x-for="bItem in allBasketItems" :key="'basket-' + bItem.productName">
                 <div

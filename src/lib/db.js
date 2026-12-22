@@ -154,6 +154,11 @@ db.version(8).stores({
   settings: "key"
 });
 
+function toPlainData(val) {
+  if (val === undefined || val === null) return val;
+  return JSON.parse(JSON.stringify(val));
+}
+
 const DEFAULT_SETTINGS = {
   appsScriptUrl: "",
   syncKey: "",
@@ -658,11 +663,11 @@ export async function saveDailyOpening(dateStr, dataOrSupplierName, supplierData
     };
   }
 
-  const next = {
+  const next = toPlainData({
     date: dateStr,
     suppliers,
     updatedAt: new Date().toISOString()
-  };
+  });
   await db.dailyOpenings.put(next);
   return next;
 }
@@ -677,16 +682,18 @@ export async function getSetoranLogs() {
 }
 
 export async function addSetoranLog(entry) {
-  await db.setoranLogs.put(entry);
-  return entry;
+  const clean = toPlainData(entry);
+  await db.setoranLogs.put(clean);
+  return clean;
 }
 
 export async function updateSetoranLog(clientSetorId, updatedEntry) {
-  await db.setoranLogs.put({
+  const clean = toPlainData({
     ...updatedEntry,
     client_setor_id: clientSetorId,
     updated_at: new Date().toISOString()
   });
+  await db.setoranLogs.put(clean);
 }
 
 export async function deleteSetoranLog(clientSetorId) {
@@ -840,9 +847,9 @@ export async function getSettings() {
 }
 
 export async function saveSettings(partial) {
-  const entries = Object.entries(partial).map(([key, value]) => ({
+  const entries = Object.entries(partial || {}).map(([key, value]) => ({
     key,
-    value
+    value: toPlainData(value)
   }));
   await db.settings.bulkPut(entries);
   return getSettings();
