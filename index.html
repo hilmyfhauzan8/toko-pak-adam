@@ -3820,9 +3820,18 @@
               </div>
             </div>
 
-            <!-- Catatan Lokal (Editable) -->
-            <div class="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-[#2a2e3e] dark:bg-[#12141c]">
-              <div class="text-xs font-extrabold uppercase text-slate-500 dark:text-slate-400">Catatan Lokal Tablet</div>
+            <!-- Alias & Nomor WA (Editable) -->
+            <div class="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-[#2a2e3e] dark:bg-[#12141c]">
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-xs font-extrabold uppercase text-slate-500 dark:text-slate-400">Alias &amp; Nomor WA</div>
+                <button
+                  type="button"
+                  @click="saveCustomerDetailLocal()"
+                  class="min-h-[32px] rounded-xl bg-slate-800 px-3 text-xs font-bold text-white dark:bg-[#324a7d]"
+                >
+                  Simpan
+                </button>
+              </div>
               <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <input
                   type="text"
@@ -3836,23 +3845,6 @@
                   placeholder="Nomor WA (opsional)"
                   class="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
                 />
-              </div>
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <label class="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
-                  <input
-                    type="checkbox"
-                    x-model="detailEditForm.bonusGivenLocal"
-                    class="h-4 w-4 rounded border-slate-400"
-                  />
-                  Tandai Lokal: Bonus Sudah Diberikan
-                </label>
-                <button
-                  type="button"
-                  @click="saveCustomerDetailLocal()"
-                  class="min-h-[36px] rounded-xl bg-slate-800 px-3 text-xs font-bold text-white dark:bg-[#324a7d]"
-                >
-                  Simpan Catatan
-                </button>
               </div>
             </div>
 
