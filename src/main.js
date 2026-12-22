@@ -194,7 +194,9 @@ function kasirApp() {
 
     // State Layar Kasir Utama (8 Tombol Grid 4x2 + Daftar Belanjaan Multi-Item + Numpad)
     editingTxId: null,
+    editingTxCategory: null,
     editTxDate: getTodayDateString(),
+    tabSwipeTouch: null,
     selectedProductName: "Telur (K)",
     lastDualProductName: "Telur (P)",
     cartItems: [], // [{ productName, qty, isPriceOverridden, finalTotalOverride }]
@@ -475,7 +477,7 @@ function kasirApp() {
     },
 
     get activePricingDate() {
-      return this.editingTxId !== null
+      return this.editingTxId !== null || this.showConfirmModal
         ? this.editTxDate || this.stickyDate
         : this.stickyDate;
     },
@@ -1713,6 +1715,9 @@ function kasirApp() {
         this.showToast("Masukkan jumlah barang terlebih dahulu.", "warning");
         return;
       }
+      if (this.editingTxId === null) {
+        this.editTxDate = this.stickyDate;
+      }
       this.showCustomerSuggestions = false;
       this.showConfirmModal = true;
       this.syncConfirmCustomerDom();
@@ -1751,6 +1756,7 @@ function kasirApp() {
 
     resetSaleState({ keepCustomer = false } = {}) {
       this.editingTxId = null;
+      this.editingTxCategory = null;
       this.editTxDate = this.stickyDate;
       this.cartItems = [];
       this.activeInput = "qty";
@@ -1787,10 +1793,7 @@ function kasirApp() {
           this.editingTxId !== null
             ? this.allBasketItems.slice(0, 1)
             : this.allBasketItems;
-        const effectiveDate =
-          this.editingTxId !== null
-            ? this.editTxDate || this.stickyDate
-            : this.stickyDate;
+        const effectiveDate = this.editTxDate || this.stickyDate;
 
         const txList = buildCartSaleTransactions({
           cartItems: itemsToSave,
@@ -2202,6 +2205,69 @@ function kasirApp() {
       );
     },
 
+    onTabTouchStart(e) {
+      if (!e || !e.touches || e.touches.length !== 1) {
+        this.tabSwipeTouch = null;
+        return;
+      }
+      if (
+        this.showConfirmModal ||
+        this.showQrisModal ||
+        this.showCustomerDetailModal ||
+        this.showBonusTelurModal ||
+        this.showStockModal ||
+        this.showSortirModal ||
+        this.showSetoranModal ||
+        this.showPriceEditModal ||
+        this.showHistoryDetailModal ||
+        this.showMenuDrawer ||
+        this.confirmDialog?.open
+      ) {
+        this.tabSwipeTouch = null;
+        return;
+      }
+      const target = e.target;
+      if (target && target.closest("input, textarea, select")) {
+        this.tabSwipeTouch = null;
+        return;
+      }
+      let el = target;
+      while (el && el !== document.body) {
+        if (el.scrollWidth > el.clientWidth + 6) {
+          const style = window.getComputedStyle(el);
+          if (style.overflowX === "auto" || style.overflowX === "scroll") {
+            this.tabSwipeTouch = null;
+            return;
+          }
+        }
+        el = el.parentElement;
+      }
+      const t = e.touches[0];
+      this.tabSwipeTouch = { x: t.clientX, y: t.clientY };
+    },
+
+    onTabTouchEnd(e) {
+      if (!this.tabSwipeTouch || !e || !e.changedTouches || e.changedTouches.length !== 1) {
+        this.tabSwipeTouch = null;
+        return;
+      }
+      const start = this.tabSwipeTouch;
+      this.tabSwipeTouch = null;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      if (Math.abs(dx) < 70 || Math.abs(dx) <= Math.abs(dy) * 1.7) {
+        return;
+      }
+      const order = ["kasir", "riwayat", "hutang", "harga", "stok", "pengeluaran", "pelanggan"];
+      const idx = order.indexOf(this.activeScreen);
+      if (idx === -1) return;
+      const nextIdx = dx < 0 ? idx + 1 : idx - 1;
+      if (nextIdx >= 0 && nextIdx < order.length) {
+        this.activeScreen = order[nextIdx];
+      }
+    },
+
     startTransactionForCustomer(entry) {
       if (!entry) return;
       this.customerName = entry.nama;
@@ -2258,19 +2324,20 @@ function kasirApp() {
 
     async saveDebtPayment() {
       try {
-        const effectiveDate =
-          this.editingTxId !== null
-            ? this.editTxDate || this.stickyDate
-            : this.stickyDate;
+        const isEditingDebt =
+          this.editingTxId !== null && this.editingTxCategory === "Pelunasan Utang";
+        const effectiveDate = isEditingDebt
+          ? this.editTxDate || this.stickyDate
+          : this.stickyDate;
         const tx = buildDebtPaymentTransaction({
-          clientTxId: this.editingTxId || undefined,
+          clientTxId: isEditingDebt ? this.editingTxId : undefined,
           txDate: effectiveDate,
           customerName: this.selectedDebtCustomer,
           paidAmount: this.debtPayAmount,
           paymentMethod: this.debtPaymentMethod
         });
 
-        if (this.editingTxId) {
+        if (isEditingDebt) {
           await updateTransaction(this.editingTxId, tx);
           this.showToast("Pelunasan utang diperbarui.", "success");
         } else {
@@ -2329,6 +2396,7 @@ function kasirApp() {
     editPendingTransaction(tx) {
       if (!tx) return;
       this.editingTxId = tx.client_tx_id;
+      this.editingTxCategory = tx.category || "Penjualan";
       this.editTxDate = tx.tx_date || this.stickyDate;
 
       if (tx.category === "Pelunasan Utang") {
