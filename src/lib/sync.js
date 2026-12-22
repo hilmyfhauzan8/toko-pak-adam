@@ -445,3 +445,51 @@ export async function updatePriceEntryOnSheets({
     fetchImpl
   );
 }
+
+export function serializeManualDebtForUpload(md) {
+  return {
+    client_debt_id: md.client_debt_id,
+    debt_date: md.debt_date,
+    customer_name: md.customer_name,
+    detail: md.detail || "Catatan utang manual",
+    amount: Math.round(Number(md.amount) || 0),
+    created_at: md.created_at
+  };
+}
+
+export function buildBatchUploadManualDebtsPayload(manualDebts, syncKey = "") {
+  return {
+    source: APP_SOURCE_ID,
+    action: "batch_upload_manual_debts",
+    syncKey: String(syncKey || "").trim(),
+    manualDebts: (manualDebts || []).map(serializeManualDebtForUpload)
+  };
+}
+
+export async function uploadPendingManualDebtBatches({
+  url,
+  syncKey = "",
+  pendingManualDebts = [],
+  batchSize = MAX_BATCH_SIZE,
+  onBatchProgress = null,
+  onBatchConfirmed = null,
+  fetchImpl = fetch
+}) {
+  const valid = (pendingManualDebts || []).filter(
+    (d) =>
+      d &&
+      d.client_debt_id &&
+      String(d.customer_name || "").trim() !== "" &&
+      Number(d.amount) > 0
+  );
+  return runBatchUploadLoop({
+    url,
+    items: valid,
+    batchSize,
+    buildPayload: (chunk) => buildBatchUploadManualDebtsPayload(chunk, syncKey),
+    onBatchProgress,
+    onBatchConfirmed,
+    fetchImpl,
+    fallbackErrorMessage: "Koneksi terputus saat upload catatan utang manual."
+  });
+}

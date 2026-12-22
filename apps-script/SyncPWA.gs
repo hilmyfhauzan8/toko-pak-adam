@@ -147,6 +147,10 @@ function pwaHandleRequest_(payload) {
     return pwaJsonResponse_(pwaBatchUploadPriceHistory_(ss, payload.priceHistoryLogs));
   }
 
+  if (action === "batch_upload_manual_debts") {
+    return pwaJsonResponse_(pwaBatchUploadManualDebts_(ss, payload.manualDebts));
+  }
+
   if (action === "update_price_entry") {
     return pwaJsonResponse_(pwaUpdatePriceEntry_(ss, payload.entry));
   }
@@ -1859,6 +1863,122 @@ function pwaFormatIsoDate_(val, tz) {
     return dmy[3] + "-" + mm + "-" + dd;
   }
   return "";
+}
+
+function pwaBatchUploadManualDebts_(ss, manualDebts) {
+  if (!Array.isArray(manualDebts) || manualDebts.length === 0) {
+    return {
+      ok: true,
+      insertedIds: [],
+      duplicateIds: [],
+      skippedErrors: []
+    };
+  }
+
+  const shUtang = ss.getSheetByName(PWA_CONFIG.UTANG_SHEET);
+  if (!shUtang) {
+    return {
+      ok: false,
+      error: 'Tab "' + PWA_CONFIG.UTANG_SHEET + '" tidak ditemukan.'
+    };
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(PWA_CONFIG.LOCK_TIMEOUT_MS);
+
+  try {
+    const startRow = 9; // Tabel Utang Lama / Manual dimulai di J9:P
+    const maxScan = 492; // J9:Q500
+    const headerQ8 = String(shUtang.getRange("Q8").getValue() || "").trim();
+    if (headerQ8 === "") {
+      shUtang.getRange("Q8").setValue("Client_Debt_ID");
+    }
+
+    const colJM = shUtang.getRange(startRow, 10, maxScan, 4).getValues();
+    const colQ = shUtang.getRange(startRow, 17, maxScan, 1).getValues();
+
+    let lastFilledRow = startRow - 1;
+    const existingIds = {};
+    for (let i = 0; i < colJM.length; i++) {
+      const hasData =
+        String(colJM[i][0] || "").trim() !== "" ||
+        String(colJM[i][1] || "").trim() !== "" ||
+        String(colJM[i][2] || "").trim() !== "" ||
+        String(colJM[i][3] || "").trim() !== "";
+      if (hasData) {
+        lastFilledRow = startRow + i;
+      }
+      const eid = String(colQ[i][0] || "").trim();
+      if (eid !== "") {
+        existingIds[eid] = true;
+      }
+    }
+
+    const insertedIds = [];
+    const duplicateIds = [];
+    const skippedErrors = [];
+    const rowsJP = [];
+    const rowsQ = [];
+    let nextRow = lastFilledRow + 1;
+
+    for (let i = 0; i < manualDebts.length; i++) {
+      const md = manualDebts[i] || {};
+      const debtId = String(md.client_debt_id || "").trim();
+      if (!debtId) {
+        skippedErrors.push({ index: i, reason: "client_debt_id kosong" });
+        continue;
+      }
+      if (existingIds[debtId]) {
+        duplicateIds.push(debtId);
+        continue;
+      }
+
+      const customerName = String(md.customer_name || "").trim();
+      const amount = Math.round(Number(md.amount) || 0);
+      if (!customerName || customerName === "-" || amount <= 0) {
+        skippedErrors.push({
+          client_debt_id: debtId,
+          reason: "nama pelanggan / nominal tidak valid"
+        });
+        continue;
+      }
+
+      const debtDateObj = pwaParseIsoDate_(md.debt_date);
+      const detail = String(md.detail || "Catatan utang manual").trim();
+      const r = nextRow;
+
+      rowsJP.push([
+        debtDateObj,
+        customerName,
+        detail,
+        amount,
+        '=SUMIFS(Input_Harian!$H$3:$H, Input_Harian!$V$3:$V, K' + r + ', Input_Harian!$M$3:$M, "Pelunasan Utang")',
+        "=M" + r + "-N" + r,
+        '=IF(O' + r + '<=0, "✅ Lunas", "⚠️ Belum Lunas")'
+      ]);
+      rowsQ.push([debtId]);
+
+      existingIds[debtId] = true;
+      insertedIds.push(debtId);
+      nextRow++;
+    }
+
+    if (rowsJP.length > 0) {
+      const writeStart = lastFilledRow + 1;
+      shUtang.getRange(writeStart, 10, rowsJP.length, 7).setValues(rowsJP);
+      shUtang.getRange(writeStart, 17, rowsQ.length, 1).setValues(rowsQ);
+      SpreadsheetApp.flush();
+    }
+
+    return {
+      ok: true,
+      insertedIds: insertedIds,
+      duplicateIds: duplicateIds,
+      skippedErrors: skippedErrors
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function pwaJsonResponse_(obj) {

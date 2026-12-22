@@ -27,6 +27,7 @@ import {
 import {
   searchCustomerSuggestions,
   aggregateCustomerDebts,
+  buildManualDebtEntry,
   computeBonusProgress,
   findSimilarCustomers,
   buildMergedCustomerProfiles
@@ -42,6 +43,7 @@ import {
   uploadPendingPengeluaranBatches,
   buildBatchUploadPriceHistoryPayload,
   uploadPendingPriceHistoryBatches,
+  buildBatchUploadManualDebtsPayload,
   buildUpdatePriceEntryPayload
 } from "../src/lib/sync.js";
 import {
@@ -2007,5 +2009,69 @@ describe("Kategori Pengeluaran Toko Pak Adam & Full Bonus Sync (Arus_Kas + Input
     expect(shInput.grid[2][11]).toBe(0);
     expect(shInput.grid[2][12]).toBe("Bonus");
     expect(shInput.grid[2][22]).toBe("bonus-gs-1");
+  });
+});
+
+describe("Catat Utang Manual Langsung di Daftar Utang (Utang!J:Q)", () => {
+  it("buildManualDebtEntry & aggregateCustomerDebts menggabungkan utang manual lokal & menghitung sisa efektif", () => {
+    const md = buildManualDebtEntry({
+      clientDebtId: "debt-man-1",
+      debtDate: "2026-12-20",
+      customerName: "Dg. Kumis",
+      detail: "Telur (S) 1 rak (catatan sementara)",
+      amount: 52000
+    });
+    expect(md.client_debt_id).toBe("debt-man-1");
+    expect(md.sync_status).toBe("pending");
+
+    const aggregated = aggregateCustomerDebts([], [], [], "", [md]);
+    expect(aggregated).toHaveLength(1);
+    expect(aggregated[0].nama).toBe("Dg. Kumis");
+    expect(aggregated[0].effectiveRemaining).toBe(52000);
+    expect(aggregated[0].items[0].jenis).toBe("Utang Manual (Lokal)");
+    expect(aggregated[0].items[0].barang).toBe("Telur (S) 1 rak (catatan sementara)");
+
+    const payload = buildBatchUploadManualDebtsPayload([md], "sec");
+    expect(payload.action).toBe("batch_upload_manual_debts");
+    expect(payload.manualDebts[0].amount).toBe(52000);
+  });
+
+  it("pwaBatchUploadManualDebts_ menulis ke Utang!J9:Q secara idempoten", () => {
+    const shUtang = createFakeSheet("Utang", [
+      [],
+      ["No.", "Tgl", "Nama", "Barang", "Kredit", "Debit", "Total", "Status"]
+    ]);
+    while (shUtang.grid.length < 9) shUtang.grid.push([]);
+    while (shUtang.grid[7].length < 17) shUtang.grid[7].push("");
+    shUtang.grid[7][9] = "Tanggal";
+    shUtang.grid[7][10] = "Nama Pelanggan";
+    while (shUtang.grid[8].length < 17) shUtang.grid[8].push("");
+    shUtang.grid[8][9] = new Date(2023, 8, 26);
+    shUtang.grid[8][10] = "Dg. Nanring";
+    shUtang.grid[8][11] = "Sisa utang";
+    shUtang.grid[8][12] = 205000;
+
+    const ctx = loadAppsScriptSandbox({ Utang: shUtang });
+    const md = buildManualDebtEntry({
+      clientDebtId: "debt-gs-1",
+      debtDate: "2026-12-20",
+      customerName: "Dg. Kumis",
+      detail: "Telur (S) 1 rak",
+      amount: 52000
+    });
+
+    const r1 = ctx.pwaBatchUploadManualDebts_(ctx.__ss, [md]);
+    expect(r1.ok).toBe(true);
+    expect(r1.insertedIds).toEqual(["debt-gs-1"]);
+    // Baris 10 (index 9): J..P + Q
+    expect(shUtang.grid[9][10]).toBe("Dg. Kumis");
+    expect(shUtang.grid[9][11]).toBe("Telur (S) 1 rak");
+    expect(shUtang.grid[9][12]).toBe(52000);
+    expect(shUtang.grid[9][16]).toBe("debt-gs-1");
+
+    // Idempoten: kirim ulang tidak mendobel
+    const r2 = ctx.pwaBatchUploadManualDebts_(ctx.__ss, [md]);
+    expect(r2.insertedIds).toEqual([]);
+    expect(r2.duplicateIds).toEqual(["debt-gs-1"]);
   });
 });

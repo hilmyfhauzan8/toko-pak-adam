@@ -1,3 +1,5 @@
+import { generateUUID, normalizeDateString } from "./pricing.js";
+
 /**
  * Pencarian pelanggan cerdas berbasis Nama Resmi, Pelanggan Lokal, & Kamus Alias.
  */
@@ -85,11 +87,44 @@ export function searchCustomerSuggestions(
  * Gabungkan daftar utang hasil sync (Piutang Baru & Utang Lama) dengan transaksi
  * lokal yang masih pending (utang baru atau pelunasan belum ter-upload).
  */
+export function buildManualDebtEntry({
+  clientDebtId,
+  debtDate,
+  customerName,
+  detail = "",
+  amount,
+  nowIso = new Date().toISOString()
+}) {
+  const cleanName = String(customerName || "").trim();
+  if (!cleanName || cleanName === "-") {
+    throw new Error("Nama pelanggan wajib diisi untuk mencatat utang.");
+  }
+  const cleanAmount = Math.round(Number(amount) || 0);
+  if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+    throw new Error("Nominal utang harus lebih dari Rp0.");
+  }
+  const cleanDetail = String(detail || "").trim() || "Catatan utang manual";
+  const id = String(clientDebtId || "").trim() || `debt-${generateUUID()}`;
+
+  return {
+    client_debt_id: id,
+    debt_date: normalizeDateString(debtDate),
+    customer_name: cleanName,
+    detail: cleanDetail,
+    amount: cleanAmount,
+    sync_status: "pending",
+    created_at: nowIso,
+    updated_at: nowIso,
+    synced_at: null
+  };
+}
+
 export function aggregateCustomerDebts(
   syncedDebts = [],
   pendingTransactions = [],
   aliases = [],
-  query = ""
+  query = "",
+  manualDebts = []
 ) {
   const map = new Map();
 
@@ -140,6 +175,22 @@ export function aggregateCustomerDebts(
       const entry = ensureEntry(cust);
       entry.pendingPayments += Number(tx.paid_amount) || 0;
     }
+  }
+
+  for (const md of manualDebts || []) {
+    if (!md || md.sync_status !== "pending") continue;
+    const cust = String(md.customer_name || "").trim();
+    const amt = Number(md.amount) || 0;
+    if (!cust || cust === "-" || amt <= 0) continue;
+    const entry = ensureEntry(cust);
+    entry.pendingNewDebt += amt;
+    entry.items.push({
+      jenis: "Utang Manual (Lokal)",
+      tanggal: md.debt_date || "-",
+      barang: md.detail || "Catatan utang manual",
+      sisa: amt,
+      client_debt_id: md.client_debt_id
+    });
   }
 
   let list = Array.from(map.values())

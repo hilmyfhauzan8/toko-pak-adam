@@ -154,6 +154,32 @@ db.version(8).stores({
   settings: "key"
 });
 
+db.version(9).stores({
+  transactions:
+    "client_tx_id, sync_status, tx_date, category, customer_name, created_at",
+  products: "name, jenis, order",
+  priceHistory: "++id, sku, tanggalBerlaku, nota",
+  priceHistoryLogs:
+    "client_price_id, sync_status, tanggalBerlaku, sku, created_at",
+  customers: "name",
+  customerProfiles: "nama, statusLoyalitas, totalOmzet",
+  topThr: "rank, nama",
+  localCustomers: "id, nama",
+  aliases: "++id, lama, resmi",
+  debts: "++id, nama, jenis",
+  manualDebts:
+    "client_debt_id, sync_status, debt_date, customer_name, created_at",
+  stocks: "name, jenis, order",
+  stockLogs:
+    "client_stock_id, sync_status, stock_date, item_name, status, created_at",
+  setoranLogs:
+    "client_setor_id, sync_status, setor_date, supplier_name, created_at",
+  pengeluaranLogs:
+    "client_tx_id, sync_status, expense_date, category, payment_method, created_at",
+  dailyOpenings: "date",
+  settings: "key"
+});
+
 function toPlainData(val) {
   if (val === undefined || val === null) return val;
   return JSON.parse(JSON.stringify(val));
@@ -835,6 +861,48 @@ export async function replaceSyncedPengeluaranLogs(remoteLogs) {
       await db.pengeluaranLogs.bulkPut(clean);
     }
   });
+}
+
+export async function getManualDebts() {
+  const rows = await db.manualDebts.toArray();
+  return rows.sort((a, b) =>
+    String(b.created_at || b.debt_date || "").localeCompare(
+      String(a.created_at || a.debt_date || "")
+    )
+  );
+}
+
+export async function addManualDebt(entry) {
+  const clean = toPlainData(entry);
+  await db.manualDebts.put(clean);
+  return clean;
+}
+
+export async function deleteManualDebt(clientDebtId) {
+  await db.manualDebts.delete(clientDebtId);
+}
+
+export async function markManualDebtsSynced(
+  clientDebtIds,
+  syncedAt = new Date().toISOString()
+) {
+  if (!Array.isArray(clientDebtIds) || clientDebtIds.length === 0) return 0;
+  const idSet = new Set(clientDebtIds);
+  let count = 0;
+  await db.transaction("rw", db.manualDebts, async () => {
+    for (const id of idSet) {
+      const existing = await db.manualDebts.get(id);
+      if (existing && existing.sync_status !== "synced") {
+        await db.manualDebts.update(id, {
+          sync_status: "synced",
+          synced_at: syncedAt,
+          updated_at: syncedAt
+        });
+        count++;
+      }
+    }
+  });
+  return count;
 }
 
 export async function getSettings() {

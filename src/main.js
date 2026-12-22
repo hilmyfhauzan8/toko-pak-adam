@@ -80,6 +80,10 @@ import {
   clearSyncedTransactions,
   getSettings,
   saveSettings,
+  getManualDebts,
+  addManualDebt,
+  deleteManualDebt,
+  markManualDebtsSynced,
   exportBackup,
   importBackup
 } from "./lib/db.js";
@@ -91,6 +95,7 @@ import {
   uploadPendingSetoranBatches,
   uploadPendingPengeluaranBatches,
   uploadPendingPriceHistoryBatches,
+  uploadPendingManualDebtBatches,
   updatePriceEntryOnSheets
 } from "./lib/sync.js";
 import {
@@ -123,6 +128,7 @@ import {
 import {
   searchCustomerSuggestions,
   aggregateCustomerDebts,
+  buildManualDebtEntry,
   findSimilarCustomers,
   buildMergedCustomerProfiles
 } from "./lib/customers.js";
@@ -252,6 +258,15 @@ function kasirApp() {
     selectedDebtCustomer: "",
     debtPayAmount: 0,
     debtPanelMode: "detail", // "detail" | "pay"
+    manualDebts: [],
+    showManualDebtModal: false,
+    showManualDebtCustomerSuggestions: false,
+    manualDebtForm: {
+      debtDate: getTodayDateString(),
+      customerName: "",
+      detail: "",
+      amount: 0
+    },
     debtPaymentMethod: "Tunai",
 
     // State Layar Stok Telur & Tahu
@@ -518,6 +533,7 @@ function kasirApp() {
         stockLogs,
         setoranLogs,
         pengeluaranLogs,
+        manualDebts,
         transactions
       ] = await Promise.all([
         getProducts(),
@@ -533,6 +549,7 @@ function kasirApp() {
         getStockLogs(),
         getSetoranLogs(),
         getPengeluaranLogs(),
+        getManualDebts(),
         getAllTransactions()
       ]);
       this.products = products.length > 0 ? products : [...DEFAULT_PRODUCTS];
@@ -550,6 +567,7 @@ function kasirApp() {
       this.stockLogs = stockLogs;
       this.setoranLogs = setoranLogs;
       this.pengeluaranLogs = pengeluaranLogs;
+      this.manualDebts = manualDebts;
       this.allTransactions = transactions;
     },
 
@@ -1052,13 +1070,22 @@ function kasirApp() {
       };
     },
 
+    get pendingManualDebts() {
+      return this.manualDebts
+        .filter((d) => d && d.sync_status === "pending")
+        .sort((a, b) =>
+          String(b.created_at || "").localeCompare(String(a.created_at || ""))
+        );
+    },
+
     get totalPendingUploadCount() {
       return (
         this.readyToUploadTransactions.length +
         this.pendingStockLogs.length +
         this.pendingSetoranLogs.length +
         this.pendingPengeluaranLogs.length +
-        this.pendingPriceHistoryLogs.length
+        this.pendingPriceHistoryLogs.length +
+        this.pendingManualDebts.length
       );
     },
 
@@ -1384,12 +1411,23 @@ function kasirApp() {
       };
     },
 
+    get manualDebtCustomerSuggestions() {
+      return searchCustomerSuggestions(
+        this.manualDebtForm.customerName,
+        this.customers,
+        this.aliases,
+        8,
+        this.localCustomers
+      );
+    },
+
     get aggregatedDebts() {
       return aggregateCustomerDebts(
         this.debts,
         this.pendingTransactionsChronological,
         this.aliases,
-        this.debtSearchQuery
+        this.debtSearchQuery,
+        this.manualDebts
       );
     },
 
@@ -2373,6 +2411,73 @@ function kasirApp() {
       this.debtPayAmount = 0;
       this.debtPaymentMethod = "Tunai";
       this.debtPanelMode = "pay";
+    },
+
+    openManualDebtModal() {
+      this.manualDebtForm = {
+        debtDate: this.stickyDate || getTodayDateString(),
+        customerName: "",
+        detail: "",
+        amount: 0
+      };
+      this.showManualDebtCustomerSuggestions = false;
+      this.showManualDebtModal = true;
+    },
+
+    shiftManualDebtDate(delta) {
+      this.manualDebtForm.debtDate = shiftDateString(
+        this.manualDebtForm.debtDate || this.stickyDate,
+        delta
+      );
+    },
+
+    setManualDebtDateToday() {
+      this.manualDebtForm.debtDate = getTodayDateString();
+    },
+
+    pickManualDebtCustomer(sug) {
+      this.manualDebtForm.customerName = sug.name;
+      this.showManualDebtCustomerSuggestions = false;
+    },
+
+    async saveManualDebt() {
+      try {
+        const entry = buildManualDebtEntry({
+          debtDate: this.manualDebtForm.debtDate || this.stickyDate,
+          customerName: this.manualDebtForm.customerName,
+          detail: this.manualDebtForm.detail,
+          amount: this.manualDebtForm.amount
+        });
+        await addManualDebt(entry);
+        await this.loadAllFromDb();
+        this.showManualDebtModal = false;
+        this.selectedDebtCustomer = entry.customer_name;
+        this.debtPanelMode = "detail";
+        this.showToast(
+          `Utang manual ${entry.customer_name} (${formatRupiah(entry.amount)}) dicatat. Tekan Update ke Sheets saat online.`,
+          "success"
+        );
+      } catch (err) {
+        this.showToast(err.message || "Gagal mencatat utang manual.", "error");
+      }
+    },
+
+    removePendingManualDebt(clientDebtId) {
+      if (!clientDebtId) return;
+      this.openConfirmDialog({
+        title: "Hapus Catatan Utang Manual?",
+        message: "Hapus catatan utang manual lokal ini dari daftar utang?",
+        confirmLabel: "Ya, Hapus",
+        danger: true,
+        onConfirm: async () => {
+          await deleteManualDebt(clientDebtId);
+          await this.loadAllFromDb();
+          if (!this.selectedDebtEntry) {
+            this.selectedDebtCustomer = "";
+          }
+          this.showToast("Catatan utang manual dihapus.", "info");
+        }
+      });
     },
 
     async saveDebtPayment() {
@@ -3846,13 +3951,15 @@ function kasirApp() {
       const pendingSetoran = this.pendingSetoranLogsChronological;
       const pendingExpense = this.pendingPengeluaranLogsChronological;
       const pendingPriceHistory = this.pendingPriceHistoryLogsChronological;
+      const pendingDebts = [...this.pendingManualDebts].reverse();
       const heldPaymentCount = this.pendingPaymentTransactions.length;
       const totalItemsToUpload =
         pendingTx.length +
         pendingStock.length +
         pendingSetoran.length +
         pendingExpense.length +
-        pendingPriceHistory.length;
+        pendingPriceHistory.length +
+        pendingDebts.length;
 
       if (totalItemsToUpload === 0) {
         if (heldPaymentCount > 0) {
@@ -3898,6 +4005,9 @@ function kasirApp() {
       if (pendingExpense.length > 0) {
         detailParts.push(`${pendingExpense.length} pengeluaran`);
       }
+      if (pendingDebts.length > 0) {
+        detailParts.push(`${pendingDebts.length} utang manual`);
+      }
 
       const heldNote =
         heldPaymentCount > 0
@@ -3921,13 +4031,15 @@ function kasirApp() {
       const pendingSetoran = this.pendingSetoranLogsChronological;
       const pendingExpense = this.pendingPengeluaranLogsChronological;
       const pendingPriceHistory = this.pendingPriceHistoryLogsChronological;
+      const pendingDebts = [...this.pendingManualDebts].reverse();
       const heldPaymentCount = this.pendingPaymentTransactions.length;
       const totalItemsToUpload =
         pendingTx.length +
         pendingStock.length +
         pendingSetoran.length +
         pendingExpense.length +
-        pendingPriceHistory.length;
+        pendingPriceHistory.length +
+        pendingDebts.length;
 
       if (totalItemsToUpload === 0) return;
 
@@ -3955,6 +4067,7 @@ function kasirApp() {
         let setorResult = { ...emptyRes };
         let expResult = { ...emptyRes };
         let priceResult = { ...emptyRes };
+        let debtResult = { ...emptyRes };
 
         if (pendingTx.length > 0) {
           txResult = await uploadPendingBatches({
@@ -4087,24 +4200,61 @@ function kasirApp() {
         }
 
         if (
+          !txResult.stoppedEarly &&
+          !stockResult.stoppedEarly &&
+          !setorResult.stoppedEarly &&
+          !expResult.stoppedEarly &&
+          !priceResult.stoppedEarly &&
+          pendingDebts.length > 0
+        ) {
+          debtResult = await uploadPendingManualDebtBatches({
+            url: this.settingsForm.appsScriptUrl,
+            syncKey: this.settingsForm.syncKey,
+            pendingManualDebts: pendingDebts,
+            onBatchProgress: (progress) => {
+              const overallDone =
+                pendingTx.length +
+                pendingStock.length +
+                pendingSetoran.length +
+                pendingExpense.length +
+                pendingPriceHistory.length +
+                progress.processedCount;
+              this.uploadProgress = {
+                ...progress,
+                totalCount: totalItemsToUpload,
+                processedCount: overallDone,
+                percent: Math.round((overallDone / totalItemsToUpload) * 100)
+              };
+            },
+            onBatchConfirmed: async (confirmedIds) => {
+              await markManualDebtsSynced(confirmedIds);
+              await this.loadAllFromDb();
+            }
+          });
+        }
+
+        if (
           txResult.stoppedEarly ||
           stockResult.stoppedEarly ||
           setorResult.stoppedEarly ||
           expResult.stoppedEarly ||
-          priceResult.stoppedEarly
+          priceResult.stoppedEarly ||
+          debtResult.stoppedEarly
         ) {
           const confirmed =
             txResult.totalConfirmed +
             stockResult.totalConfirmed +
             setorResult.totalConfirmed +
             expResult.totalConfirmed +
-            priceResult.totalConfirmed;
+            priceResult.totalConfirmed +
+            debtResult.totalConfirmed;
           const errMsg =
             txResult.errorMessage ||
             stockResult.errorMessage ||
             setorResult.errorMessage ||
             expResult.errorMessage ||
-            priceResult.errorMessage;
+            priceResult.errorMessage ||
+            debtResult.errorMessage;
           this.showToast(
             `Update berhenti di tengah (${confirmed}/${totalItemsToUpload} masuk). Error: ${errMsg}`,
             "warning"
@@ -4115,19 +4265,22 @@ function kasirApp() {
             stockResult.totalInserted +
             setorResult.totalInserted +
             expResult.totalInserted +
-            priceResult.totalInserted;
+            priceResult.totalInserted +
+            debtResult.totalInserted;
           const totalDup =
             txResult.totalDuplicates +
             stockResult.totalDuplicates +
             setorResult.totalDuplicates +
             expResult.totalDuplicates +
-            priceResult.totalDuplicates;
+            priceResult.totalDuplicates +
+            debtResult.totalDuplicates;
           const totalSkip =
             txResult.skippedErrors.length +
             stockResult.skippedErrors.length +
             setorResult.skippedErrors.length +
             expResult.skippedErrors.length +
-            priceResult.skippedErrors.length;
+            priceResult.skippedErrors.length +
+            debtResult.skippedErrors.length;
           const extraHeld =
             heldPaymentCount > 0
               ? ` (${heldPaymentCount} Pending Bayar tetap menunggu konfirmasi lokal)`
@@ -4147,6 +4300,9 @@ function kasirApp() {
           }
           if (pendingExpense.length > 0) {
             parts.push(`${expResult.totalInserted} pengeluaran`);
+          }
+          if (pendingDebts.length > 0) {
+            parts.push(`${debtResult.totalInserted} utang manual`);
           }
 
           if (totalSkip > 0) {
