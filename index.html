@@ -1490,6 +1490,34 @@
             </button>
           </div>
 
+          <!-- Urutkan Daftar Utang -->
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="mr-1 text-[11px] font-extrabold uppercase text-slate-500 dark:text-slate-400">Urut:</span>
+            <template
+              x-for="opt in [
+                { key: 'terbesar', label: '💰 Terbesar' },
+                { key: 'terkecil', label: '🪙 Terkecil' },
+                { key: 'terbaru', label: '🆕 Terbaru' },
+                { key: 'terlama', label: '⏳ Terlama' },
+                { key: 'terbanyak_nota', label: '🧾 Nota Terbanyak' },
+                { key: 'nama', label: '🔤 Nama A–Z' }
+              ]"
+              :key="'dsort-' + opt.key"
+            >
+              <button
+                type="button"
+                @click="debtSortBy = opt.key"
+                class="min-h-[34px] rounded-xl border px-2.5 text-[11px] font-extrabold transition"
+                :class="
+                  debtSortBy === opt.key
+                    ? 'border-blue-600 bg-blue-600 text-white shadow-sm dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-[#2e3242] dark:bg-[#171a24] dark:text-slate-300'
+                "
+                x-text="opt.label"
+              ></button>
+            </template>
+          </div>
+
           <div class="max-h-[480px] space-y-2 overflow-y-auto pr-1">
             <template x-if="aggregatedDebts.length === 0">
               <div class="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs font-semibold text-slate-500 dark:border-[#2e3242] dark:bg-[#14161f] dark:text-slate-400">

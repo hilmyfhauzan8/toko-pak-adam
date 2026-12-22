@@ -255,6 +255,7 @@ function kasirApp() {
 
     // State Layar Daftar Hutang
     debtSearchQuery: "",
+    debtSortBy: "terbesar", // "terbesar" | "terkecil" | "terbaru" | "terlama" | "nama" | "terbanyak_nota"
     selectedDebtCustomer: "",
     debtPayAmount: 0,
     debtPanelMode: "detail", // "detail" | "pay"
@@ -1427,7 +1428,8 @@ function kasirApp() {
         this.pendingTransactionsChronological,
         this.aliases,
         this.debtSearchQuery,
-        this.manualDebts
+        this.manualDebts,
+        this.debtSortBy
       );
     },
 

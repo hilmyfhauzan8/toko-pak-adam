@@ -119,12 +119,24 @@ export function buildManualDebtEntry({
   };
 }
 
+export function toSortableDebtIsoDate(dateStr) {
+  const s = String(dateStr || "").trim();
+  if (!s || s === "-") return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+  }
+  return "";
+}
+
 export function aggregateCustomerDebts(
   syncedDebts = [],
   pendingTransactions = [],
   aliases = [],
   query = "",
-  manualDebts = []
+  manualDebts = [],
+  sortBy = "terbesar"
 ) {
   const map = new Map();
 
@@ -197,9 +209,15 @@ export function aggregateCustomerDebts(
     .map((entry) => {
       const totalBeforePay = entry.syncedRemaining + entry.pendingNewDebt;
       const effectiveRemaining = Math.max(0, totalBeforePay - entry.pendingPayments);
+      const isoDates = entry.items
+        .map((i) => toSortableDebtIsoDate(i.tanggal))
+        .filter(Boolean)
+        .sort();
       return {
         ...entry,
-        effectiveRemaining
+        effectiveRemaining,
+        oldestDate: isoDates[0] || "",
+        latestDate: isoDates[isoDates.length - 1] || ""
       };
     })
     .filter((entry) => entry.effectiveRemaining > 0 || entry.pendingPayments > 0);
@@ -226,6 +244,34 @@ export function aggregateCustomerDebts(
     });
   }
 
+  if (sortBy === "terkecil") {
+    return list.sort((a, b) => a.effectiveRemaining - b.effectiveRemaining);
+  }
+  if (sortBy === "terbaru") {
+    return list.sort(
+      (a, b) =>
+        (b.latestDate || "").localeCompare(a.latestDate || "") ||
+        b.effectiveRemaining - a.effectiveRemaining
+    );
+  }
+  if (sortBy === "terlama") {
+    return list.sort(
+      (a, b) =>
+        (a.oldestDate || "9999-12-31").localeCompare(
+          b.oldestDate || "9999-12-31"
+        ) || b.effectiveRemaining - a.effectiveRemaining
+    );
+  }
+  if (sortBy === "nama") {
+    return list.sort((a, b) => a.nama.localeCompare(b.nama, "id"));
+  }
+  if (sortBy === "terbanyak_nota") {
+    return list.sort(
+      (a, b) =>
+        (b.items?.length || 0) - (a.items?.length || 0) ||
+        b.effectiveRemaining - a.effectiveRemaining
+    );
+  }
   return list.sort((a, b) => b.effectiveRemaining - a.effectiveRemaining);
 }
 

@@ -2074,4 +2074,19 @@ describe("Catat Utang Manual Langsung di Daftar Utang (Utang!J:Q)", () => {
     expect(r2.insertedIds).toEqual([]);
     expect(r2.duplicateIds).toEqual(["debt-gs-1"]);
   });
+
+  it("aggregateCustomerDebts mendukung sorting terbesar, terkecil, terbaru, terlama, nama, & terbanyak_nota", () => {
+    const synced = [
+      { nama: "Budi", jenis: "Utang Lama", tanggal: "10/01/2025", barang: "Telur", sisa: 50000 },
+      { nama: "Andi", jenis: "Piutang Baru", tanggal: "20/12/2026", barang: "Tahu", sisa: 20000 },
+      { nama: "Citra", jenis: "Piutang Baru", tanggal: "15/06/2026", barang: "Telur", sisa: 100000 },
+      { nama: "Andi", jenis: "Piutang Baru", tanggal: "18/12/2026", barang: "Telur", sisa: 10000 }
+    ];
+    expect(aggregateCustomerDebts(synced, [], [], "", [], "terbesar").map((d) => d.nama)).toEqual(["Citra", "Budi", "Andi"]);
+    expect(aggregateCustomerDebts(synced, [], [], "", [], "terkecil").map((d) => d.nama)).toEqual(["Andi", "Budi", "Citra"]);
+    expect(aggregateCustomerDebts(synced, [], [], "", [], "terbaru").map((d) => d.nama)).toEqual(["Andi", "Citra", "Budi"]);
+    expect(aggregateCustomerDebts(synced, [], [], "", [], "terlama").map((d) => d.nama)).toEqual(["Budi", "Citra", "Andi"]);
+    expect(aggregateCustomerDebts(synced, [], [], "", [], "nama").map((d) => d.nama)).toEqual(["Andi", "Budi", "Citra"]);
+    expect(aggregateCustomerDebts(synced, [], [], "", [], "terbanyak_nota").map((d) => d.nama)).toEqual(["Andi", "Citra", "Budi"]);
+  });
 });
