@@ -236,6 +236,7 @@ function kasirApp() {
     historySearch: "",
     showSoldTelurDetail: false,
     showSoldTahuDetail: false,
+    showTxCountDetail: false,
 
     // State Layar Daftar Hutang
     debtSearchQuery: "",
@@ -492,6 +493,14 @@ function kasirApp() {
         this.combinedPriceHistory,
         this.products
       );
+    },
+
+    get telurProductsForStickyDate() {
+      return this.productsForStickyDate.filter((p) => p.jenis === "Telur");
+    },
+
+    get tahuProductsForStickyDate() {
+      return this.productsForStickyDate.filter((p) => p.jenis === "Tahu");
     },
 
     get productsForStickyDate() {
@@ -1218,8 +1227,17 @@ function kasirApp() {
       let labaBersih = 0;
       let pendingPaymentCount = 0;
       let pendingPaymentTotal = 0;
+      let telurTxCount = 0;
+      let tahuTxCount = 0;
+      let pelunasanTxCount = 0;
 
       for (const tx of todayRows) {
+        if (tx.category === "Penjualan") {
+          if (isEggItemName(tx.item_name)) telurTxCount += 1;
+          else if (isTahuItemName(tx.item_name)) tahuTxCount += 1;
+        } else if (tx.category === "Pelunasan Utang") {
+          pelunasanTxCount += 1;
+        }
         if (tx.payment_status === "pending_payment") {
           pendingPaymentCount += 1;
           pendingPaymentTotal += Number(tx.final_total) || 0;
@@ -1235,6 +1253,9 @@ function kasirApp() {
 
       return {
         count: todayRows.length,
+        telurTxCount,
+        tahuTxCount,
+        pelunasanTxCount,
         omzet,
         uangMasuk,
         utangBaru,
@@ -1743,7 +1764,11 @@ function kasirApp() {
       this.syncConfirmCustomerDom();
     },
 
-    async saveSale({ keepSameCustomer = false, pendingPayment = false } = {}) {
+    async saveSale({
+      keepSameCustomer = false,
+      pendingPayment = false,
+      skipDuplicateCheck = false
+    } = {}) {
       try {
         const itemsToSave =
           this.editingTxId !== null
@@ -1764,6 +1789,50 @@ function kasirApp() {
           paymentStatus: pendingPayment ? "pending_payment" : "settled",
           editingTxId: this.editingTxId
         });
+
+        // Deteksi transaksi duplikat KHUSUS pelanggan bernama (non "-")
+        if (!skipDuplicateCheck) {
+          const duplicates = txList.filter((candidate) => {
+            const custKey = String(candidate.customer_name || "").trim().toLowerCase();
+            if (!custKey || custKey === "-" || candidate.category !== "Penjualan") {
+              return false;
+            }
+            return this.allTransactions.some((ex) => {
+              if (!ex || ex.category !== "Penjualan") return false;
+              if (this.editingTxId && ex.client_tx_id === this.editingTxId) return false;
+              return (
+                ex.tx_date === candidate.tx_date &&
+                String(ex.customer_name || "").trim().toLowerCase() === custKey &&
+                ex.item_name === candidate.item_name &&
+                Number(ex.qty) === Number(candidate.qty) &&
+                Number(ex.final_total) === Number(candidate.final_total)
+              );
+            });
+          });
+
+          if (duplicates.length > 0) {
+            const dupDesc = duplicates
+              .map(
+                (d) =>
+                  `${d.customer_name} (${d.item_name} · ${d.qty} ${d.unit} · ${formatRupiah(d.final_total)})`
+              )
+              .join(", ");
+            this.openConfirmDialog({
+              title: "Transaksi Serupa Sudah Tercatat",
+              message: `Transaksi ini sudah diinput sebelumnya: ${dupDesc}. Apakah Anda ingin tetap menginputnya lagi?`,
+              confirmLabel: "Ya, Input Lagi",
+              danger: false,
+              onConfirm: async () => {
+                await this.saveSale({
+                  keepSameCustomer,
+                  pendingPayment,
+                  skipDuplicateCheck: true
+                });
+              }
+            });
+            return;
+          }
+        }
 
         if (this.editingTxId) {
           await updateTransaction(txList[0].client_tx_id, txList[0]);
