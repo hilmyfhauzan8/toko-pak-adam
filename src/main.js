@@ -219,6 +219,7 @@ function kasirApp() {
     qty: 0,
     isPriceOverridden: false,
     finalTotalOverride: 0,
+    grandTotalOverride: null,
     totalInputFresh: false,
     totalEditBuffer: "",
     cashTouched: false,
@@ -739,35 +740,64 @@ function kasirApp() {
         const prod =
           this.activeProducts.find((p) => p.name === item.productName) ||
           DEFAULT_PRODUCTS.find((p) => p.name === item.productName);
-        const calc = calculatePricing(
-          prod,
-          item.qty,
-          item.isPriceOverridden ? item.finalTotalOverride : null
-        );
+        const calc = calculatePricing(prod, item.qty, null);
         return {
           ...item,
           isActive: false,
           unit: calc.unit,
           suggestedTotal: calc.suggestedTotal,
+          modalTotal: calc.modalTotal,
           finalTotal: calc.finalTotal,
           netProfit: calc.netProfit
         };
       });
 
       if (this.qty > 0 && this.selectedProduct) {
-        const activeCalc = this.pricing;
+        const activeCalc = calculatePricing(this.selectedProduct, this.qty, null);
         combined.push({
           productName: this.selectedProduct.name,
           qty: this.qty,
-          isPriceOverridden: this.isPriceOverridden,
-          finalTotalOverride: this.finalTotalOverride,
+          isPriceOverridden: false,
+          finalTotalOverride: 0,
           isActive: true,
           unit: activeCalc.unit,
           suggestedTotal: activeCalc.suggestedTotal,
+          modalTotal: activeCalc.modalTotal,
           finalTotal: activeCalc.finalTotal,
           netProfit: activeCalc.netProfit
         });
       }
+
+      if (this.grandTotalOverride !== null && combined.length > 0) {
+        const desired = Math.max(0, Math.round(Number(this.grandTotalOverride) || 0));
+        const lastIdx = combined.length - 1;
+        const othersSuggested = combined
+          .slice(0, lastIdx)
+          .reduce((s, it) => s + it.suggestedTotal, 0);
+
+        if (desired >= othersSuggested) {
+          const lastItem = combined[lastIdx];
+          const lastFinal = desired - othersSuggested;
+          lastItem.finalTotal = lastFinal;
+          lastItem.finalTotalOverride = lastFinal;
+          lastItem.isPriceOverridden = lastFinal !== lastItem.suggestedTotal;
+          lastItem.netProfit =
+            Math.round((lastFinal - (Number(lastItem.modalTotal) || 0)) * 100) / 100;
+        } else {
+          let remaining = desired;
+          for (let i = 0; i < combined.length; i++) {
+            const it = combined[i];
+            const alloc = i === lastIdx ? remaining : Math.min(it.suggestedTotal, remaining);
+            remaining = Math.max(0, remaining - alloc);
+            it.finalTotal = alloc;
+            it.finalTotalOverride = alloc;
+            it.isPriceOverridden = alloc !== it.suggestedTotal;
+            it.netProfit =
+              Math.round((alloc - (Number(it.modalTotal) || 0)) * 100) / 100;
+          }
+        }
+      }
+
       return combined;
     },
 
@@ -1674,6 +1704,7 @@ function kasirApp() {
       this.qty = 0;
       this.isPriceOverridden = false;
       this.finalTotalOverride = 0;
+      this.grandTotalOverride = null;
       this.totalInputFresh = false;
       this.totalEditBuffer = "";
       this.cashTouched = false;
@@ -1724,6 +1755,8 @@ function kasirApp() {
         if (nextStr.length > 6) return;
         this.qty = parseInt(nextStr, 10) || 0;
         this.isPriceOverridden = false;
+        this.grandTotalOverride = null;
+        this.totalEditBuffer = "";
         return;
       }
 
@@ -1759,27 +1792,9 @@ function kasirApp() {
 
     applyGrandTotalOverride(targetGrandTotal) {
       const desired = Math.max(0, Math.round(Number(targetGrandTotal) || 0));
-      if (this.qty > 0) {
-        const othersTotal = this.allBasketItems
-          .filter((item) => !item.isActive)
-          .reduce((sum, item) => sum + item.finalTotal, 0);
-        this.isPriceOverridden = true;
-        this.finalTotalOverride = Math.max(0, desired - othersTotal);
-        return;
-      }
-      if (this.cartItems.length > 0) {
-        const lastIdx = this.cartItems.length - 1;
-        const othersTotal = this.allBasketItems
-          .slice(0, -1)
-          .reduce((sum, item) => sum + item.finalTotal, 0);
-        const updated = [...this.cartItems];
-        updated[lastIdx] = {
-          ...updated[lastIdx],
-          isPriceOverridden: true,
-          finalTotalOverride: Math.max(0, desired - othersTotal)
-        };
-        this.cartItems = updated;
-      }
+      if (this.allBasketItems.length === 0) return;
+      this.grandTotalOverride = desired;
+      this.isPriceOverridden = true;
     },
 
     pressBackspace() {
@@ -1787,6 +1802,8 @@ function kasirApp() {
         const str = String(this.qty);
         this.qty = str.length <= 1 ? 0 : parseInt(str.slice(0, -1), 10) || 0;
         this.isPriceOverridden = false;
+        this.grandTotalOverride = null;
+        this.totalEditBuffer = "";
         return;
       }
 
@@ -1818,6 +1835,8 @@ function kasirApp() {
         this.qty = 0;
         this.isPriceOverridden = false;
         this.finalTotalOverride = 0;
+        this.grandTotalOverride = null;
+        this.totalEditBuffer = "";
         if (this.allBasketItems.length === 0) {
           this.cashTouched = false;
           this.cashInput = 0;
@@ -1917,6 +1936,7 @@ function kasirApp() {
     resetTotalOverride() {
       this.isPriceOverridden = false;
       this.finalTotalOverride = 0;
+      this.grandTotalOverride = null;
       this.cartItems = this.cartItems.map((c) => ({
         ...c,
         isPriceOverridden: false,
@@ -1992,6 +2012,7 @@ function kasirApp() {
       this.qty = 0;
       this.isPriceOverridden = false;
       this.finalTotalOverride = 0;
+      this.grandTotalOverride = null;
       this.totalInputFresh = false;
       this.totalEditBuffer = "";
       this.cashTouched = false;
