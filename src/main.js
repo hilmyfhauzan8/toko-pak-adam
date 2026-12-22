@@ -206,6 +206,7 @@ function kasirApp() {
       dir: 0,
       target: null,
       dx: 0,
+      stageWidth: 0,
       timer: null
     },
     selectedProductName: "Telur (K)",
@@ -2246,12 +2247,18 @@ function kasirApp() {
       const transition = this.tabSwipe.animating
         ? "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)"
         : "none";
+      const width =
+        this.tabSwipe.stageWidth ||
+        this.$refs?.tabStage?.clientWidth ||
+        window.innerWidth ||
+        800;
       if (name === this.activeScreen) {
         return `transform: translate3d(${this.tabSwipe.dx}px, 0, 0); transition: ${transition}; will-change: transform;`;
       }
       if (name === this.tabSwipe.target) {
-        const basePct = this.tabSwipe.dir < 0 ? "100%" : "-100%";
-        return `position: absolute; top: 0; left: 0; right: 0; transform: translate3d(calc(${basePct} + ${this.tabSwipe.dx}px), 0, 0); transition: ${transition}; will-change: transform;`;
+        const basePx = this.tabSwipe.dir < 0 ? width : -width;
+        const offsetPx = basePx + this.tabSwipe.dx;
+        return `position: absolute; top: 0; left: 0; right: 0; transform: translate3d(${offsetPx}px, 0, 0); transition: ${transition}; will-change: transform;`;
       }
       return "";
     },
@@ -2265,6 +2272,7 @@ function kasirApp() {
           dir: 0,
           target: null,
           dx: 0,
+          stageWidth: 0,
           timer: null
         };
       }
@@ -2357,12 +2365,15 @@ function kasirApp() {
           return;
         }
         start.locked = "horizontal";
+        const stageWidth =
+          this.$refs?.tabStage?.clientWidth || window.innerWidth || 800;
         this.tabSwipe = {
           active: true,
           animating: false,
           dir,
           target: order[nextIdx],
           dx,
+          stageWidth,
           timer: null
         };
       }
@@ -2384,7 +2395,10 @@ function kasirApp() {
       const dt = Math.max(1, Date.now() - start.time);
       const velocity = Math.abs(dx) / dt;
       const stageWidth =
-        this.$refs?.tabStage?.clientWidth || window.innerWidth || 800;
+        this.tabSwipe.stageWidth ||
+        this.$refs?.tabStage?.clientWidth ||
+        window.innerWidth ||
+        800;
       const commitThreshold = Math.min(110, stageWidth * 0.22);
       const shouldCommit =
         Math.abs(dx) >= commitThreshold ||
@@ -2403,6 +2417,7 @@ function kasirApp() {
             dir: 0,
             target: null,
             dx: 0,
+            stageWidth: 0,
             timer: null
           };
         }, 260);
@@ -2415,6 +2430,7 @@ function kasirApp() {
             dir: 0,
             target: null,
             dx: 0,
+            stageWidth: 0,
             timer: null
           };
         }, 240);
