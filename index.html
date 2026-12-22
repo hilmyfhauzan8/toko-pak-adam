@@ -69,6 +69,20 @@
               ></span>
               <span x-text="isOnline ? 'Online' : 'Offline'"></span>
             </span>
+            <button
+              type="button"
+              @click="openOrdersModal()"
+              class="inline-flex min-h-[30px] items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-black transition"
+              :class="
+                dueCustomerOrders.length > 0
+                  ? 'animate-pulse border-2 border-amber-600 bg-amber-400 text-slate-950 shadow-md'
+                  : openCustomerOrders.length > 0
+                    ? 'border border-indigo-300 bg-indigo-50 text-indigo-800 dark:border-[#324a7d] dark:bg-[#1d2538] dark:text-[#b8ccf8]'
+                    : 'border border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-[#2e3242] dark:bg-[#1f2330] dark:text-slate-300'
+              "
+            >
+              <span x-text="dueCustomerOrders.length > 0 ? '🔔 Pesanan Hari Ini (' + dueCustomerOrders.length + ')' : (openCustomerOrders.length > 0 ? '📋 Pesanan (' + openCustomerOrders.length + ')' : '📋 Pesanan')"></span>
+            </button>
           </div>
         </div>
 
@@ -1031,6 +1045,66 @@
               "
             ></span>
           </button>
+        </div>
+      </div>
+
+      <!-- Pengingat Mencolok: Pesanan Pelanggan Hari Ini / Terlewat -->
+      <div
+        x-show="dueCustomerOrders.length > 0"
+        x-cloak
+        class="rounded-2xl border-2 border-amber-500 bg-amber-50 p-3.5 shadow-md dark:border-amber-500/80 dark:bg-amber-950/35"
+      >
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-base">🔔</span>
+            <span class="text-sm font-black text-amber-950 dark:text-amber-200">
+              Pesanan Pelanggan Hari Ini / Terlewat (<span x-text="dueCustomerOrders.length"></span>)
+            </span>
+          </div>
+          <button
+            type="button"
+            @click="openOrdersModal()"
+            class="rounded-xl bg-amber-400 px-3 py-1 text-xs font-black text-slate-950 hover:bg-amber-300"
+          >
+            Kelola Semua Pesanan →
+          </button>
+        </div>
+        <div class="grid grid-cols-1 gap-2 md:grid-cols-2">
+          <template x-for="ord in dueCustomerOrders" :key="'due-' + ord.id">
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-white px-3 py-2 dark:border-amber-500/40 dark:bg-[#171a24]">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span
+                    class="rounded px-1.5 py-0.5 text-[10px] font-black"
+                    :class="ord.pickup_date < stickyDate ? 'bg-rose-600 text-white' : 'bg-amber-400 text-slate-950'"
+                    x-text="ord.pickup_date < stickyDate ? 'TERLEWAT (' + formatDisplayDate(ord.pickup_date) + ')' : 'HARI INI'"
+                  ></span>
+                  <strong class="text-sm font-black text-slate-900 dark:text-white" x-text="ord.customer_name"></strong>
+                </div>
+                <div class="mt-0.5 text-xs font-bold text-slate-700 dark:text-slate-300">
+                  <span x-text="ord.item_name + ' · ' + ord.qty + ' ' + ord.unit"></span>
+                  <span x-show="ord.note" class="font-normal text-slate-500 dark:text-slate-400" x-text="' — ' + ord.note"></span>
+                </div>
+              </div>
+              <div class="flex shrink-0 gap-1.5">
+                <button
+                  type="button"
+                  @click="fulfillOrderToKasir(ord)"
+                  class="min-h-[36px] rounded-xl bg-blue-600 px-3 text-xs font-black text-white hover:bg-blue-700 dark:bg-[#b8ccf8] dark:text-[#172554]"
+                >
+                  🛒 Ke Kasir
+                </button>
+                <button
+                  type="button"
+                  @click="markOrderDone(ord)"
+                  class="min-h-[36px] rounded-xl bg-emerald-100 px-2.5 text-xs font-black text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  title="Tandai sudah diambil"
+                >
+                  ✅
+                </button>
+              </div>
+            </div>
+          </template>
         </div>
       </div>
 
@@ -4396,6 +4470,276 @@
               class="min-h-[52px] w-full rounded-2xl bg-blue-600 text-sm font-black text-white shadow-lg hover:bg-blue-700 active:scale-[0.99] dark:bg-[#b8ccf8] dark:text-[#172554]"
             >
               💾 Simpan Perubahan
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL PESANAN PELANGGAN (PRE-ORDER WA) ==================== -->
+    <div
+      x-show="showOrdersModal"
+      x-cloak
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 dark:bg-black/75"
+    >
+      <div
+        @click.outside="showOrdersModal = false"
+        class="max-h-[94vh] w-full max-w-4xl overflow-y-auto rounded-3xl border border-amber-400 bg-white p-5 shadow-2xl dark:border-amber-500/60 dark:bg-[#181b26]"
+      >
+        <div class="mb-3 flex items-start justify-between gap-2 border-b border-slate-200 pb-2.5 dark:border-[#2a2e3e]">
+          <div>
+            <h3 class="text-lg font-black text-slate-900 dark:text-white">📋 Pesanan Pelanggan (Pre-Order WA)</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              Catat pesanan untuk besok/lusa agar muncul mencolok setiap subuh dan siap 1-tap masuk ke Kasir.
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="showOrdersModal = false"
+            class="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 text-sm font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <!-- Kiri: Daftar Pesanan -->
+          <div class="space-y-3 lg:col-span-7">
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                @click="ordersViewTab = 'open'"
+                class="min-h-[38px] rounded-xl px-3.5 text-xs font-extrabold"
+                :class="ordersViewTab === 'open' ? 'bg-amber-400 text-slate-950 shadow-sm' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
+              >
+                Aktif (<span x-text="openCustomerOrders.length"></span>)
+              </button>
+              <button
+                type="button"
+                @click="ordersViewTab = 'done'"
+                class="min-h-[38px] rounded-xl px-3.5 text-xs font-extrabold"
+                :class="ordersViewTab === 'done' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
+              >
+                Selesai (<span x-text="doneCustomerOrders.length"></span>)
+              </button>
+            </div>
+
+            <template x-if="ordersViewTab === 'open'">
+              <div class="max-h-[430px] space-y-3 overflow-y-auto pr-1">
+                <template x-if="openCustomerOrders.length === 0">
+                  <div class="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs font-semibold text-slate-500 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-400">
+                    Belum ada pesanan pelanggan aktif. Tambahkan pesanan baru di sebelah kanan.
+                  </div>
+                </template>
+
+                <!-- Hari Ini / Terlewat -->
+                <div x-show="dueCustomerOrders.length > 0" class="space-y-2">
+                  <div class="text-[11px] font-black uppercase text-amber-800 dark:text-amber-300">
+                    🔔 Hari Ini / Terlewat (<span x-text="dueCustomerOrders.length"></span>)
+                  </div>
+                  <template x-for="ord in dueCustomerOrders" :key="'mo-due-' + ord.id">
+                    <div class="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 dark:border-amber-500/70 dark:bg-amber-950/30">
+                      <div class="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <span
+                              class="rounded px-1.5 py-0.5 text-[10px] font-black"
+                              :class="ord.pickup_date < stickyDate ? 'bg-rose-600 text-white' : 'bg-amber-400 text-slate-950'"
+                              x-text="ord.pickup_date < stickyDate ? 'TERLEWAT · ' + formatIndonesianFullDate(ord.pickup_date) : 'HARI INI · ' + formatIndonesianFullDate(ord.pickup_date)"
+                            ></span>
+                          </div>
+                          <div class="mt-1 text-sm font-black text-slate-900 dark:text-white" x-text="ord.customer_name"></div>
+                          <div class="text-xs font-bold text-slate-800 dark:text-slate-200">
+                            <span x-text="ord.item_name + ' · ' + ord.qty + ' ' + ord.unit"></span>
+                            <span x-show="isEggItemName(ord.item_name)" class="font-mono text-[11px] text-blue-700 dark:text-[#9db7f5]" x-text="' (' + Math.floor(ord.qty / 30) + ' Rak ' + (ord.qty % 30) + ' Btr)'"></span>
+                          </div>
+                          <div x-show="ord.note" class="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400" x-text="'Catatan: ' + ord.note"></div>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                          <button type="button" @click="fulfillOrderToKasir(ord)" class="min-h-[36px] rounded-xl bg-blue-600 px-3 text-xs font-black text-white dark:bg-[#b8ccf8] dark:text-[#172554]">🛒 Ke Kasir</button>
+                          <button type="button" @click="markOrderDone(ord)" class="min-h-[36px] rounded-xl bg-emerald-100 px-2.5 text-xs font-black text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">✅</button>
+                          <button type="button" @click="removeCustomerOrder(ord)" class="min-h-[36px] rounded-xl bg-rose-100 px-2.5 text-xs font-black text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">🗑️</button>
+                        </div>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+
+                <!-- Mendatang -->
+                <div x-show="upcomingCustomerOrders.length > 0" class="space-y-2">
+                  <div class="text-[11px] font-black uppercase text-slate-500 dark:text-slate-400">
+                    📅 Jadwal Mendatang (<span x-text="upcomingCustomerOrders.length"></span>)
+                  </div>
+                  <template x-for="ord in upcomingCustomerOrders" :key="'mo-up-' + ord.id">
+                    <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-[#2a2e3e] dark:bg-[#11131a]">
+                      <div class="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div class="font-mono text-[11px] font-bold text-indigo-700 dark:text-[#9db7f5]" x-text="formatIndonesianFullDate(ord.pickup_date)"></div>
+                          <div class="mt-0.5 text-sm font-black text-slate-900 dark:text-white" x-text="ord.customer_name"></div>
+                          <div class="text-xs font-bold text-slate-700 dark:text-slate-300">
+                            <span x-text="ord.item_name + ' · ' + ord.qty + ' ' + ord.unit"></span>
+                            <span x-show="isEggItemName(ord.item_name)" class="font-mono text-[11px] text-blue-700 dark:text-[#9db7f5]" x-text="' (' + Math.floor(ord.qty / 30) + ' Rak ' + (ord.qty % 30) + ' Btr)'"></span>
+                          </div>
+                          <div x-show="ord.note" class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400" x-text="'Catatan: ' + ord.note"></div>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                          <button type="button" @click="fulfillOrderToKasir(ord)" class="min-h-[34px] rounded-xl bg-blue-600 px-2.5 text-[11px] font-black text-white dark:bg-[#b8ccf8] dark:text-[#172554]">🛒 Ke Kasir</button>
+                          <button type="button" @click="removeCustomerOrder(ord)" class="min-h-[34px] rounded-xl bg-rose-100 px-2.5 text-[11px] font-black text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">🗑️</button>
+                        </div>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </template>
+
+            <template x-if="ordersViewTab === 'done'">
+              <div class="max-h-[430px] space-y-2 overflow-y-auto pr-1">
+                <template x-if="doneCustomerOrders.length === 0">
+                  <div class="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs font-semibold text-slate-500 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-400">
+                    Belum ada pesanan selesai.
+                  </div>
+                </template>
+                <template x-for="ord in doneCustomerOrders" :key="'mo-done-' + ord.id">
+                  <div class="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs dark:border-emerald-700/40 dark:bg-emerald-950/20">
+                    <div>
+                      <strong class="text-slate-900 dark:text-white" x-text="ord.customer_name"></strong>
+                      <span class="text-slate-600 dark:text-slate-300" x-text="' · ' + ord.item_name + ' (' + ord.qty + ' ' + ord.unit + ')'"></span>
+                      <div class="text-[10px] text-slate-500" x-text="formatIndonesianFullDate(ord.pickup_date) + (ord.note ? ' · ' + ord.note : '')"></div>
+                    </div>
+                    <div class="flex gap-1.5">
+                      <button type="button" @click="reopenOrder(ord)" class="rounded-lg bg-slate-200 px-2 py-1 text-[10px] font-bold text-slate-800 dark:bg-[#252a3a] dark:text-slate-200">↩️ Aktifkan</button>
+                      <button type="button" @click="removeCustomerOrder(ord)" class="rounded-lg bg-rose-100 px-2 py-1 text-[10px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">🗑️</button>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </template>
+          </div>
+
+          <!-- Kanan: Form Tambah Pesanan Baru -->
+          <div class="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 lg:col-span-5 dark:border-[#2a2e3e] dark:bg-[#11131a]">
+            <h4 class="text-sm font-black text-slate-900 dark:text-white">➕ Tambah Pesanan WA</h4>
+
+            <div>
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">Tanggal Ambil</label>
+              <div class="flex flex-wrap items-center gap-1">
+                <button type="button" @click="shiftOrderDate(-1)" class="min-h-[36px] rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-bold dark:border-[#32374a] dark:bg-[#212534]">-1h</button>
+                <div class="relative flex min-h-[36px] flex-1 items-center justify-center rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-bold dark:border-[#32374a] dark:bg-[#171a24]">
+                  <span class="pointer-events-none whitespace-nowrap" x-text="formatIndonesianFullDate(orderForm.pickupDate)"></span>
+                  <span class="pointer-events-none ml-1 text-[11px]">📅</span>
+                  <input type="date" x-model="orderForm.pickupDate" aria-label="Tanggal ambil pesanan" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+                </div>
+                <button type="button" @click="shiftOrderDate(1)" class="min-h-[36px] rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-bold dark:border-[#32374a] dark:bg-[#212534]">+1h</button>
+              </div>
+              <div class="mt-1.5 flex gap-1.5">
+                <button type="button" @click="setOrderDateOffset(0)" class="rounded-lg bg-blue-100 px-2.5 py-1 text-[11px] font-bold text-blue-800 dark:bg-[#2a3859] dark:text-[#b8ccf8]">Hari Ini</button>
+                <button type="button" @click="setOrderDateOffset(1)" class="rounded-lg bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 dark:bg-amber-500/20 dark:text-amber-300">Besok</button>
+                <button type="button" @click="setOrderDateOffset(2)" class="rounded-lg bg-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-800 dark:bg-[#252a3a] dark:text-slate-200">Lusa</button>
+              </div>
+            </div>
+
+            <div class="relative">
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">Nama Pelanggan <span class="text-rose-600">*</span></label>
+              <div class="relative">
+                <input
+                  type="text"
+                  x-model="orderForm.customerName"
+                  @focus="showOrderCustomerSuggestions = true"
+                  @input="showOrderCustomerSuggestions = true"
+                  @keydown.escape.stop="showOrderCustomerSuggestions = false"
+                  placeholder="Ketik / pilih pelanggan..."
+                  class="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white pl-3 pr-9 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white"
+                />
+                <button
+                  type="button"
+                  x-show="orderForm.customerName && orderForm.customerName.length > 0"
+                  x-cloak
+                  @click="orderForm.customerName = ''; showOrderCustomerSuggestions = true"
+                  class="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg bg-slate-200 text-xs font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
+                >
+                  ✕
+                </button>
+              </div>
+              <div
+                x-show="showOrderCustomerSuggestions && orderCustomerSuggestions.length > 0"
+                x-cloak
+                @click.outside="showOrderCustomerSuggestions = false"
+                class="absolute left-0 right-0 top-full z-30 mt-1 max-h-36 overflow-y-auto rounded-xl border border-slate-300 bg-white shadow-2xl dark:border-[#363c52] dark:bg-[#1a1d2a]"
+              >
+                <template x-for="sug in orderCustomerSuggestions" :key="'ord-sug-' + sug.name">
+                  <button
+                    type="button"
+                    @click="orderForm.customerName = sug.name; showOrderCustomerSuggestions = false"
+                    class="flex min-h-[36px] w-full items-center justify-between border-b border-slate-100 px-3 py-1 text-left text-xs font-extrabold text-slate-900 hover:bg-blue-50 dark:border-[#252938] dark:text-white dark:hover:bg-[#252b40]"
+                  >
+                    <span x-text="sug.name"></span>
+                    <span x-show="sug.aliasHint" class="text-[10px] text-blue-600 dark:text-[#9db7f5]" x-text="sug.aliasHint"></span>
+                  </button>
+                </template>
+              </div>
+            </div>
+
+            <div>
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">Barang (9 SKU)</label>
+              <select
+                x-model="orderForm.itemName"
+                class="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white"
+              >
+                <template x-for="opt in products" :key="'ord-sku-' + opt.name">
+                  <option :value="opt.name" x-text="opt.name"></option>
+                </template>
+              </select>
+            </div>
+
+            <template x-if="orderFormIsTelur">
+              <div>
+                <div class="mb-1 flex items-center justify-between text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                  <span>Jumlah (Rak + Butir)</span>
+                  <span class="font-mono text-blue-700 dark:text-[#9db7f5]" x-text="orderFormComputedQty + ' btr'"></span>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <input type="number" min="0" inputmode="numeric" x-model.number="orderForm.qtyRak" placeholder="Rak" class="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3 font-mono text-base font-black dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white" />
+                    <div class="mt-1 flex gap-1">
+                      <button type="button" @click="orderForm.qtyRak = (Number(orderForm.qtyRak)||0) + 1" class="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-black text-blue-800 dark:bg-[#2a3859] dark:text-[#dbe7ff]">+1 Rak</button>
+                      <button type="button" @click="orderForm.qtyRak = (Number(orderForm.qtyRak)||0) + 5" class="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-black text-blue-800 dark:bg-[#2a3859] dark:text-[#dbe7ff]">+5 Rak</button>
+                    </div>
+                  </div>
+                  <div>
+                    <input type="number" min="0" inputmode="numeric" x-model.number="orderForm.qtyButir" placeholder="Butir" class="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3 font-mono text-base font-black dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white" />
+                    <div class="mt-1 flex gap-1">
+                      <button type="button" @click="orderForm.qtyButir = (Number(orderForm.qtyButir)||0) + 10" class="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-black text-blue-800 dark:bg-[#2a3859] dark:text-[#dbe7ff]">+10</button>
+                      <button type="button" @click="orderForm.qtyButir = (Number(orderForm.qtyButir)||0) + 15" class="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-black text-blue-800 dark:bg-[#2a3859] dark:text-[#dbe7ff]">+15</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <template x-if="!orderFormIsTelur">
+              <div>
+                <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">Jumlah (Bungkus)</label>
+                <input type="number" min="0" inputmode="numeric" x-model.number="orderForm.qtyBungkus" placeholder="0" class="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3 font-mono text-base font-black dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white" />
+                <div class="mt-1 flex gap-1.5">
+                  <button type="button" @click="orderForm.qtyBungkus = (Number(orderForm.qtyBungkus)||0) + 5" class="rounded bg-emerald-100 px-2.5 py-0.5 text-[11px] font-black text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">+5</button>
+                  <button type="button" @click="orderForm.qtyBungkus = (Number(orderForm.qtyBungkus)||0) + 10" class="rounded bg-emerald-100 px-2.5 py-0.5 text-[11px] font-black text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">+10</button>
+                  <button type="button" @click="orderForm.qtyBungkus = (Number(orderForm.qtyBungkus)||0) + 20" class="rounded bg-emerald-100 px-2.5 py-0.5 text-[11px] font-black text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">+20</button>
+                </div>
+              </div>
+            </template>
+
+            <div>
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">Catatan (Opsional)</label>
+              <input type="text" x-model="orderForm.note" placeholder="Mis. Ambil jam 05.30, WA" class="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold dark:border-[#2e3242] dark:bg-[#171a24] dark:text-white" />
+            </div>
+
+            <button
+              type="button"
+              @click="saveCustomerOrder()"
+              class="min-h-[48px] w-full rounded-2xl bg-amber-400 text-sm font-black text-slate-950 shadow hover:bg-amber-300 active:scale-[0.99]"
+            >
+              ✅ Simpan Pesanan
             </button>
           </div>
         </div>

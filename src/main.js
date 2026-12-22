@@ -84,6 +84,10 @@ import {
   addManualDebt,
   deleteManualDebt,
   markManualDebtsSynced,
+  getCustomerOrders,
+  addCustomerOrder,
+  updateCustomerOrder,
+  deleteCustomerOrder,
   exportBackup,
   importBackup
 } from "./lib/db.js";
@@ -266,6 +270,19 @@ function kasirApp() {
     showManualDebtModal: false,
     showManualDebtCustomerSuggestions: false,
     manualDebtActiveInput: "qty", // "qty" | "amount"
+    customerOrders: [],
+    showOrdersModal: false,
+    showOrderCustomerSuggestions: false,
+    ordersViewTab: "open", // "open" | "done"
+    orderForm: {
+      pickupDate: shiftDateString(getTodayDateString(), 1),
+      customerName: "",
+      itemName: "Telur (S)",
+      qtyRak: 0,
+      qtyButir: 0,
+      qtyBungkus: 0,
+      note: ""
+    },
     showEditTxModal: false,
     showEditTxCustomerSuggestions: false,
     editTxActiveInput: "qty", // "qty" | "total" | "cash"
@@ -558,6 +575,7 @@ function kasirApp() {
         setoranLogs,
         pengeluaranLogs,
         manualDebts,
+        customerOrders,
         transactions
       ] = await Promise.all([
         getProducts(),
@@ -574,6 +592,7 @@ function kasirApp() {
         getSetoranLogs(),
         getPengeluaranLogs(),
         getManualDebts(),
+        getCustomerOrders(),
         getAllTransactions()
       ]);
       this.products = products.length > 0 ? products : [...DEFAULT_PRODUCTS];
@@ -592,6 +611,7 @@ function kasirApp() {
       this.setoranLogs = setoranLogs;
       this.pengeluaranLogs = pengeluaranLogs;
       this.manualDebts = manualDebts;
+      this.customerOrders = customerOrders;
       this.allTransactions = transactions;
     },
 
@@ -2527,6 +2547,177 @@ function kasirApp() {
     get manualDebtSideBottomLabel() {
       if (this.manualDebtActiveInput === "amount") return "+10rb";
       return this.manualDebtSelectedIsTelur ? "RAK" : "+5";
+    },
+
+    get openCustomerOrders() {
+      return (this.customerOrders || []).filter((o) => o && o.status !== "done");
+    },
+
+    get dueCustomerOrders() {
+      const refDate = this.stickyDate || getTodayDateString();
+      return this.openCustomerOrders.filter(
+        (o) => !o.pickup_date || o.pickup_date <= refDate
+      );
+    },
+
+    get upcomingCustomerOrders() {
+      const refDate = this.stickyDate || getTodayDateString();
+      return this.openCustomerOrders.filter(
+        (o) => o.pickup_date && o.pickup_date > refDate
+      );
+    },
+
+    get doneCustomerOrders() {
+      return (this.customerOrders || [])
+        .filter((o) => o && o.status === "done")
+        .slice(0, 20);
+    },
+
+    get orderCustomerSuggestions() {
+      return searchCustomerSuggestions(
+        this.orderForm.customerName,
+        this.customers,
+        this.aliases,
+        8,
+        this.localCustomers
+      );
+    },
+
+    get orderFormIsTelur() {
+      return isEggItemName(this.orderForm.itemName);
+    },
+
+    get orderFormComputedQty() {
+      if (this.orderFormIsTelur) {
+        return combineRakAndButir(this.orderForm.qtyRak, this.orderForm.qtyButir);
+      }
+      return Math.max(0, Math.round(Number(this.orderForm.qtyBungkus) || 0));
+    },
+
+    get orderFormEggLabel() {
+      return formatTelurPhysicalStock(this.orderFormComputedQty);
+    },
+
+    openOrdersModal() {
+      this.ordersViewTab = "open";
+      this.showOrderCustomerSuggestions = false;
+      this.orderForm = {
+        pickupDate: shiftDateString(this.stickyDate || getTodayDateString(), 1),
+        customerName: "",
+        itemName: "Telur (S)",
+        qtyRak: 0,
+        qtyButir: 0,
+        qtyBungkus: 0,
+        note: ""
+      };
+      this.showOrdersModal = true;
+    },
+
+    shiftOrderDate(delta) {
+      this.orderForm.pickupDate = shiftDateString(
+        this.orderForm.pickupDate || this.stickyDate,
+        delta
+      );
+    },
+
+    setOrderDateOffset(daysOffset) {
+      this.orderForm.pickupDate = shiftDateString(
+        getTodayDateString(),
+        daysOffset
+      );
+    },
+
+    async saveCustomerOrder() {
+      const cust = String(this.orderForm.customerName || "").trim();
+      if (!cust || cust === "-") {
+        this.showToast("Nama pelanggan wajib diisi untuk pesanan.", "warning");
+        return;
+      }
+      const itemName = String(this.orderForm.itemName || "").trim();
+      const qty = this.orderFormComputedQty;
+      if (!itemName || qty <= 0) {
+        this.showToast("Pilih item dan masukkan jumlah pesanan lebih dari 0.", "warning");
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      const order = {
+        id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        pickup_date: this.orderForm.pickupDate || getTodayDateString(),
+        customer_name: cust,
+        item_name: itemName,
+        qty,
+        unit: isEggItemName(itemName) ? "Butir" : "Bungkus",
+        note: String(this.orderForm.note || "").trim(),
+        status: "open",
+        created_at: nowIso,
+        updated_at: nowIso
+      };
+      await addCustomerOrder(order);
+      await this.loadAllFromDb();
+      this.orderForm = {
+        ...this.orderForm,
+        customerName: "",
+        qtyRak: 0,
+        qtyButir: 0,
+        qtyBungkus: 0,
+        note: ""
+      };
+      this.showToast(
+        `Pesanan ${cust} (${itemName} ${qty} ${order.unit}) disimpan untuk ${formatIndonesianFullDate(order.pickup_date)}.`,
+        "success"
+      );
+    },
+
+    async fulfillOrderToKasir(order) {
+      if (!order) return;
+      await updateCustomerOrder(order.id, { status: "done" });
+      await this.loadAllFromDb();
+      this.showOrdersModal = false;
+      this.activeScreen = "kasir";
+      this.customerName = order.customer_name;
+      this.customerLocked = true;
+      this.selectedProductName = order.item_name;
+      if (DUAL_SKU_CODES.includes(order.item_name)) {
+        this.lastDualProductName = order.item_name;
+      }
+      this.qty = Math.max(0, Math.round(Number(order.qty) || 0));
+      this.isPriceOverridden = false;
+      this.finalTotalOverride = 0;
+      this.activeInput = "qty";
+      this.syncConfirmCustomerDom();
+      this.showToast(
+        `Pesanan ${order.customer_name} (${order.item_name} ${order.qty} ${order.unit}) masuk ke Kasir.`,
+        "success"
+      );
+    },
+
+    async markOrderDone(order) {
+      if (!order) return;
+      await updateCustomerOrder(order.id, { status: "done" });
+      await this.loadAllFromDb();
+      this.showToast(`Pesanan ${order.customer_name} ditandai selesai.`, "info");
+    },
+
+    async reopenOrder(order) {
+      if (!order) return;
+      await updateCustomerOrder(order.id, { status: "open" });
+      await this.loadAllFromDb();
+      this.showToast(`Pesanan ${order.customer_name} dibuka kembali.`, "info");
+    },
+
+    removeCustomerOrder(order) {
+      if (!order) return;
+      this.openConfirmDialog({
+        title: "Hapus Pesanan Pelanggan?",
+        message: `Hapus pesanan ${order.customer_name} (${order.item_name} ${order.qty} ${order.unit})?`,
+        confirmLabel: "Ya, Hapus",
+        danger: true,
+        onConfirm: async () => {
+          await deleteCustomerOrder(order.id);
+          await this.loadAllFromDb();
+          this.showToast("Pesanan dihapus.", "info");
+        }
+      });
     },
 
     openManualDebtModal() {

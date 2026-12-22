@@ -180,6 +180,33 @@ db.version(9).stores({
   settings: "key"
 });
 
+db.version(10).stores({
+  transactions:
+    "client_tx_id, sync_status, tx_date, category, customer_name, created_at",
+  products: "name, jenis, order",
+  priceHistory: "++id, sku, tanggalBerlaku, nota",
+  priceHistoryLogs:
+    "client_price_id, sync_status, tanggalBerlaku, sku, created_at",
+  customers: "name",
+  customerProfiles: "nama, statusLoyalitas, totalOmzet",
+  topThr: "rank, nama",
+  localCustomers: "id, nama",
+  aliases: "++id, lama, resmi",
+  debts: "++id, nama, jenis",
+  manualDebts:
+    "client_debt_id, sync_status, debt_date, customer_name, created_at",
+  customerOrders: "id, status, pickup_date, customer_name, created_at",
+  stocks: "name, jenis, order",
+  stockLogs:
+    "client_stock_id, sync_status, stock_date, item_name, status, created_at",
+  setoranLogs:
+    "client_setor_id, sync_status, setor_date, supplier_name, created_at",
+  pengeluaranLogs:
+    "client_tx_id, sync_status, expense_date, category, payment_method, created_at",
+  dailyOpenings: "date",
+  settings: "key"
+});
+
 function toPlainData(val) {
   if (val === undefined || val === null) return val;
   return JSON.parse(JSON.stringify(val));
@@ -905,6 +932,37 @@ export async function markManualDebtsSynced(
   return count;
 }
 
+export async function getCustomerOrders() {
+  const rows = await db.customerOrders.toArray();
+  return rows.sort((a, b) =>
+    String(a.pickup_date || "").localeCompare(String(b.pickup_date || "")) ||
+    String(b.created_at || "").localeCompare(String(a.created_at || ""))
+  );
+}
+
+export async function addCustomerOrder(order) {
+  const clean = toPlainData(order);
+  await db.customerOrders.put(clean);
+  return clean;
+}
+
+export async function updateCustomerOrder(id, patch) {
+  const existing = await db.customerOrders.get(id);
+  if (!existing) return null;
+  const next = toPlainData({
+    ...existing,
+    ...patch,
+    id,
+    updated_at: new Date().toISOString()
+  });
+  await db.customerOrders.put(next);
+  return next;
+}
+
+export async function deleteCustomerOrder(id) {
+  await db.customerOrders.delete(id);
+}
+
 export async function getSettings() {
   const rows = await db.settings.toArray();
   const merged = { ...DEFAULT_SETTINGS };
@@ -939,6 +997,7 @@ export async function exportBackup({ includeSecret = false } = {}) {
     stockLogs,
     setoranLogs,
     pengeluaranLogs,
+    customerOrders,
     dailyOpenings,
     settings
   ] = await Promise.all([
@@ -956,6 +1015,7 @@ export async function exportBackup({ includeSecret = false } = {}) {
     db.stockLogs.toArray(),
     db.setoranLogs.toArray(),
     db.pengeluaranLogs.toArray(),
+    db.customerOrders.toArray(),
     db.dailyOpenings.toArray(),
     getSettings()
   ]);
@@ -983,6 +1043,7 @@ export async function exportBackup({ includeSecret = false } = {}) {
     stockLogs,
     setoranLogs,
     pengeluaranLogs,
+    customerOrders,
     dailyOpenings,
     settings: safeSettings
   };
@@ -1140,6 +1201,9 @@ export async function importBackup(backupData) {
   }
   if (Array.isArray(backupData.dailyOpenings) && backupData.dailyOpenings.length > 0) {
     await db.dailyOpenings.bulkPut(backupData.dailyOpenings);
+  }
+  if (Array.isArray(backupData.customerOrders) && backupData.customerOrders.length > 0) {
+    await db.customerOrders.bulkPut(toPlainData(backupData.customerOrders));
   }
 
   if (backupData.settings && typeof backupData.settings === "object") {
