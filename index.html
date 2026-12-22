@@ -434,25 +434,6 @@
     <main
       class="mx-auto flex w-full max-w-[1600px] flex-1 flex-col p-2.5 lg:h-[calc(100dvh-134px)] lg:min-h-0 lg:overflow-hidden lg:p-3"
     >
-      <!-- Banner Edit Merah Lebih Besar & Mencolok -->
-      <div
-        x-show="editingTxId !== null"
-        x-cloak
-        class="mb-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-red-800 bg-red-600 px-4 py-2.5 text-sm font-black text-white shadow-lg dark:border-red-400 dark:bg-red-700"
-      >
-        <div class="flex items-center gap-2">
-          <span class="text-base">✏️</span>
-          <span>MODE EDIT TRANSAKSI (1 ITEM) — Ubah barang, jumlah, atau tanggal lalu tekan ENTER.</span>
-        </div>
-        <button
-          type="button"
-          @click="cancelEdit()"
-          class="min-h-[40px] rounded-xl bg-white px-4 text-sm font-black text-red-700 shadow hover:bg-red-50 active:scale-95"
-        >
-          ✕ Batal Edit
-        </button>
-      </div>
-
       <div class="grid flex-1 grid-cols-1 gap-3 lg:h-full lg:min-h-0 lg:grid-cols-12">
         <!-- KOLOM KIRI: Identitas Pembeli di ATAS + 8 Tombol SKU + Daftar Belanjaan + 5 Baris Status (tinggi terkunci) -->
         <section class="flex flex-col gap-2 lg:col-span-5 lg:h-full lg:min-h-0 lg:overflow-hidden">
@@ -494,54 +475,6 @@
                 title="Tanpa Nama (-)"
               >
                 (-)
-              </button>
-            </div>
-          </div>
-
-          <!-- Pengatur Tanggal Edit (Di bawah Identitas Pembeli, hanya saat Mode Edit) -->
-          <div
-            x-show="editingTxId !== null"
-            x-cloak
-            class="flex shrink-0 items-center justify-between gap-2 rounded-2xl border-2 border-red-400 bg-red-50 px-3 py-1.5 dark:border-red-500/70 dark:bg-red-950/35"
-          >
-            <span class="text-[11px] font-black uppercase text-red-800 dark:text-red-300">Tanggal Edit:</span>
-            <div class="flex flex-1 items-center justify-end gap-1">
-              <button
-                type="button"
-                @click="shiftEditDate(-1)"
-                class="min-h-[34px] rounded-lg border border-red-300 bg-white px-2 text-xs font-black text-red-800 hover:bg-red-100 dark:border-red-500/40 dark:bg-[#1a1d28] dark:text-red-200"
-              >
-                -1h
-              </button>
-              <div class="relative flex min-h-[34px] items-center rounded-lg border border-red-300 bg-white px-2.5 text-xs font-extrabold text-slate-900 dark:border-red-500/40 dark:bg-[#11131a] dark:text-white">
-                <span class="pointer-events-none whitespace-nowrap" x-text="formatIndonesianFullDate(editTxDate)"></span>
-                <span class="pointer-events-none ml-1 text-[11px]">📅</span>
-                <input
-                  type="date"
-                  x-model="editTxDate"
-                  aria-label="Ubah tanggal transaksi"
-                  class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                />
-              </div>
-              <button
-                type="button"
-                @click="shiftEditDate(1)"
-                class="min-h-[34px] rounded-lg border border-red-300 bg-white px-2 text-xs font-black text-red-800 hover:bg-red-100 dark:border-red-500/40 dark:bg-[#1a1d28] dark:text-red-200"
-              >
-                +1h
-              </button>
-              <button
-                type="button"
-                @click="setEditDateToday()"
-                title="Kembali ke Hari Ini"
-                aria-label="Kembali ke Hari Ini"
-                class="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-red-300 bg-white text-red-700 hover:bg-red-100 dark:border-red-500/40 dark:bg-[#1a1d28] dark:text-red-300"
-              >
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                  <rect x="3" y="4" width="18" height="18" rx="3"/>
-                  <path stroke-linecap="round" d="M16 2v4M8 2v4M3 10h18"/>
-                  <circle cx="12" cy="15.5" r="2.2" fill="currentColor" stroke="none"/>
-                </svg>
               </button>
             </div>
           </div>
@@ -4129,6 +4062,295 @@
           >
             <span x-text="editingTxId ? '💾 Update Transaksi' : '✅ Simpan Transaksi'"></span>
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL EDIT TRANSAKSI PENJUALAN (RIWAYAT + KALKULATOR MINI) ==================== -->
+    <div
+      x-show="showEditTxModal"
+      x-cloak
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 dark:bg-black/75"
+    >
+      <div
+        @click.outside="closeEditTxModal()"
+        class="max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-slate-300 bg-white p-5 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
+      >
+        <div class="mb-3 flex items-start justify-between gap-2 border-b border-slate-200 pb-2.5 dark:border-[#2a2e3e]">
+          <div>
+            <h3 class="text-lg font-black text-slate-900 dark:text-white">✏️ Edit Transaksi</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              Ubah tanggal, pelanggan, item, jumlah, total, atau pembayaran langsung di sini.
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="closeEditTxModal()"
+            class="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 text-sm font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-12">
+          <!-- Kolom Kiri -->
+          <div class="space-y-3 md:col-span-7">
+            <!-- Tanggal -->
+            <div>
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                Tanggal Transaksi
+              </label>
+              <div class="flex items-center gap-1.5">
+                <button type="button" @click="shiftEditTxDate(-1)" class="min-h-[38px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-800 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200">-1h</button>
+                <div class="relative flex min-h-[38px] flex-1 items-center justify-center rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-bold text-slate-900 dark:border-[#32374a] dark:bg-[#11131a] dark:text-white">
+                  <span class="pointer-events-none whitespace-nowrap" x-text="formatIndonesianFullDate(editTxForm.txDate)"></span>
+                  <span class="pointer-events-none ml-1.5 text-[11px]">📅</span>
+                  <input type="date" x-model="editTxForm.txDate" aria-label="Pilih tanggal edit transaksi" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+                </div>
+                <button type="button" @click="shiftEditTxDate(1)" class="min-h-[38px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-800 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200">+1h</button>
+                <button type="button" @click="setEditTxDateToday()" class="min-h-[38px] rounded-xl border border-blue-300 bg-blue-50 px-3 text-xs font-bold text-blue-800 dark:border-[#324a7d] dark:bg-[#1d2538] dark:text-[#b8ccf8]">Hari Ini</button>
+              </div>
+            </div>
+
+            <!-- Pelanggan -->
+            <div class="relative">
+              <div class="mb-1 flex items-center justify-between">
+                <label class="text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                  Pelanggan
+                </label>
+                <button
+                  type="button"
+                  @click="editTxForm.customerName = ''; showEditTxCustomerSuggestions = false"
+                  class="rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-[#212534] dark:text-slate-300"
+                >
+                  Tanpa Nama (-)
+                </button>
+              </div>
+              <div class="relative">
+                <input
+                  type="text"
+                  x-model="editTxForm.customerName"
+                  @focus="showEditTxCustomerSuggestions = true"
+                  @input="showEditTxCustomerSuggestions = true"
+                  @keydown.escape.stop="showEditTxCustomerSuggestions = false"
+                  placeholder="Kosongkan untuk Tanpa Nama (-)"
+                  class="min-h-[42px] w-full rounded-xl border border-slate-300 bg-slate-50 pl-3.5 pr-10 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+                />
+                <button
+                  type="button"
+                  x-show="editTxForm.customerName && editTxForm.customerName.length > 0"
+                  x-cloak
+                  @click="editTxForm.customerName = ''; showEditTxCustomerSuggestions = true"
+                  class="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg bg-slate-200 text-xs font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
+                >
+                  ✕
+                </button>
+              </div>
+              <div
+                x-show="showEditTxCustomerSuggestions && editTxCustomerSuggestions.length > 0"
+                x-cloak
+                @click.outside="showEditTxCustomerSuggestions = false"
+                class="absolute left-0 right-0 top-full z-30 mt-1 max-h-40 overflow-y-auto rounded-xl border border-slate-300 bg-white shadow-2xl dark:border-[#363c52] dark:bg-[#1a1d2a]"
+              >
+                <template x-for="sug in editTxCustomerSuggestions" :key="'etx-sug-' + sug.name">
+                  <button
+                    type="button"
+                    @click="editTxForm.customerName = sug.name; showEditTxCustomerSuggestions = false"
+                    class="flex min-h-[38px] w-full items-center justify-between border-b border-slate-100 px-3 py-1.5 text-left text-xs font-extrabold text-slate-900 hover:bg-blue-50 dark:border-[#252938] dark:text-white dark:hover:bg-[#252b40]"
+                  >
+                    <span x-text="sug.name"></span>
+                    <span x-show="sug.aliasHint" class="text-[10px] text-blue-600 dark:text-[#9db7f5]" x-text="sug.aliasHint"></span>
+                  </button>
+                </template>
+              </div>
+            </div>
+
+            <!-- Item & Jumlah -->
+            <div>
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                Item &amp; Jumlah
+              </label>
+              <div class="grid grid-cols-12 gap-2">
+                <div class="col-span-7">
+                  <select
+                    x-model="editTxForm.itemName"
+                    @change="onEditTxItemChange()"
+                    class="min-h-[44px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+                  >
+                    <template x-for="opt in editTxItemOptions" :key="'etx-item-' + opt.name">
+                      <option :value="opt.name" x-text="opt.name"></option>
+                    </template>
+                  </select>
+                </div>
+                <div class="col-span-5">
+                  <div
+                    @click="editTxActiveInput = 'qty'"
+                    class="flex min-h-[44px] cursor-pointer items-center justify-between rounded-xl px-2.5 transition"
+                    :class="
+                      editTxActiveInput === 'qty'
+                        ? 'border-2 border-blue-600 bg-blue-50/70 dark:border-[#93b4f6] dark:bg-[#1b2234]'
+                        : 'border border-slate-300 bg-slate-50 dark:border-[#2e3242] dark:bg-[#11131a]'
+                    "
+                  >
+                    <span class="font-mono text-lg font-black text-slate-900 dark:text-white" x-text="editTxForm.qty || 0"></span>
+                    <span class="text-[11px] font-bold text-slate-500 dark:text-slate-400" x-text="editTxSelectedIsTelur ? 'btr' : 'bks'"></span>
+                  </div>
+                </div>
+              </div>
+              <div x-show="editTxEggConversion" class="mt-0.5 text-[11px] font-bold text-blue-700 dark:text-[#9db7f5]" x-text="editTxEggConversion"></div>
+            </div>
+
+            <!-- Total & Bayar -->
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <div class="mb-1 flex items-center justify-between">
+                  <label class="text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300">Total Harga</label>
+                  <button
+                    type="button"
+                    x-show="editTxForm.priceTouched"
+                    @click="editTxForm.priceTouched = false; editTxForm.finalTotal = editTxSuggestedTotal"
+                    class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800"
+                  >
+                    Reset
+                  </button>
+                </div>
+                <div
+                  @click="editTxActiveInput = 'total'"
+                  class="flex min-h-[46px] cursor-pointer items-center justify-between rounded-xl px-3 transition"
+                  :class="
+                    editTxActiveInput === 'total'
+                      ? 'border-2 border-blue-600 bg-blue-50/70 dark:border-[#93b4f6] dark:bg-[#1b2234]'
+                      : 'border border-slate-300 bg-slate-50 dark:border-[#2e3242] dark:bg-[#11131a]'
+                  "
+                >
+                  <span class="font-mono text-xs font-bold text-slate-500">Rp</span>
+                  <span class="font-mono text-base font-black text-blue-700 dark:text-[#9db7f5]" x-text="editTxEffectiveFinalTotal.toLocaleString('id-ID')"></span>
+                </div>
+              </div>
+
+              <div>
+                <div class="mb-1 flex items-center justify-between">
+                  <label class="text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300">Bayar / Tunai</label>
+                  <span
+                    x-show="editTxRemainingDebt > 0"
+                    class="font-mono text-[10px] font-black text-rose-600 dark:text-[#e57373]"
+                    x-text="'Utang ' + formatRupiah(editTxRemainingDebt)"
+                  ></span>
+                  <span
+                    x-show="editTxChangeAmount > 0"
+                    class="font-mono text-[10px] font-black text-emerald-700 dark:text-emerald-400"
+                    x-text="'Kembali ' + formatRupiah(editTxChangeAmount)"
+                  ></span>
+                </div>
+                <div
+                  @click="editTxActiveInput = 'cash'; editTxForm.isPendingPayment = false"
+                  class="flex min-h-[46px] cursor-pointer items-center justify-between rounded-xl px-3 transition"
+                  :class="
+                    editTxActiveInput === 'cash'
+                      ? 'border-2 border-blue-600 bg-blue-50/70 dark:border-[#93b4f6] dark:bg-[#1b2234]'
+                      : 'border border-slate-300 bg-slate-50 dark:border-[#2e3242] dark:bg-[#11131a]'
+                  "
+                >
+                  <span class="font-mono text-xs font-bold text-slate-500">Rp</span>
+                  <span
+                    class="font-mono text-base font-black text-slate-900 dark:text-white"
+                    x-text="editTxForm.isPendingPayment ? 'Pending' : editTxEffectivePaidAmount.toLocaleString('id-ID')"
+                  ></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Metode Bayar & Pending Bayar -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex gap-1.5">
+                <template x-for="m in paymentMethods" :key="'etx-m-' + m">
+                  <button
+                    type="button"
+                    @click="editTxForm.paymentMethod = m"
+                    class="min-h-[36px] rounded-xl border px-3 text-xs font-extrabold transition"
+                    :class="
+                      editTxForm.paymentMethod === m
+                        ? 'border-blue-600 bg-blue-600 text-white dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]'
+                        : 'border-slate-300 bg-slate-50 text-slate-700 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-300'
+                    "
+                    x-text="m"
+                  ></button>
+                </template>
+              </div>
+              <button
+                type="button"
+                @click="editTxForm.isPendingPayment = !editTxForm.isPendingPayment"
+                class="min-h-[36px] rounded-xl border px-3 text-xs font-extrabold transition"
+                :class="
+                  editTxForm.isPendingPayment
+                    ? 'border-amber-500 bg-amber-400 text-slate-950'
+                    : 'border-slate-300 bg-slate-50 text-slate-700 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-300'
+                "
+              >
+                ⏳ Pending Bayar
+              </button>
+            </div>
+          </div>
+
+          <!-- Kolom Kanan: Kalkulator Mini -->
+          <div class="flex flex-col gap-2 md:col-span-5">
+            <div class="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 text-[11px] font-extrabold dark:border-[#2a2e3e] dark:bg-[#11131a]">
+              <button
+                type="button"
+                @click="editTxActiveInput = 'qty'"
+                class="rounded-lg py-1 transition"
+                :class="editTxActiveInput === 'qty' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-600 dark:text-slate-400'"
+              >
+                Jumlah
+              </button>
+              <button
+                type="button"
+                @click="editTxActiveInput = 'total'"
+                class="rounded-lg py-1 transition"
+                :class="editTxActiveInput === 'total' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-600 dark:text-slate-400'"
+              >
+                Total
+              </button>
+              <button
+                type="button"
+                @click="editTxActiveInput = 'cash'; editTxForm.isPendingPayment = false"
+                class="rounded-lg py-1 transition"
+                :class="editTxActiveInput === 'cash' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-600 dark:text-slate-400'"
+              >
+                Bayar
+              </button>
+            </div>
+
+            <div class="grid flex-1 grid-cols-4 grid-rows-4 gap-1.5">
+              <button type="button" @click="editTxPressDigit('7')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">7</button>
+              <button type="button" @click="editTxPressDigit('8')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">8</button>
+              <button type="button" @click="editTxPressDigit('9')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">9</button>
+              <button type="button" @click="editTxPressBackspace()" aria-label="Hapus digit" class="flex min-h-[48px] items-center justify-center rounded-xl bg-slate-500 text-sm font-black text-white active:scale-95 dark:bg-[#475166]">⌫</button>
+
+              <button type="button" @click="editTxPressDigit('4')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">4</button>
+              <button type="button" @click="editTxPressDigit('5')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">5</button>
+              <button type="button" @click="editTxPressDigit('6')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">6</button>
+              <button type="button" @click="editTxPressCE()" class="min-h-[48px] rounded-xl bg-red-600 text-sm font-black text-white active:scale-95 dark:bg-[#992622]">CE</button>
+
+              <button type="button" @click="editTxPressDigit('1')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">1</button>
+              <button type="button" @click="editTxPressDigit('2')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">2</button>
+              <button type="button" @click="editTxPressDigit('3')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">3</button>
+              <button type="button" @click="editTxPressSideTop()" class="min-h-[48px] rounded-xl bg-indigo-700 px-1 text-[11px] font-black text-white active:scale-95 dark:bg-[#324a7d]" x-text="editTxSideTopLabel"></button>
+
+              <button type="button" @click="editTxPressDigit('00')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-base font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">00</button>
+              <button type="button" @click="editTxPressDigit('0')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-lg font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">0</button>
+              <button type="button" @click="editTxPressDigit('000')" class="min-h-[48px] rounded-xl border border-slate-300 bg-white text-sm font-extrabold text-slate-900 shadow-sm active:scale-95 dark:border-[#2d3142] dark:bg-[#1d202b] dark:text-white">000</button>
+              <button type="button" @click="editTxPressSideBottom()" class="min-h-[48px] rounded-xl bg-indigo-700 px-1 text-[11px] font-black text-white active:scale-95 dark:bg-[#324a7d]" x-text="editTxSideBottomLabel"></button>
+            </div>
+
+            <button
+              type="button"
+              @click="saveEditTxModal()"
+              class="min-h-[52px] w-full rounded-2xl bg-blue-600 text-sm font-black text-white shadow-lg hover:bg-blue-700 active:scale-[0.99] dark:bg-[#b8ccf8] dark:text-[#172554]"
+            >
+              💾 Simpan Perubahan
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -216,6 +216,7 @@ function kasirApp() {
     isPriceOverridden: false,
     finalTotalOverride: 0,
     totalInputFresh: false,
+    totalEditBuffer: "",
     cashTouched: false,
     cashInput: 0,
     cashInputFresh: false,
@@ -263,6 +264,22 @@ function kasirApp() {
     showManualDebtModal: false,
     showManualDebtCustomerSuggestions: false,
     manualDebtActiveInput: "qty", // "qty" | "amount"
+    showEditTxModal: false,
+    showEditTxCustomerSuggestions: false,
+    editTxActiveInput: "qty", // "qty" | "total" | "cash"
+    editTxForm: {
+      clientTxId: null,
+      txDate: getTodayDateString(),
+      customerName: "",
+      itemName: "Telur (K)",
+      qty: 0,
+      finalTotal: 0,
+      priceTouched: false,
+      paidAmount: 0,
+      cashTouched: false,
+      paymentMethod: "Tunai",
+      isPendingPayment: false
+    },
     manualDebtForm: {
       debtDate: getTodayDateString(),
       customerName: "",
@@ -1540,6 +1557,7 @@ function kasirApp() {
         this.isPriceOverridden = false;
         this.finalTotalOverride = 0;
         this.totalInputFresh = false;
+        this.totalEditBuffer = "";
         this.activeInput = "qty";
         return;
       }
@@ -1591,6 +1609,7 @@ function kasirApp() {
         this.isPriceOverridden = false;
         this.finalTotalOverride = 0;
         this.totalInputFresh = false;
+        this.totalEditBuffer = "";
       } else {
         this.cartItems = this.cartItems.filter((c) => c.productName !== productName);
       }
@@ -1606,6 +1625,7 @@ function kasirApp() {
       this.isPriceOverridden = false;
       this.finalTotalOverride = 0;
       this.totalInputFresh = false;
+      this.totalEditBuffer = "";
       this.cashTouched = false;
       this.cashInput = 0;
       this.cashInputFresh = false;
@@ -1620,6 +1640,7 @@ function kasirApp() {
       this.activeInput = target;
       if (target === "total") {
         this.totalInputFresh = true;
+        this.totalEditBuffer = "";
       } else if (target === "cash") {
         this.cashInputFresh = true;
       }
@@ -1658,10 +1679,16 @@ function kasirApp() {
 
       if (this.activeInput === "total") {
         const curGrand = this.basketTotals.finalTotal;
-        const baseStr =
-          this.totalInputFresh || curGrand === 0 ? "" : String(curGrand);
+        const baseStr = this.totalInputFresh
+          ? ""
+          : this.totalEditBuffer !== ""
+            ? this.totalEditBuffer
+            : curGrand === 0
+              ? ""
+              : String(curGrand);
         const nextStr = baseStr + digitStr;
         if (nextStr.length > 9) return;
+        this.totalEditBuffer = nextStr;
         this.totalInputFresh = false;
         this.applyGrandTotalOverride(parseInt(nextStr, 10) || 0);
         return;
@@ -1715,11 +1742,12 @@ function kasirApp() {
 
       if (this.activeInput === "total") {
         const curGrand = this.basketTotals.finalTotal;
+        const str =
+          this.totalEditBuffer !== "" ? this.totalEditBuffer : String(curGrand);
         this.totalInputFresh = false;
-        const str = String(curGrand);
-        const nextGrand =
-          str.length <= 1 ? 0 : parseInt(str.slice(0, -1), 10) || 0;
-        this.applyGrandTotalOverride(nextGrand);
+        const nextStr = str.length <= 1 ? "" : str.slice(0, -1);
+        this.totalEditBuffer = nextStr;
+        this.applyGrandTotalOverride(parseInt(nextStr, 10) || 0);
         return;
       }
 
@@ -1830,7 +1858,9 @@ function kasirApp() {
     },
 
     adjustTotalQuick(delta) {
-      this.applyGrandTotalOverride(this.basketTotals.finalTotal + delta);
+      const next = Math.max(0, this.basketTotals.finalTotal + delta);
+      this.totalEditBuffer = String(next);
+      this.applyGrandTotalOverride(next);
       this.totalInputFresh = false;
     },
 
@@ -1843,6 +1873,7 @@ function kasirApp() {
         finalTotalOverride: 0
       }));
       this.totalInputFresh = false;
+      this.totalEditBuffer = "";
     },
 
     syncConfirmCustomerDom() {
@@ -1912,6 +1943,7 @@ function kasirApp() {
       this.isPriceOverridden = false;
       this.finalTotalOverride = 0;
       this.totalInputFresh = false;
+      this.totalEditBuffer = "";
       this.cashTouched = false;
       this.cashInput = 0;
       this.cashInputFresh = false;
@@ -2711,6 +2743,89 @@ function kasirApp() {
       this.confirmDialog.onConfirm = null;
     },
 
+    get editTxItemOptions() {
+      const targetDate = this.editTxForm.txDate || this.stickyDate;
+      return resolveProductsForDate(
+        targetDate,
+        this.priceHistory,
+        this.products
+      );
+    },
+
+    get editTxSelectedProduct() {
+      const sku = String(this.editTxForm.itemName || "").trim();
+      return (
+        this.editTxItemOptions.find((p) => p.name === sku) ||
+        DEFAULT_PRODUCTS.find((p) => p.name === sku) ||
+        this.editTxItemOptions[0]
+      );
+    },
+
+    get editTxSelectedIsTelur() {
+      return isEggItemName(this.editTxForm.itemName);
+    },
+
+    get editTxEggConversion() {
+      if (!this.editTxSelectedIsTelur) return "";
+      const q = Math.max(0, Math.round(Number(this.editTxForm.qty) || 0));
+      return q > 0 ? formatTelurPhysicalStock(q) : "";
+    },
+
+    get editTxSuggestedTotal() {
+      const prod = this.editTxSelectedProduct;
+      const q = Math.max(0, Math.round(Number(this.editTxForm.qty) || 0));
+      if (!prod || q <= 0) return 0;
+      return Math.round(Number(calculatePricing(prod, q).suggestedTotal) || 0);
+    },
+
+    get editTxEffectiveFinalTotal() {
+      return this.editTxForm.priceTouched
+        ? Math.max(0, Math.round(Number(this.editTxForm.finalTotal) || 0))
+        : this.editTxSuggestedTotal;
+    },
+
+    get editTxEffectivePaidAmount() {
+      if (this.editTxForm.isPendingPayment) return 0;
+      if (!this.editTxForm.cashTouched) return this.editTxEffectiveFinalTotal;
+      return Math.max(0, Math.round(Number(this.editTxForm.paidAmount) || 0));
+    },
+
+    get editTxRemainingDebt() {
+      if (this.editTxForm.isPendingPayment) return 0;
+      return Math.max(0, this.editTxEffectiveFinalTotal - this.editTxEffectivePaidAmount);
+    },
+
+    get editTxChangeAmount() {
+      if (this.editTxForm.isPendingPayment) return 0;
+      return Math.max(0, this.editTxEffectivePaidAmount - this.editTxEffectiveFinalTotal);
+    },
+
+    get editTxCustomerSuggestions() {
+      return searchCustomerSuggestions(
+        this.editTxForm.customerName,
+        this.customers,
+        this.aliases,
+        8,
+        this.localCustomers
+      );
+    },
+
+    get editTxSideTopLabel() {
+      if (this.editTxActiveInput === "qty") {
+        return this.editTxSelectedIsTelur ? "½ RAK" : "+5";
+      }
+      if (this.editTxActiveInput === "total") return "-500";
+      return "UTANG 0";
+    },
+
+    get editTxSideBottomLabel() {
+      if (this.editTxActiveInput === "qty") {
+        return this.editTxSelectedIsTelur ? "RAK" : "+10";
+      }
+      if (this.editTxActiveInput === "total") return "+500";
+      return "PAS";
+    },
+
     editPendingTransaction(tx) {
       if (!tx) return;
       this.editingTxId = tx.client_tx_id;
@@ -2726,29 +2841,172 @@ function kasirApp() {
         return;
       }
 
-      this.activeScreen = "kasir";
-      this.cartItems = [];
-      this.selectedProductName = tx.item_name;
-      if (DUAL_SKU_CODES.includes(tx.item_name)) {
-        this.lastDualProductName = tx.item_name;
-      }
-      this.qty = Number(tx.qty) || 0;
       const isOverridden =
         Number(tx.final_total) !== Number(tx.suggested_total);
-      this.isPriceOverridden = isOverridden;
-      this.finalTotalOverride = isOverridden ? Number(tx.final_total) || 0 : 0;
       const isPendingPay = tx.payment_status === "pending_payment";
-      this.cashTouched = !isPendingPay;
-      this.cashInput = isPendingPay ? 0 : Number(tx.paid_amount) || 0;
-      this.paymentMethod = tx.payment_method || "Tunai";
-      this.customerName =
-        !tx.customer_name || tx.customer_name === "-"
-          ? ""
-          : String(tx.customer_name).trim();
-      this.customerLocked = false;
-      this.activeInput = "qty";
-      this.syncConfirmCustomerDom();
-      this.showToast("Mode Edit aktif (1 item). Ubah lalu tekan ENTER.", "info");
+      this.editTxActiveInput = "qty";
+      this.showEditTxCustomerSuggestions = false;
+      this.editTxForm = {
+        clientTxId: tx.client_tx_id,
+        txDate: tx.tx_date || this.stickyDate,
+        customerName:
+          !tx.customer_name || tx.customer_name === "-"
+            ? ""
+            : String(tx.customer_name).trim(),
+        itemName: tx.item_name || "Telur (K)",
+        qty: Math.max(0, Math.round(Number(tx.qty) || 0)),
+        finalTotal: Number(tx.final_total) || 0,
+        priceTouched: isOverridden,
+        paidAmount: isPendingPay ? 0 : Number(tx.paid_amount) || 0,
+        cashTouched: !isPendingPay && Number(tx.paid_amount) !== Number(tx.final_total),
+        paymentMethod: tx.payment_method || "Tunai",
+        isPendingPayment: isPendingPay
+      };
+      this.showEditTxModal = true;
+    },
+
+    closeEditTxModal() {
+      this.showEditTxModal = false;
+      this.editingTxId = null;
+      this.editingTxCategory = null;
+      this.showEditTxCustomerSuggestions = false;
+    },
+
+    shiftEditTxDate(delta) {
+      this.editTxForm.txDate = shiftDateString(
+        this.editTxForm.txDate || this.stickyDate,
+        delta
+      );
+    },
+
+    setEditTxDateToday() {
+      this.editTxForm.txDate = getTodayDateString();
+    },
+
+    onEditTxItemChange() {
+      this.editTxForm.priceTouched = false;
+      this.editTxActiveInput = "qty";
+    },
+
+    editTxPressDigit(d) {
+      if (this.editTxActiveInput === "qty") {
+        const cur = Math.max(0, Math.round(Number(this.editTxForm.qty) || 0));
+        const nextStr = (cur === 0 ? "" : String(cur)) + String(d);
+        this.editTxForm.qty = Math.min(99999, Number(nextStr) || 0);
+        this.editTxForm.priceTouched = false;
+      } else if (this.editTxActiveInput === "total") {
+        const cur = this.editTxForm.priceTouched
+          ? Math.max(0, Math.round(Number(this.editTxForm.finalTotal) || 0))
+          : 0;
+        const nextStr = (cur === 0 ? "" : String(cur)) + String(d);
+        this.editTxForm.priceTouched = true;
+        this.editTxForm.finalTotal = Math.min(99999999, Number(nextStr) || 0);
+      } else {
+        const cur = this.editTxForm.cashTouched
+          ? Math.max(0, Math.round(Number(this.editTxForm.paidAmount) || 0))
+          : 0;
+        const nextStr = (cur === 0 ? "" : String(cur)) + String(d);
+        this.editTxForm.cashTouched = true;
+        this.editTxForm.isPendingPayment = false;
+        this.editTxForm.paidAmount = Math.min(99999999, Number(nextStr) || 0);
+      }
+    },
+
+    editTxPressBackspace() {
+      if (this.editTxActiveInput === "qty") {
+        const s = String(Math.max(0, Math.round(Number(this.editTxForm.qty) || 0)));
+        this.editTxForm.qty = s.length <= 1 ? 0 : Number(s.slice(0, -1)) || 0;
+        this.editTxForm.priceTouched = false;
+      } else if (this.editTxActiveInput === "total") {
+        const s = String(this.editTxEffectiveFinalTotal);
+        this.editTxForm.priceTouched = true;
+        this.editTxForm.finalTotal = s.length <= 1 ? 0 : Number(s.slice(0, -1)) || 0;
+      } else {
+        const s = String(this.editTxEffectivePaidAmount);
+        this.editTxForm.cashTouched = true;
+        this.editTxForm.paidAmount = s.length <= 1 ? 0 : Number(s.slice(0, -1)) || 0;
+      }
+    },
+
+    editTxPressCE() {
+      if (this.editTxActiveInput === "qty") {
+        this.editTxForm.qty = 0;
+        this.editTxForm.priceTouched = false;
+      } else if (this.editTxActiveInput === "total") {
+        this.editTxForm.priceTouched = false;
+        this.editTxForm.finalTotal = this.editTxSuggestedTotal;
+      } else {
+        this.editTxForm.cashTouched = true;
+        this.editTxForm.paidAmount = 0;
+      }
+    },
+
+    editTxPressSideTop() {
+      if (this.editTxActiveInput === "qty") {
+        this.editTxForm.qty =
+          (Math.max(0, Math.round(Number(this.editTxForm.qty) || 0))) +
+          (this.editTxSelectedIsTelur ? 15 : 5);
+        this.editTxForm.priceTouched = false;
+      } else if (this.editTxActiveInput === "total") {
+        this.editTxForm.priceTouched = true;
+        this.editTxForm.finalTotal = Math.max(0, this.editTxEffectiveFinalTotal - 500);
+      } else {
+        this.editTxForm.cashTouched = true;
+        this.editTxForm.isPendingPayment = false;
+        this.editTxForm.paidAmount = 0;
+      }
+    },
+
+    editTxPressSideBottom() {
+      if (this.editTxActiveInput === "qty") {
+        this.editTxForm.qty =
+          (Math.max(0, Math.round(Number(this.editTxForm.qty) || 0))) +
+          (this.editTxSelectedIsTelur ? 30 : 10);
+        this.editTxForm.priceTouched = false;
+      } else if (this.editTxActiveInput === "total") {
+        this.editTxForm.priceTouched = true;
+        this.editTxForm.finalTotal = this.editTxEffectiveFinalTotal + 500;
+      } else {
+        this.editTxForm.cashTouched = false;
+        this.editTxForm.isPendingPayment = false;
+        this.editTxForm.paidAmount = this.editTxEffectiveFinalTotal;
+      }
+    },
+
+    async saveEditTxModal() {
+      try {
+        const f = this.editTxForm;
+        const prod = this.editTxSelectedProduct;
+        const qty = Math.max(0, Math.round(Number(f.qty) || 0));
+        if (!prod || qty <= 0) {
+          this.showToast("Jumlah barang harus lebih dari 0.", "warning");
+          return;
+        }
+        const finalTotal = this.editTxEffectiveFinalTotal;
+        const paidAmount = this.editTxEffectivePaidAmount;
+        const updatedTx = buildSaleTransaction({
+          clientTxId: f.clientTxId,
+          txDate: f.txDate || this.stickyDate,
+          customerName: f.customerName || "-",
+          product: prod,
+          qty,
+          customFinalTotal: f.priceTouched ? finalTotal : null,
+          paidAmount,
+          paymentMethod: f.paymentMethod || "Tunai",
+          paymentStatus: f.isPendingPayment ? "pending_payment" : "settled"
+        });
+        await updateTransaction(f.clientTxId, updatedTx);
+        await this.loadAllFromDb();
+        this.closeEditTxModal();
+        this.showToast(
+          f.isPendingPayment
+            ? "⏳ Transaksi diperbarui sebagai Pending Pembayaran."
+            : "Transaksi berhasil diperbarui.",
+          f.isPendingPayment ? "warning" : "success"
+        );
+      } catch (err) {
+        this.showToast(err.message || "Gagal memperbarui transaksi.", "error");
+      }
     },
 
     cancelEdit() {
