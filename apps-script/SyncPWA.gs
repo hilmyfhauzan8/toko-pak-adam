@@ -9,7 +9,7 @@
  * CARA MENGGABUNGKAN DENGAN SCRIPT UTAMA (apps-script/Code.gs):
  * 1. Buka Google Sheets "TOKO PAK ADAM" -> Extensions -> Apps Script.
  * 2. Pada file "Code.gs", paste isi terbaru dari apps-script/Code.gs
- *    (sudah memakai handleTelegramWebhook_(e) dan REF_RANGE B3:F11).
+ *    (Bot Telegram @MaadaBot; input operasional 100% lewat PWA).
  * 3. Pada file "SyncPWA.gs" (atau tanda + -> Script -> beri nama "SyncPWA"),
  *    paste SELURUH isi file apps-script/SyncPWA.gs ini.
  * 4. (Sangat Disarankan) Buka Project Settings -> Script Properties, tambahkan:

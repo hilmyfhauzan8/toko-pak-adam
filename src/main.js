@@ -99,6 +99,8 @@ import {
   formatRakDecimalFromButir,
   formatTelurPhysicalStock,
   buildStockLogEntry,
+  evaluateSortirBalance,
+  buildSortirNotaBatch,
   computeLiveStocks
 } from "./lib/stock.js";
 import {
@@ -244,6 +246,7 @@ function kasirApp() {
     stockLogTab: "pending", // "pending" | "synced"
     stockTypeFilter: "all", // "all" | "Telur" | "Tahu"
     showStockModal: false,
+    stockModalMode: "single", // "single" | "sortir"
     editingStockId: null,
     editingPriceId: null,
     stockForm: {
@@ -257,6 +260,26 @@ function kasirApp() {
       modalRak: 0,
       overrideJualRak: "",
       note: ""
+    },
+    sortirForm: {
+      stockDate: getTodayDateString(),
+      nota: "",
+      targetSkRak: 0,
+      targetSedangRak: 0,
+      modalSkRak: 34000,
+      modalSedangRak: 47000,
+      skRak: 0,
+      skButir: 0,
+      skOverrideJual: "",
+      kRak: 0,
+      kButir: 0,
+      kOverrideJual: "",
+      sRak: 0,
+      sButir: 0,
+      sOverrideJual: "",
+      bRak: 0,
+      bButir: 0,
+      bOverrideJual: ""
     },
 
     // State Layar Setor Uang Tahu (Multi Penggoreng: Anny, Pak Amir, Ika)
@@ -866,6 +889,21 @@ function kasirApp() {
         isWeightedAverage: Boolean(resolved?.isWeightedAverage),
         sourceCount: resolved?.sourceCount ?? 1,
         totalQtyRak: resolved?.totalQtyRak ?? this.stockFormQtyRakDecimal
+      };
+    },
+
+    get sortirBalance() {
+      return evaluateSortirBalance(this.sortirForm);
+    },
+
+    get sortirRowPreviews() {
+      const skModal = Math.round(Number(this.sortirForm.modalSkRak) || 0);
+      const sdgModal = Math.round(Number(this.sortirForm.modalSedangRak) || 0);
+      return {
+        sk: computeAutoTelurPrices("Telur (SK)", skModal, this.sortirForm.skOverrideJual, this.products),
+        k: computeAutoTelurPrices("Telur (K)", sdgModal, this.sortirForm.kOverrideJual, this.products),
+        s: computeAutoTelurPrices("Telur (S)", sdgModal, this.sortirForm.sOverrideJual, this.products),
+        b: computeAutoTelurPrices("Telur (B)", sdgModal, this.sortirForm.bOverrideJual, this.products)
       };
     },
 
@@ -2359,10 +2397,11 @@ function kasirApp() {
       });
     },
 
-    // --- Stock Management Actions (Stok_Telur, Stok_Tahu, & Modal Baru Referensi_Harga) ---
-    openStockModal(itemName = "Telur (K)", status = "Masuk") {
+    // --- Stock Management Actions (Stok_Telur, Stok_Tahu, Sortir Nota, & Modal Baru Referensi_Harga) ---
+    openStockModal(itemName = "Telur (K)", status = "Masuk", mode = "single") {
       this.editingStockId = null;
       this.editingPriceId = null;
+      this.stockModalMode = mode === "sortir" ? "sortir" : "single";
       this.stockForm = {
         itemName: itemName || "Telur (K)",
         status: status === "Keluar" ? "Keluar" : "Masuk",
@@ -2375,7 +2414,99 @@ function kasirApp() {
         overrideJualRak: "",
         note: ""
       };
+      const defaultSk =
+        this.productsForStickyDate.find((p) => p.name === "Telur (SK)")?.modalRakBks || 34000;
+      const defaultS =
+        this.productsForStickyDate.find((p) => p.name === "Telur (S)")?.modalRakBks || 47000;
+      this.sortirForm = {
+        stockDate: this.stickyDate || getTodayDateString(),
+        nota: "",
+        targetSkRak: 0,
+        targetSedangRak: 0,
+        modalSkRak: defaultSk,
+        modalSedangRak: defaultS,
+        skRak: 0,
+        skButir: 0,
+        skOverrideJual: "",
+        kRak: 0,
+        kButir: 0,
+        kOverrideJual: "",
+        sRak: 0,
+        sButir: 0,
+        sOverrideJual: "",
+        bRak: 0,
+        bButir: 0,
+        bOverrideJual: ""
+      };
       this.showStockModal = true;
+    },
+
+    shiftSortirDate(delta) {
+      this.sortirForm.stockDate = shiftDateString(
+        this.sortirForm.stockDate || this.stickyDate,
+        delta
+      );
+    },
+
+    setSortirDateToday() {
+      this.sortirForm.stockDate = getTodayDateString();
+    },
+
+    async saveSortirNotaEntries() {
+      try {
+        const { stockEntries, priceEntries } = buildSortirNotaBatch({
+          stockDate: this.sortirForm.stockDate || this.stickyDate,
+          nota: this.sortirForm.nota,
+          modalSkRak: this.sortirForm.modalSkRak,
+          modalSedangRak: this.sortirForm.modalSedangRak,
+          items: [
+            {
+              sku: "Telur (SK)",
+              rak: this.sortirForm.skRak,
+              butir: this.sortirForm.skButir,
+              modalRak: this.sortirForm.modalSkRak,
+              overrideJualRak: this.sortirForm.skOverrideJual
+            },
+            {
+              sku: "Telur (K)",
+              rak: this.sortirForm.kRak,
+              butir: this.sortirForm.kButir,
+              modalRak: this.sortirForm.modalSedangRak,
+              overrideJualRak: this.sortirForm.kOverrideJual
+            },
+            {
+              sku: "Telur (S)",
+              rak: this.sortirForm.sRak,
+              butir: this.sortirForm.sButir,
+              modalRak: this.sortirForm.modalSedangRak,
+              overrideJualRak: this.sortirForm.sOverrideJual
+            },
+            {
+              sku: "Telur (B)",
+              rak: this.sortirForm.bRak,
+              butir: this.sortirForm.bButir,
+              modalRak: this.sortirForm.modalSedangRak,
+              overrideJualRak: this.sortirForm.bOverrideJual
+            }
+          ]
+        });
+
+        for (const se of stockEntries) {
+          await addStockLog(se);
+        }
+        for (const pe of priceEntries) {
+          await addPriceHistoryLog(pe);
+        }
+
+        await this.loadAllFromDb();
+        this.showStockModal = false;
+        this.showToast(
+          `Sortir Nota dicatat: ${stockEntries.length} entri stok telur & ${priceEntries.length} entri modal masuk antrean.`,
+          "success"
+        );
+      } catch (err) {
+        this.showToast(err.message || "Gagal menyimpan hasil sortir nota.", "error");
+      }
     },
 
     selectStockFormItem(name) {
@@ -2414,6 +2545,7 @@ function kasirApp() {
 
     editPendingStockLog(log) {
       if (!log || log.sync_status !== "pending") return;
+      this.stockModalMode = "single";
       this.editingStockId = log.client_stock_id;
       const isTelur = isEggItemName(log.item_name);
       const totalQty = Math.max(0, Math.round(Number(log.qty) || 0));

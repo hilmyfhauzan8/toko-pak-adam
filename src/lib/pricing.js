@@ -1,6 +1,6 @@
 /**
- * Master default 9 SKU dari Referensi_Harga (Master Default 2026-12-20)
- * Digunakan sebagai seed offline sebelum sinkronisasi pertama atau tanggal sebelum catatan nota pertama.
+ * Master default 9 SKU dari Referensi_Harga (selaras modal terbaru 21/12/26 Nota 00008514)
+ * Digunakan sebagai seed offline sebelum sinkronisasi pertama.
  */
 export const DEFAULT_PRODUCTS = [
   {
@@ -14,28 +14,28 @@ export const DEFAULT_PRODUCTS = [
   },
   {
     name: "Telur (K)",
-    jualRakBks: 47000,
-    jualButir: 1600,
-    modalRakBks: 42000,
-    modalButir: 1400,
+    jualRakBks: 49000,
+    jualButir: 1700,
+    modalRakBks: 47000,
+    modalButir: 1566.67,
     jenis: "Telur",
     order: 2
   },
   {
     name: "Telur (S)",
-    jualRakBks: 51000,
-    jualButir: 1700,
-    modalRakBks: 46000,
-    modalButir: 1533.33,
+    jualRakBks: 52000,
+    jualButir: 1800,
+    modalRakBks: 47000,
+    modalButir: 1566.67,
     jenis: "Telur",
     order: 3
   },
   {
     name: "Telur (B)",
-    jualRakBks: 55000,
+    jualRakBks: 56000,
     jualButir: 1900,
-    modalRakBks: 46000,
-    modalButir: 1533.33,
+    modalRakBks: 47000,
+    modalButir: 1566.67,
     jenis: "Telur",
     order: 4
   },

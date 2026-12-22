@@ -1,5 +1,6 @@
 import {
   DEFAULT_PRODUCTS,
+  buildPriceHistoryEntry,
   generateUUID,
   isEggItemName,
   isTahuItemName,
@@ -112,6 +113,134 @@ export function buildStockLogEntry({
     created_at: nowIso,
     updated_at: nowIso,
     synced_at: null
+  };
+}
+
+/**
+ * Evaluasi keseimbangan butir pada mode Input Hasil Sortir Nota:
+ * Selisih Sortir = Total Butir Hasil Sortir (SK+K+S+B) - Target Nota ((Target SK + Target Sedang) * 30).
+ */
+export function evaluateSortirBalance({
+  targetSkRak = 0,
+  targetSedangRak = 0,
+  skRak = 0,
+  skButir = 0,
+  kRak = 0,
+  kButir = 0,
+  sRak = 0,
+  sButir = 0,
+  bRak = 0,
+  bButir = 0
+} = {}) {
+  const targetSk = Math.max(0, Math.round((Number(targetSkRak) || 0) * 30));
+  const targetSedang = Math.max(0, Math.round((Number(targetSedangRak) || 0) * 30));
+  const totalTargetButir = targetSk + targetSedang;
+
+  const totalSk = combineRakAndButir(skRak, skButir);
+  const totalK = combineRakAndButir(kRak, kButir);
+  const totalS = combineRakAndButir(sRak, sButir);
+  const totalB = combineRakAndButir(bRak, bButir);
+  const totalSedangSortir = totalK + totalS + totalB;
+  const totalSortirButir = totalSk + totalSedangSortir;
+
+  const selisihButir = totalSortirButir - totalTargetButir;
+  const selisihSk = totalSk - targetSk;
+  const selisihSedang = totalSedangSortir - targetSedang;
+
+  return {
+    targetSkButir: targetSk,
+    targetSedangButir: targetSedang,
+    totalTargetButir,
+    totalSkButir: totalSk,
+    totalKButir: totalK,
+    totalSButir: totalS,
+    totalBButir: totalB,
+    totalSedangSortirButir: totalSedangSortir,
+    totalSortirButir,
+    selisihButir,
+    selisihSk,
+    selisihSedang,
+    isBalanced: totalTargetButir > 0 && selisihButir === 0
+  };
+}
+
+/**
+ * Bangun batch antrean Stok_Telur (Masuk) + Referensi_Harga!A:K sekaligus
+ * dari form Input Hasil Sortir Nota (SK, K, S, B).
+ */
+export function buildSortirNotaBatch({
+  stockDate,
+  nota = "",
+  modalSkRak = 0,
+  modalSedangRak = 0,
+  items = [],
+  nowIso = new Date().toISOString()
+} = {}) {
+  const cleanDate = normalizeDateString(stockDate);
+  const cleanNota = String(nota || "").trim();
+  const baseModalSk = Math.max(0, Math.round(Number(modalSkRak) || 0));
+  const baseModalSedang = Math.max(0, Math.round(Number(modalSedangRak) || 0));
+
+  const stockEntries = [];
+  const priceEntries = [];
+
+  for (const row of items || []) {
+    if (!row || !row.sku) continue;
+    const sku = String(row.sku).trim();
+    if (!isEggItemName(sku)) continue;
+
+    const totalButir = combineRakAndButir(row.rak, row.butir);
+    if (totalButir <= 0) continue;
+
+    const rakCount = Math.floor(totalButir / 30);
+    const remButir = totalButir % 30;
+    const fisikLabel =
+      remButir > 0 ? `${rakCount} Rak ${remButir} Butir` : `${rakCount} Rak`;
+    const noteText = cleanNota
+      ? `Sortir Nota ${cleanNota} (${fisikLabel})`
+      : `Hasil Sortir (${fisikLabel})`;
+
+    const stockEntry = buildStockLogEntry({
+      stockDate: cleanDate,
+      itemName: sku,
+      qty: totalButir,
+      status: "Masuk",
+      note: noteText,
+      nowIso
+    });
+    stockEntries.push(stockEntry);
+
+    const explicitModal = Math.round(Number(row.modalRak) || 0);
+    const effectiveModal =
+      explicitModal > 0
+        ? explicitModal
+        : sku === "Telur (SK)"
+          ? baseModalSk
+          : baseModalSedang;
+
+    if (effectiveModal > 0) {
+      const priceEntry = buildPriceHistoryEntry({
+        clientStockId: stockEntry.client_stock_id,
+        tanggalBerlaku: cleanDate,
+        sku,
+        qtyRak: formatRakDecimalFromButir(totalButir),
+        modalRakBks: effectiveModal,
+        overrideJualRak: row.overrideJualRak,
+        nota: cleanNota,
+        keterangan: noteText,
+        nowIso
+      });
+      priceEntries.push(priceEntry);
+    }
+  }
+
+  if (stockEntries.length === 0) {
+    throw new Error("Isi minimal 1 hasil sortir telur (SK, K, S, atau B) lebih dari 0 butir.");
+  }
+
+  return {
+    stockEntries,
+    priceEntries
   };
 }
 

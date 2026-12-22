@@ -52,6 +52,8 @@ import {
   formatTelurPhysicalStock,
   formatTahuPhysicalStock,
   buildStockLogEntry,
+  evaluateSortirBalance,
+  buildSortirNotaBatch,
   computeLiveStocks
 } from "../src/lib/stock.js";
 import {
@@ -69,26 +71,26 @@ function findSku(name) {
 }
 
 describe("Logika Harga & Laba Bersih Toko Pak Adam", () => {
-  it("Telur (K) 30 butir = Rp47.000 dengan satuan Butir & modal Rp42.000 (Master Default 2026-12-20)", () => {
+  it("Telur (K) 30 butir = Rp49.000 dengan satuan Butir & modal Rp47.000 (Nota 21/12/26)", () => {
     const sku = findSku("Telur (K)");
     const res = calculatePricing(sku, 30);
     expect(res.qty).toBe(30);
     expect(res.unit).toBe("Butir");
-    expect(res.suggestedTotal).toBe(47000);
-    expect(res.finalTotal).toBe(47000);
-    expect(res.netProfit).toBe(5000);
+    expect(res.suggestedTotal).toBe(49000);
+    expect(res.finalTotal).toBe(49000);
+    expect(res.netProfit).toBe(2000);
   });
 
-  it("Telur (K) 43 butir = Rp67.800 dan override ke Rp68.000 mengubah laba", () => {
+  it("Telur (K) 43 butir = Rp71.100 dan override ke Rp71.500 mengubah laba", () => {
     const sku = findSku("Telur (K)");
     const base = calculatePricing(sku, 43);
-    expect(base.suggestedTotal).toBe(67800);
+    expect(base.suggestedTotal).toBe(71100);
     expect(formatEggConversion(43)).toBe("43 Butir = 1 Rak 13 Butir");
 
-    const overridden = calculatePricing(sku, 43, 68000);
-    expect(overridden.suggestedTotal).toBe(67800);
-    expect(overridden.finalTotal).toBe(68000);
-    expect(overridden.netProfit).toBeCloseTo(base.netProfit + 200, 2);
+    const overridden = calculatePricing(sku, 43, 71500);
+    expect(overridden.suggestedTotal).toBe(71100);
+    expect(overridden.finalTotal).toBe(71500);
+    expect(overridden.netProfit).toBeCloseTo(base.netProfit + 400, 2);
   });
 
   it("Telur (P) 30 butir menghasilkan laba negatif Rp-15.000 tanpa error", () => {
@@ -136,7 +138,7 @@ describe("Logika Harga & Laba Bersih Toko Pak Adam", () => {
     });
 
     const telurS = calculatePricing(findSku("Telur (S)"), 30);
-    expect(telurS.suggestedTotal).toBe(51000);
+    expect(telurS.suggestedTotal).toBe(52000);
     expect(telurS.netProfit).toBe(5000);
 
     const telurSk = calculatePricing(findSku("Telur (SK)"), 30);
@@ -204,10 +206,10 @@ describe("Transaksi Piutang & Pelunasan", () => {
       { productName: "Tahu (B)", qty: 2, isPriceOverridden: false, finalTotalOverride: 0 }
     ];
 
-    // Total = 15*1600 (24.000) + 2*10.000 (20.000) = 44.000; Bayar Rp30.000 -> Utang Rp14.000
+    // Total = 15*1700 (25.500) + 2*10.000 (20.000) = 45.500; Bayar Rp30.000 -> Utang Rp15.500
     const txs = buildCartSaleTransactions({
       cartItems: cart,
-      txDate: "2026-12-20",
+      txDate: "2026-12-21",
       customerName: "Dg. Lau",
       totalPaidAmount: 30000,
       paymentMethod: "Tunai"
@@ -217,8 +219,8 @@ describe("Transaksi Piutang & Pelunasan", () => {
     expect(txs[0].item_name).toBe("Telur (K)");
     expect(txs[0].qty).toBe(15);
     expect(txs[0].unit).toBe("Butir");
-    expect(txs[0].final_total).toBe(24000);
-    expect(txs[0].paid_amount).toBe(24000);
+    expect(txs[0].final_total).toBe(25500);
+    expect(txs[0].paid_amount).toBe(25500);
     expect(txs[0].remaining_debt).toBe(0);
     expect(txs[0].status_label).toBe("✅ Lunas");
 
@@ -226,8 +228,8 @@ describe("Transaksi Piutang & Pelunasan", () => {
     expect(txs[1].qty).toBe(2);
     expect(txs[1].unit).toBe("Bungkus");
     expect(txs[1].final_total).toBe(20000);
-    expect(txs[1].paid_amount).toBe(6000);
-    expect(txs[1].remaining_debt).toBe(14000);
+    expect(txs[1].paid_amount).toBe(4500);
+    expect(txs[1].remaining_debt).toBe(15500);
     expect(txs[1].status_label).toBe("⚠️ Belum Lunas");
     expect(txs[0].client_tx_id).not.toBe(txs[1].client_tx_id);
   });
@@ -403,8 +405,8 @@ describe("Tab Pelanggan: Bonus Progress, Fuzzy Match, Overlay Pending, & Arsip U
         txDate: "2026-12-20",
         customerName: "Mas Andi",
         product: findSku("Telur (K)"),
-        qty: 150, // totalTelur jadi 300 -> berhak bonus! (5 rak x 47rb = 235rb)
-        paidAmount: 235000
+        qty: 150, // totalTelur jadi 300 -> berhak bonus! (5 rak x 49rb = 245rb)
+        paidAmount: 245000
       }),
       buildDebtPaymentTransaction({
         clientTxId: "ov-2",
@@ -428,7 +430,7 @@ describe("Tab Pelanggan: Bonus Progress, Fuzzy Match, Overlay Pending, & Arsip U
     expect(andi.thrRank).toBe(1);
     expect(andi.pendingCount).toBe(1);
     expect(andi.totalTelur).toBe(300);
-    expect(andi.totalOmzet).toBe(475000);
+    expect(andi.totalOmzet).toBe(485000);
     expect(andi.bonus.isEligibleBonus).toBe(true);
     expect(andi.frekuensiHari).toBe(2);
 
@@ -1184,8 +1186,8 @@ describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris,
       qty: 30,
       paidAmount: 0
     });
-    expect(txOldS.net_profit).toBe(6000);
-    expect(txOldS.remaining_debt).toBe(51000);
+    expect(txOldS.net_profit).toBe(7000);
+    expect(txOldS.remaining_debt).toBe(52000);
 
     // Transaksi custom harga & synced & pelunasan tidak boleh berubah bayar/utang atau ikut tersentuh jika synced
     const txSynced = {
@@ -1211,15 +1213,15 @@ describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris,
     );
 
     expect(res.updatedCount).toBe(1);
-    expect(res.totalOldProfit).toBe(6000);
+    expect(res.totalOldProfit).toBe(7000);
     expect(res.totalNewProfit).toBe(5000);
-    expect(res.profitDelta).toBe(-1000);
+    expect(res.profitDelta).toBe(-2000);
 
     const updated = res.updatedTransactions[0];
     expect(updated.net_profit).toBe(5000);
-    expect(updated.final_total).toBe(51000);
+    expect(updated.final_total).toBe(52000);
     expect(updated.paid_amount).toBe(0);
-    expect(updated.remaining_debt).toBe(51000);
+    expect(updated.remaining_debt).toBe(52000);
   });
 
   it("pwaSyncMaster_ membaca tail >1.000 baris untuk stockLogs, setoranLogs, & pengeluaranLogs meski banyak baris formula kosong", () => {
@@ -1318,10 +1320,12 @@ describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris,
     expect(synced.setoranLogs.some((s) => s.client_setor_id === "setor-r402")).toBe(true);
   });
 
-  it("apps-script/Code.gs memakai Referensi_Harga!$C$3:$H & bot bebas getDataRange serta tepat baris Utang/THR", () => {
+  it("apps-script/Code.gs membersihkan kunciRekapSemua/CONFIG.REF_RANGE & bot bebas getDataRange serta tepat baris Utang/THR", () => {
     const botCode = fs.readFileSync(path.resolve("apps-script/Code.gs"), "utf8");
-    expect(botCode).toContain('REF_RANGE: "Referensi_Harga!$C$3:$H"');
-    expect(botCode).not.toContain('REF_RANGE: "Referensi_Harga!$B$3:$F$10"');
+    expect(botCode).not.toContain("function kunciRekapSemua");
+    expect(botCode).not.toContain("function onOpen");
+    expect(botCode).not.toContain("REF_RANGE:");
+    expect(botCode).toContain("function handleTelegramWebhook_");
 
     const shLoyal = createFakeSheet("Monitoring_Loyalitas", [
       [],
@@ -1671,5 +1675,59 @@ describe("Riwayat Harga Berbasis Tanggal (Referensi_Harga!A3:K), Weighted Averag
     const dupRes = ctx.pwaBatchUploadPriceHistory_(ctx.__ss, [entryS]);
     expect(dupRes.insertedIds).toEqual([]);
     expect(dupRes.duplicateIds).toEqual(["prc-s-1"]);
+  });
+
+  it("evaluateSortirBalance & buildSortirNotaBatch menghasilkan antrean Stok_Telur + Referensi_Harga pas selisih 0 (Nota 00008514)", () => {
+    const bal = evaluateSortirBalance({
+      targetSkRak: 5,
+      targetSedangRak: 80,
+      skRak: 5,
+      skButir: 0,
+      kRak: 8,
+      kButir: 2,
+      sRak: 67,
+      sButir: 28,
+      bRak: 4,
+      bButir: 0
+    });
+    expect(bal.totalTargetButir).toBe(2550);
+    expect(bal.totalSortirButir).toBe(2550);
+    expect(bal.selisihButir).toBe(0);
+    expect(bal.selisihSk).toBe(0);
+    expect(bal.selisihSedang).toBe(0);
+    expect(bal.isBalanced).toBe(true);
+
+    const { stockEntries, priceEntries } = buildSortirNotaBatch({
+      stockDate: "2026-12-21",
+      nota: "00008514",
+      modalSkRak: 34000,
+      modalSedangRak: 47000,
+      items: [
+        { sku: "Telur (SK)", rak: 5, butir: 0 },
+        { sku: "Telur (K)", rak: 8, butir: 2, overrideJualRak: 49000 },
+        { sku: "Telur (S)", rak: 67, butir: 28 },
+        { sku: "Telur (B)", rak: 4, butir: 0 }
+      ]
+    });
+
+    expect(stockEntries).toHaveLength(4);
+    expect(stockEntries.map((s) => [s.item_name, s.qty, s.status])).toEqual([
+      ["Telur (SK)", 150, "Masuk"],
+      ["Telur (K)", 242, "Masuk"],
+      ["Telur (S)", 2038, "Masuk"],
+      ["Telur (B)", 120, "Masuk"]
+    ]);
+
+    expect(priceEntries).toHaveLength(4);
+    expect(priceEntries[1].sku).toBe("Telur (K)");
+    expect(priceEntries[1].qtyRak).toBe(8.07);
+    expect(priceEntries[1].modalRakBks).toBe(47000);
+    expect(priceEntries[1].overrideJualRak).toBe(49000);
+    expect(priceEntries[1].jualRakBks).toBe(49000);
+    expect(priceEntries[2].sku).toBe("Telur (S)");
+    expect(priceEntries[2].qtyRak).toBe(67.93);
+    expect(priceEntries[2].jualRakBks).toBe(52000);
+    expect(priceEntries[3].sku).toBe("Telur (B)");
+    expect(priceEntries[3].jualRakBks).toBe(56000);
   });
 });
