@@ -251,6 +251,7 @@ function kasirApp() {
     debtSearchQuery: "",
     selectedDebtCustomer: "",
     debtPayAmount: 0,
+    debtPanelMode: "detail", // "detail" | "pay"
     debtPaymentMethod: "Tunai",
 
     // State Layar Stok Telur & Tahu
@@ -2303,6 +2304,7 @@ function kasirApp() {
       this.selectedDebtCustomer = entry.nama;
       this.debtPayAmount = entry.sisaUtang;
       this.debtPaymentMethod = "Tunai";
+      this.debtPanelMode = "pay";
     },
 
     async copyWaReminder(entry) {
@@ -2324,6 +2326,16 @@ function kasirApp() {
       this.selectedDebtCustomer = entry.nama;
       this.debtPayAmount = entry.effectiveRemaining;
       this.debtPaymentMethod = "Tunai";
+      this.debtPanelMode = "detail";
+      this.$nextTick(() => this.tabSwiper?.updateAutoHeight(150));
+    },
+
+    openDebtPayForm() {
+      this.debtPanelMode = "pay";
+      if (this.selectedDebtEntry && (!this.debtPayAmount || this.debtPayAmount <= 0)) {
+        this.debtPayAmount = this.selectedDebtEntry.effectiveRemaining;
+      }
+      this.$nextTick(() => this.tabSwiper?.updateAutoHeight(150));
     },
 
     setDebtPayFull() {
@@ -2338,6 +2350,7 @@ function kasirApp() {
       this.selectedDebtCustomer = q;
       this.debtPayAmount = 0;
       this.debtPaymentMethod = "Tunai";
+      this.debtPanelMode = "pay";
     },
 
     async saveDebtPayment() {
@@ -2422,6 +2435,7 @@ function kasirApp() {
         this.selectedDebtCustomer = tx.customer_name;
         this.debtPayAmount = tx.paid_amount;
         this.debtPaymentMethod = tx.payment_method || "Tunai";
+        this.debtPanelMode = "pay";
         return;
       }
 
