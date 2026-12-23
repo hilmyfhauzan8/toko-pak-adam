@@ -511,6 +511,12 @@ function pwaSyncMaster_(ss) {
     return String(b.expense_date || "").localeCompare(String(a.expense_date || ""));
   });
 
+  // 7. Rekap Keuntungan Harian dari Input_Harian!B3:M
+  const dailyProfits = pwaReadDailyProfits_(
+    ss.getSheetByName(PWA_CONFIG.INPUT_SHEET),
+    tz
+  );
+
   return {
     ok: true,
     syncedAt: new Date().toISOString(),
@@ -524,8 +530,71 @@ function pwaSyncMaster_(ss) {
     stocks: stocks,
     stockLogs: stockLogs.slice(0, 120),
     setoranLogs: setoranLogs.slice(0, 120),
-    pengeluaranLogs: pengeluaranLogs.slice(0, 120)
+    pengeluaranLogs: pengeluaranLogs.slice(0, 120),
+    dailyProfits: dailyProfits
   };
+}
+
+function pwaReadDailyProfits_(shInput, tz) {
+  if (!shInput) return [];
+  const startRow = PWA_CONFIG.START_ROW;
+  const maxRow = Math.max(shInput.getLastRow(), startRow);
+  const scanLen = maxRow - startRow + 1;
+  if (scanLen <= 0) return [];
+
+  const rows = shInput.getRange(startRow, 2, scanLen, 12).getValues();
+  const byDate = {};
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const cat = String(r[11] || "").trim();
+    if (cat !== "Penjualan") continue;
+    const dateIso = pwaFormatIsoDate_(r[0], tz);
+    if (!dateIso) continue;
+    const itemName = String(r[2] || "").trim();
+    if (!itemName) continue;
+
+    if (!byDate[dateIso]) {
+      byDate[dateIso] = {
+        date: dateIso,
+        omzet: 0,
+        labaTelur: 0,
+        labaTahu: 0,
+        labaTotal: 0,
+        telurButir: 0,
+        tahuBks: 0,
+        txCount: 0
+      };
+    }
+
+    const d = byDate[dateIso];
+    const qty = Number(r[3]) || 0;
+    const omzet = Number(r[5]) || 0;
+    const laba = Number(r[10]) || 0;
+    const low = itemName.toLowerCase();
+
+    d.omzet += omzet;
+    d.labaTotal += laba;
+    d.txCount += 1;
+    if (low.indexOf("telur") !== -1) {
+      d.labaTelur += laba;
+      d.telurButir += qty;
+    } else if (low.indexOf("tahu") !== -1) {
+      d.labaTahu += laba;
+      d.tahuBks += qty;
+    }
+  }
+
+  return Object.keys(byDate)
+    .sort()
+    .map(function (k) {
+      const d = byDate[k];
+      d.omzet = Math.round(d.omzet);
+      d.labaTelur = Math.round(d.labaTelur * 100) / 100;
+      d.labaTahu = Math.round(d.labaTahu * 100) / 100;
+      d.labaTotal = Math.round(d.labaTotal * 100) / 100;
+      return d;
+    });
 }
 
 /**

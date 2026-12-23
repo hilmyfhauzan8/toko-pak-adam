@@ -88,6 +88,8 @@ import {
   addCustomerOrder,
   updateCustomerOrder,
   deleteCustomerOrder,
+  getDailyProfits,
+  replaceDailyProfits,
   exportBackup,
   importBackup
 } from "./lib/db.js";
@@ -136,6 +138,10 @@ import {
   findSimilarCustomers,
   buildMergedCustomerProfiles
 } from "./lib/customers.js";
+import {
+  mergeDailyProfits,
+  aggregateProfitByPeriod
+} from "./lib/analytics.js";
 
 const DUAL_SKU_CODES = ["Telur (P)", "Tahu (G)"];
 
@@ -272,6 +278,10 @@ function kasirApp() {
     showManualDebtCustomerSuggestions: false,
     manualDebtActiveInput: "qty", // "qty" | "amount"
     customerOrders: [],
+    dailyProfits: [],
+    profitPeriod: "daily", // "daily" | "weekly" | "monthly" | "yearly"
+    profitPageOffset: 0,
+    selectedProfitBucketKey: null,
     showOrdersModal: false,
     showOrderCustomerSuggestions: false,
     ordersViewTab: "open", // "open" | "done"
@@ -510,6 +520,7 @@ function kasirApp() {
       const el = this.$refs?.tabSwiperEl;
       if (!el || this.tabSwiper) return;
       const order = [
+        "laba",
         "kasir",
         "riwayat",
         "hutang",
@@ -577,6 +588,7 @@ function kasirApp() {
         pengeluaranLogs,
         manualDebts,
         customerOrders,
+        dailyProfits,
         transactions
       ] = await Promise.all([
         getProducts(),
@@ -594,6 +606,7 @@ function kasirApp() {
         getPengeluaranLogs(),
         getManualDebts(),
         getCustomerOrders(),
+        getDailyProfits(),
         getAllTransactions()
       ]);
       this.products = products.length > 0 ? products : [...DEFAULT_PRODUCTS];
@@ -613,6 +626,7 @@ function kasirApp() {
       this.pengeluaranLogs = pengeluaranLogs;
       this.manualDebts = manualDebts;
       this.customerOrders = customerOrders;
+      this.dailyProfits = dailyProfits;
       this.allTransactions = transactions;
     },
 
@@ -2579,6 +2593,41 @@ function kasirApp() {
     get manualDebtSideBottomLabel() {
       if (this.manualDebtActiveInput === "amount") return "+10rb";
       return this.manualDebtSelectedIsTelur ? "RAK" : "+5";
+    },
+
+    get mergedDailyProfits() {
+      return mergeDailyProfits(this.dailyProfits, this.allTransactions);
+    },
+
+    get profitDashboardData() {
+      const windowSize = this.profitPeriod === "daily" ? 14 : 12;
+      return aggregateProfitByPeriod(this.mergedDailyProfits, this.profitPeriod, {
+        pageOffset: this.profitPageOffset,
+        windowSize
+      });
+    },
+
+    get selectedProfitBucket() {
+      const buckets = this.profitDashboardData.buckets || [];
+      if (buckets.length === 0) return null;
+      if (this.selectedProfitBucketKey) {
+        const found = buckets.find((b) => b.key === this.selectedProfitBucketKey);
+        if (found) return found;
+      }
+      return buckets[buckets.length - 1];
+    },
+
+    setProfitPeriod(p) {
+      this.profitPeriod = p;
+      this.profitPageOffset = 0;
+      this.selectedProfitBucketKey = null;
+      this.$nextTick(() => this.tabSwiper?.updateAutoHeight(150));
+    },
+
+    shiftProfitWindow(delta) {
+      const next = Math.max(0, this.profitPageOffset + delta);
+      this.profitPageOffset = next;
+      this.selectedProfitBucketKey = null;
     },
 
     get openCustomerOrders() {
@@ -4596,6 +4645,9 @@ function kasirApp() {
         }
         if (Array.isArray(res.pengeluaranLogs)) {
           await replaceSyncedPengeluaranLogs(res.pengeluaranLogs);
+        }
+        if (Array.isArray(res.dailyProfits)) {
+          await replaceDailyProfits(res.dailyProfits);
         }
 
         const syncedAt = new Date().toISOString();

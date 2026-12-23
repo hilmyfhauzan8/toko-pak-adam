@@ -66,6 +66,10 @@ import {
   computeLiveStocks
 } from "../src/lib/stock.js";
 import {
+  mergeDailyProfits,
+  aggregateProfitByPeriod
+} from "../src/lib/analytics.js";
+import {
   DEFAULT_TAHU_SUPPLIERS,
   HARGA_MODAL_TAHU,
   formatIndonesianLongDate,
@@ -2088,5 +2092,73 @@ describe("Catat Utang Manual Langsung di Daftar Utang (Utang!J:Q)", () => {
     expect(aggregateCustomerDebts(synced, [], [], "", [], "terlama").map((d) => d.nama)).toEqual(["Budi", "Citra", "Andi"]);
     expect(aggregateCustomerDebts(synced, [], [], "", [], "nama").map((d) => d.nama)).toEqual(["Andi", "Budi", "Citra"]);
     expect(aggregateCustomerDebts(synced, [], [], "", [], "terbanyak_nota").map((d) => d.nama)).toEqual(["Andi", "Citra", "Budi"]);
+  });
+});
+
+describe("Dashboard Keuntungan (Laba Harian, Mingguan, Bulanan, Tahunan)", () => {
+  it("mergeDailyProfits menggabungkan data Sheets & transaksi pending lokal serta aggregateProfitByPeriod menghitung 4 periode", () => {
+    const syncedDaily = [
+      { date: "2026-01-29", omzet: 1000000, labaTelur: 150000, labaTahu: 99800, labaTotal: 249800, telurButir: 517, tahuBks: 151, txCount: 40 },
+      { date: "2026-12-21", omzet: 800000, labaTelur: 120000, labaTahu: 50000, labaTotal: 170000, telurButir: 300, tahuBks: 50, txCount: 25 }
+    ];
+    const pendingTx = [
+      buildSaleTransaction({
+        clientTxId: "laba-tx-1",
+        txDate: "2026-12-23",
+        customerName: "-",
+        product: DEFAULT_PRODUCTS.find((p) => p.name === "Telur (S)"),
+        qty: 30
+      }),
+      buildSaleTransaction({
+        clientTxId: "laba-tx-2",
+        txDate: "2026-12-23",
+        customerName: "-",
+        product: DEFAULT_PRODUCTS.find((p) => p.name === "Tahu (B)"),
+        qty: 10
+      })
+    ];
+
+    const merged = mergeDailyProfits(syncedDaily, pendingTx);
+    expect(merged).toHaveLength(3);
+    expect(merged[2].date).toBe("2026-12-23");
+    expect(merged[2].hasPending).toBe(true);
+    expect(merged[2].labaTelur).toBe(5000);
+    expect(merged[2].labaTahu).toBe(10000);
+    expect(merged[2].labaTotal).toBe(15000);
+
+    const daily = aggregateProfitByPeriod(merged, "daily");
+    expect(daily.buckets).toHaveLength(3);
+    expect(daily.totalLaba).toBe(249800 + 170000 + 15000);
+    expect(daily.bestBucket.date ?? daily.bestBucket.key).toBe("2026-01-29");
+
+    const weekly = aggregateProfitByPeriod(merged, "weekly");
+    expect(weekly.buckets.length).toBeGreaterThanOrEqual(2);
+
+    const monthly = aggregateProfitByPeriod(merged, "monthly");
+    expect(monthly.buckets.map((b) => b.key)).toEqual(["2026-01", "2026-12"]);
+
+    const yearly = aggregateProfitByPeriod(merged, "yearly");
+    expect(yearly.buckets).toHaveLength(1);
+    expect(yearly.buckets[0].key).toBe("2026");
+    expect(yearly.buckets[0].labaTotal).toBe(434800);
+  });
+
+  it("pwaReadDailyProfits_ di SyncPWA.gs mengagregasi Input_Harian!B3:M per tanggal", () => {
+    const shInput = createFakeSheet("Input_Harian", [
+      [],
+      ["No.", "Tanggal", "Pelanggan", "Barang", "Qty", "Satuan", "Total", "Bayar", "Sisa", "Metode", "Ket", "Laba", "Kategori"],
+      [1, "2026-12-21", "Pak A", "Telur (S)", 30, "Butir", 52000, 52000, 0, "Tunai", "✅ Lunas", 5000, "Penjualan"],
+      [2, "2026-12-21", "Pak B", "Tahu (B)", 5, "Bungkus", 50000, 50000, 0, "Tunai", "✅ Lunas", 5000, "Penjualan"],
+      [3, "2026-12-21", "Pak A", "Pelunasan Utang", 0, "-", 0, 50000, 0, "Tunai", "✅ Lunas", 0, "Pelunasan Utang"]
+    ]);
+    const ctx = loadAppsScriptSandbox({ Input_Harian: shInput });
+    const res = ctx.pwaReadDailyProfits_(shInput, "Asia/Makassar");
+    expect(res).toHaveLength(1);
+    expect(res[0].date).toBe("2026-12-21");
+    expect(res[0].omzet).toBe(102000);
+    expect(res[0].labaTelur).toBe(5000);
+    expect(res[0].labaTahu).toBe(5000);
+    expect(res[0].labaTotal).toBe(10000);
+    expect(res[0].txCount).toBe(2);
   });
 });

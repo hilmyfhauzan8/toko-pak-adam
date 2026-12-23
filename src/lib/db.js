@@ -207,6 +207,34 @@ db.version(10).stores({
   settings: "key"
 });
 
+db.version(11).stores({
+  transactions:
+    "client_tx_id, sync_status, tx_date, category, customer_name, created_at",
+  products: "name, jenis, order",
+  priceHistory: "++id, sku, tanggalBerlaku, nota",
+  priceHistoryLogs:
+    "client_price_id, sync_status, tanggalBerlaku, sku, created_at",
+  customers: "name",
+  customerProfiles: "nama, statusLoyalitas, totalOmzet",
+  topThr: "rank, nama",
+  localCustomers: "id, nama",
+  aliases: "++id, lama, resmi",
+  debts: "++id, nama, jenis",
+  manualDebts:
+    "client_debt_id, sync_status, debt_date, customer_name, created_at",
+  customerOrders: "id, status, pickup_date, customer_name, created_at",
+  dailyProfits: "date",
+  stocks: "name, jenis, order",
+  stockLogs:
+    "client_stock_id, sync_status, stock_date, item_name, status, created_at",
+  setoranLogs:
+    "client_setor_id, sync_status, setor_date, supplier_name, created_at",
+  pengeluaranLogs:
+    "client_tx_id, sync_status, expense_date, category, payment_method, created_at",
+  dailyOpenings: "date",
+  settings: "key"
+});
+
 function toPlainData(val) {
   if (val === undefined || val === null) return val;
   return JSON.parse(JSON.stringify(val));
@@ -961,6 +989,34 @@ export async function updateCustomerOrder(id, patch) {
 
 export async function deleteCustomerOrder(id) {
   await db.customerOrders.delete(id);
+}
+
+export async function getDailyProfits() {
+  const rows = await db.dailyProfits.toArray();
+  return rows.sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+}
+
+export async function replaceDailyProfits(rows) {
+  if (!Array.isArray(rows)) return;
+  const clean = rows
+    .map((r) => ({
+      date: String(r?.date || "").trim(),
+      omzet: Math.round(Number(r?.omzet) || 0),
+      labaTelur: Math.round((Number(r?.labaTelur) || 0) * 100) / 100,
+      labaTahu: Math.round((Number(r?.labaTahu) || 0) * 100) / 100,
+      labaTotal: Math.round((Number(r?.labaTotal) || 0) * 100) / 100,
+      telurButir: Math.round(Number(r?.telurButir) || 0),
+      tahuBks: Math.round(Number(r?.tahuBks) || 0),
+      txCount: Math.round(Number(r?.txCount) || 0)
+    }))
+    .filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.date));
+
+  await db.transaction("rw", db.dailyProfits, async () => {
+    await db.dailyProfits.clear();
+    if (clean.length > 0) {
+      await db.dailyProfits.bulkPut(clean);
+    }
+  });
 }
 
 export async function getSettings() {
