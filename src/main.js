@@ -142,6 +142,11 @@ import {
   mergeDailyProfits,
   aggregateProfitByPeriod
 } from "./lib/analytics.js";
+import {
+  cloneDefaultAllocationPosts,
+  validateAllocationPercentTotal,
+  calculateWaterfallAllocation
+} from "./lib/allocation.js";
 
 const DUAL_SKU_CODES = ["Telur (P)", "Tahu (G)"];
 
@@ -280,8 +285,22 @@ function kasirApp() {
     customerOrders: [],
     dailyProfits: [],
     profitPeriod: "daily", // "daily" | "weekly" | "monthly" | "yearly"
+    profitChartType: "bar", // "bar" | "line" | "omzet_laba"
     profitPageOffset: 0,
     selectedProfitBucketKey: null,
+    allocationPosts: cloneDefaultAllocationPosts(),
+    allocationDayMode: "active_days", // "active_days" | "single_day" | "thirty_days"
+    allocationSource: "period", // "period" | "selected_bar"
+    showAllocationModal: false,
+    editingAllocationId: null,
+    allocationForm: {
+      name: "",
+      type: "daily_target",
+      amount: 0,
+      dueDate: "",
+      note: "",
+      active: true
+    },
     showOrdersModal: false,
     showOrderCustomerSuggestions: false,
     ordersViewTab: "open", // "open" | "done"
@@ -505,6 +524,15 @@ function kasirApp() {
         }
       }
       this.stockTahuSuppliers = mergedStockSups;
+
+      if (Array.isArray(settings.allocationPosts) && settings.allocationPosts.length > 0) {
+        this.allocationPosts = settings.allocationPosts.map((p, idx) => ({
+          ...p,
+          order: Number(p.order) || idx + 1
+        }));
+      } else {
+        this.allocationPosts = cloneDefaultAllocationPosts();
+      }
 
       await this.loadDailyOpeningForDate(this.stickyDate);
       this.expenseForm.expenseDate = this.stickyDate;
@@ -2628,6 +2656,280 @@ function kasirApp() {
       const next = Math.max(0, this.profitPageOffset + delta);
       this.profitPageOffset = next;
       this.selectedProfitBucketKey = null;
+    },
+
+    get profitMaxOmzet() {
+      const buckets = this.profitDashboardData.buckets || [];
+      let max = 1;
+      for (const b of buckets) {
+        if ((b.omzet || 0) > max) max = b.omzet;
+      }
+      return max;
+    },
+
+    get profitLineChartSvg() {
+      const buckets = this.profitDashboardData.buckets || [];
+      if (buckets.length === 0) {
+        return {
+          totalPoints: "",
+          areaPoints: "",
+          telurPoints: "",
+          tahuPoints: "",
+          dots: []
+        };
+      }
+      const W = 600;
+      const H = 190;
+      const padX = 28;
+      const padTop = 18;
+      const padBottom = 16;
+      const plotW = W - padX * 2;
+      const plotH = H - padTop - padBottom;
+      const maxVal = Math.max(1, this.profitDashboardData.maxLaba || 1);
+      const n = buckets.length;
+
+      const xFor = (i) => (n === 1 ? W / 2 : padX + (i / (n - 1)) * plotW);
+      const yFor = (val) =>
+        padTop + plotH - (Math.max(0, Number(val) || 0) / maxVal) * plotH;
+
+      const dots = buckets.map((b, i) => ({
+        key: b.key,
+        label: b.label,
+        labaTotal: b.labaTotal,
+        x: Math.round(xFor(i) * 10) / 10,
+        yTotal: Math.round(yFor(b.labaTotal) * 10) / 10,
+        yTelur: Math.round(yFor(b.labaTelur) * 10) / 10,
+        yTahu: Math.round(yFor(b.labaTahu) * 10) / 10
+      }));
+
+      const totalPoints = dots.map((d) => `${d.x},${d.yTotal}`).join(" ");
+      const telurPoints = dots.map((d) => `${d.x},${d.yTelur}`).join(" ");
+      const tahuPoints = dots.map((d) => `${d.x},${d.yTahu}`).join(" ");
+      const baseY = padTop + plotH;
+      const areaPoints =
+        dots.length > 0
+          ? `${dots[0].x},${baseY} ${totalPoints} ${dots[dots.length - 1].x},${baseY}`
+          : "";
+
+      return { totalPoints, areaPoints, telurPoints, tahuPoints, dots };
+    },
+
+    get profitLineChartSvgMarkup() {
+      const svg = this.profitLineChartSvg;
+      if (!svg.dots || svg.dots.length === 0) return "";
+      const selectedKey = this.selectedProfitBucket?.key || "";
+      const dotsMarkup = svg.dots
+        .map((pt) => {
+          const isSel = selectedKey === pt.key;
+          const r = isSel ? 6 : 4;
+          const fill = isSel ? "#f59e0b" : "#10b981";
+          const lbl =
+            pt.labaTotal >= 1000
+              ? `${Math.round(pt.labaTotal / 1000)}k`
+              : `${pt.labaTotal}`;
+          const yText = Math.max(12, pt.yTotal - 9);
+          return (
+            `<circle cx="${pt.x}" cy="${pt.yTotal}" r="${r}" fill="${fill}" stroke="#ffffff" stroke-width="2" />` +
+            `<text x="${pt.x}" y="${yText}" text-anchor="middle" fill="currentColor" font-family="monospace" font-size="9" font-weight="900">${lbl}</text>`
+          );
+        })
+        .join("");
+
+      return (
+        `<defs><linearGradient id="labaAreaGrad" x1="0" y1="0" x2="0" y2="1">` +
+        `<stop offset="0%" stop-color="#10b981" stop-opacity="0.32" />` +
+        `<stop offset="100%" stop-color="#10b981" stop-opacity="0.02" />` +
+        `</linearGradient></defs>` +
+        `<line x1="28" y1="18" x2="572" y2="18" stroke="currentColor" stroke-opacity="0.1" />` +
+        `<line x1="28" y1="96" x2="572" y2="96" stroke="currentColor" stroke-opacity="0.1" />` +
+        `<line x1="28" y1="174" x2="572" y2="174" stroke="currentColor" stroke-opacity="0.18" />` +
+        `<polygon points="${svg.areaPoints}" fill="url(#labaAreaGrad)" />` +
+        `<polyline points="${svg.telurPoints}" fill="none" stroke="#3b82f6" stroke-width="2" stroke-dasharray="4 3" stroke-linecap="round" stroke-linejoin="round" />` +
+        `<polyline points="${svg.tahuPoints}" fill="none" stroke="#10b981" stroke-width="2" stroke-dasharray="2 3" stroke-opacity="0.8" stroke-linecap="round" stroke-linejoin="round" />` +
+        `<polyline points="${svg.totalPoints}" fill="none" stroke="#10b981" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />` +
+        dotsMarkup
+      );
+    },
+
+    get allocationEffectiveLaba() {
+      if (this.allocationSource === "selected_bar" && this.selectedProfitBucket) {
+        return Math.max(0, Number(this.selectedProfitBucket.labaTotal) || 0);
+      }
+      return Math.max(0, Number(this.profitDashboardData.totalLaba) || 0);
+    },
+
+    get allocationEffectiveMultiplier() {
+      if (this.allocationDayMode === "single_day") return 1;
+      if (this.allocationDayMode === "thirty_days") return 30;
+      if (this.allocationSource === "selected_bar" && this.selectedProfitBucket) {
+        return Math.max(1, Number(this.selectedProfitBucket.activeDays) || 1);
+      }
+      return Math.max(1, Number(this.profitDashboardData.totalActiveDays) || 1);
+    },
+
+    get allocationSummary() {
+      return calculateWaterfallAllocation({
+        labaBersih: this.allocationEffectiveLaba,
+        posts: this.allocationPosts,
+        dayMultiplier: this.allocationEffectiveMultiplier
+      });
+    },
+
+    get allocationPercentCheck() {
+      return validateAllocationPercentTotal(this.allocationPosts);
+    },
+
+    openNewAllocationPost() {
+      this.editingAllocationId = null;
+      this.allocationForm = {
+        name: "",
+        type: "daily_target",
+        amount: 0,
+        dueDate: "",
+        note: "",
+        active: true
+      };
+      this.showAllocationModal = true;
+    },
+
+    editAllocationPost(post) {
+      if (!post) return;
+      this.editingAllocationId = post.id;
+      this.allocationForm = {
+        name: post.name || "",
+        type: post.type === "percent_remainder" ? "percent_remainder" : "daily_target",
+        amount: Number(post.amount) || 0,
+        dueDate: post.dueDate || "",
+        note: post.note || "",
+        active: post.active !== false
+      };
+      this.showAllocationModal = true;
+    },
+
+    async saveAllocationPost() {
+      const f = this.allocationForm;
+      const cleanName = String(f.name || "").trim();
+      if (!cleanName) {
+        this.showToast("Nama pos pembagian wajib diisi.", "warning");
+        return;
+      }
+      const cleanAmount = Math.max(0, Number(f.amount) || 0);
+      if (cleanAmount <= 0) {
+        this.showToast("Nilai target / persentase harus lebih dari 0.", "warning");
+        return;
+      }
+      if (f.type === "percent_remainder" && cleanAmount > 100) {
+        this.showToast("Persentase tidak boleh melebihi 100%.", "warning");
+        return;
+      }
+
+      let nextPosts;
+      if (this.editingAllocationId) {
+        nextPosts = this.allocationPosts.map((p) =>
+          p.id === this.editingAllocationId
+            ? {
+                ...p,
+                name: cleanName,
+                type: f.type,
+                amount: cleanAmount,
+                dueDate: String(f.dueDate || "").trim(),
+                note: String(f.note || "").trim(),
+                active: Boolean(f.active)
+              }
+            : p
+        );
+      } else {
+        const maxOrder = this.allocationPosts.reduce(
+          (m, p) => Math.max(m, Number(p.order) || 0),
+          0
+        );
+        nextPosts = [
+          ...this.allocationPosts,
+          {
+            id: `pos-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            name: cleanName,
+            type: f.type,
+            amount: cleanAmount,
+            dueDate: String(f.dueDate || "").trim(),
+            note: String(f.note || "").trim(),
+            active: Boolean(f.active),
+            order: maxOrder + 1
+          }
+        ];
+      }
+
+      const pctCheck = validateAllocationPercentTotal(nextPosts);
+      if (!pctCheck.valid) {
+        this.showToast(
+          `Total pos 'Persentase Sisa' aktif saat ini ${pctCheck.totalPercent}% (harus 100%). Sesuaikan persentase pos lain agar pas 100%.`,
+          "warning"
+        );
+        return;
+      }
+
+      this.allocationPosts = nextPosts;
+      await saveSettings({ allocationPosts: nextPosts });
+      this.showAllocationModal = false;
+      this.showToast("Pos pembagian keuangan disimpan.", "success");
+    },
+
+    async toggleAllocationPostActive(post) {
+      if (!post) return;
+      const nextPosts = this.allocationPosts.map((p) =>
+        p.id === post.id ? { ...p, active: p.active === false } : p
+      );
+      this.allocationPosts = nextPosts;
+      await saveSettings({ allocationPosts: nextPosts });
+    },
+
+    async moveAllocationPost(post, delta) {
+      if (!post) return;
+      const sorted = [...this.allocationPosts].sort(
+        (a, b) => (Number(a.order) || 999) - (Number(b.order) || 999)
+      );
+      const idx = sorted.findIndex((p) => p.id === post.id);
+      const targetIdx = idx + delta;
+      if (idx < 0 || targetIdx < 0 || targetIdx >= sorted.length) return;
+      const temp = sorted[idx];
+      sorted[idx] = sorted[targetIdx];
+      sorted[targetIdx] = temp;
+      const reindexed = sorted.map((p, i) => ({ ...p, order: i + 1 }));
+      this.allocationPosts = reindexed;
+      await saveSettings({ allocationPosts: reindexed });
+    },
+
+    removeAllocationPost(post) {
+      if (!post) return;
+      this.openConfirmDialog({
+        title: "Hapus Pos Pembagian?",
+        message: `Hapus "${post.name}" dari daftar pembagian laba otomatis?`,
+        confirmLabel: "Ya, Hapus",
+        danger: true,
+        onConfirm: async () => {
+          const nextPosts = this.allocationPosts
+            .filter((p) => p.id !== post.id)
+            .map((p, i) => ({ ...p, order: i + 1 }));
+          this.allocationPosts = nextPosts;
+          await saveSettings({ allocationPosts: nextPosts });
+          this.showToast("Pos pembagian dihapus.", "info");
+        }
+      });
+    },
+
+    resetAllocationPostsToDefault() {
+      this.openConfirmDialog({
+        title: "Reset Pos ke Default?",
+        message:
+          "Kembalikan daftar pembagian ke 5 pos awal (Tagihan Rutin Bulanan, Pegadaian Cincin 1 & 2, Gaji Hilmy 60%, Cadangan Toko 40%)?",
+        confirmLabel: "🔄 Ya, Reset Default",
+        danger: false,
+        onConfirm: async () => {
+          const fresh = cloneDefaultAllocationPosts();
+          this.allocationPosts = fresh;
+          await saveSettings({ allocationPosts: fresh });
+          this.showToast("Daftar pos pembagian dikembalikan ke default.", "success");
+        }
+      });
     },
 
     get openCustomerOrders() {

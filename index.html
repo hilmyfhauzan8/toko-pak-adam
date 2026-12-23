@@ -537,28 +537,64 @@
                 <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 class="text-sm font-black text-slate-900 dark:text-white">Grafik Tren Keuntungan</h3>
-                    <div class="flex items-center gap-3 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                      <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-blue-600 dark:bg-[#93b4f6]"></span> Laba Telur</span>
-                      <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-emerald-500"></span> Laba Tahu</span>
-                      <span>(Ketuk batang untuk lihat rincian)</span>
+                    <div class="flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                      <template x-if="profitChartType !== 'omzet_laba'">
+                        <div class="flex items-center gap-3">
+                          <span x-show="profitChartType === 'line'" class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-emerald-500"></span> Total Laba</span>
+                          <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-blue-600 dark:bg-[#93b4f6]"></span> Laba Telur</span>
+                          <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-emerald-500" :class="profitChartType === 'line' ? 'opacity-60' : ''"></span> Laba Tahu</span>
+                        </div>
+                      </template>
+                      <template x-if="profitChartType === 'omzet_laba'">
+                        <div class="flex items-center gap-3">
+                          <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-slate-400 dark:bg-slate-500"></span> Omzet</span>
+                          <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-emerald-500"></span> Laba Bersih</span>
+                        </div>
+                      </template>
                     </div>
                   </div>
-                  <div class="flex items-center gap-1.5">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <div class="flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-extrabold dark:border-[#2a2e3e] dark:bg-[#11131a]">
+                      <button
+                        type="button"
+                        @click="profitChartType = 'bar'"
+                        class="rounded-lg px-2.5 py-1 transition"
+                        :class="profitChartType === 'bar' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-600 dark:text-slate-400'"
+                      >
+                        📊 Batang
+                      </button>
+                      <button
+                        type="button"
+                        @click="profitChartType = 'line'"
+                        class="rounded-lg px-2.5 py-1 transition"
+                        :class="profitChartType === 'line' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-600 dark:text-slate-400'"
+                      >
+                        📈 Garis
+                      </button>
+                      <button
+                        type="button"
+                        @click="profitChartType = 'omzet_laba'"
+                        class="rounded-lg px-2.5 py-1 transition"
+                        :class="profitChartType === 'omzet_laba' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'text-slate-600 dark:text-slate-400'"
+                      >
+                        ⚖️ Omzet
+                      </button>
+                    </div>
                     <button
                       type="button"
                       @click="shiftProfitWindow(1)"
                       :disabled="!profitDashboardData.canGoOlder"
-                      class="min-h-[34px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-extrabold text-slate-800 disabled:opacity-40 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
+                      class="min-h-[34px] rounded-xl border border-slate-300 bg-slate-100 px-2.5 text-xs font-extrabold text-slate-800 disabled:opacity-40 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
                     >
-                      ◀ Sebelumnya
+                      ◀
                     </button>
                     <button
                       type="button"
                       @click="shiftProfitWindow(-1)"
                       :disabled="!profitDashboardData.canGoNewer"
-                      class="min-h-[34px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-extrabold text-slate-800 disabled:opacity-40 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
+                      class="min-h-[34px] rounded-xl border border-slate-300 bg-slate-100 px-2.5 text-xs font-extrabold text-slate-800 disabled:opacity-40 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
                     >
-                      Terbaru ▶
+                      ▶
                     </button>
                   </div>
                 </div>
@@ -569,7 +605,8 @@
                   </div>
                 </template>
 
-                <template x-if="profitDashboardData.buckets.length > 0">
+                <!-- CHART 1: BATANG BERTUMPUK (LABA TELUR + TAHU) -->
+                <template x-if="profitDashboardData.buckets.length > 0 && profitChartType === 'bar'">
                   <div class="flex h-60 items-end gap-1.5 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50/60 px-2.5 pb-2 pt-6 dark:border-[#252938] dark:bg-[#11131a]" data-no-swipe>
                     <template x-for="b in profitDashboardData.buckets" :key="'bar-' + b.key">
                       <button
@@ -590,6 +627,53 @@
                             ></div>
                             <div class="w-full flex-1 bg-emerald-500"></div>
                           </div>
+                        </div>
+                        <span class="w-full truncate text-center font-mono text-[10px] font-bold text-slate-600 dark:text-slate-400" x-text="b.label"></span>
+                      </button>
+                    </template>
+                  </div>
+                </template>
+
+                <!-- CHART 2: LINE CHART (TREN LABA TOTAL, TELUR, TAHU) -->
+                <template x-if="profitDashboardData.buckets.length > 0 && profitChartType === 'line'">
+                  <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 dark:border-[#252938] dark:bg-[#11131a]" data-no-swipe>
+                    <svg viewBox="0 0 600 190" class="h-48 w-full overflow-visible text-slate-700 dark:text-slate-200" x-html="profitLineChartSvgMarkup"></svg>
+                    <div class="mt-1 flex justify-between gap-1 overflow-x-auto px-2">
+                      <template x-for="pt in profitLineChartSvg.dots" :key="'llbl-' + pt.key">
+                        <button
+                          type="button"
+                          @click="selectedProfitBucketKey = pt.key"
+                          class="min-w-[34px] rounded px-1 py-0.5 font-mono text-[10px] font-bold"
+                          :class="selectedProfitBucket?.key === pt.key ? 'bg-amber-400 text-slate-950' : 'text-slate-600 dark:text-slate-400'"
+                          x-text="pt.label"
+                        ></button>
+                      </template>
+                    </div>
+                  </div>
+                </template>
+
+                <!-- CHART 3: OMZET VS LABA BERSIH -->
+                <template x-if="profitDashboardData.buckets.length > 0 && profitChartType === 'omzet_laba'">
+                  <div class="flex h-60 items-end gap-1.5 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50/60 px-2.5 pb-2 pt-6 dark:border-[#252938] dark:bg-[#11131a]" data-no-swipe>
+                    <template x-for="b in profitDashboardData.buckets" :key="'omz-' + b.key">
+                      <button
+                        type="button"
+                        @click="selectedProfitBucketKey = b.key"
+                        class="flex h-full min-w-[44px] flex-1 flex-col items-center justify-end gap-1 rounded-lg px-0.5 py-1 transition"
+                        :class="selectedProfitBucket?.key === b.key ? 'bg-amber-100/80 ring-2 ring-amber-400 dark:bg-amber-500/15' : 'hover:bg-slate-200/60 dark:hover:bg-[#1b1f2d]'"
+                      >
+                        <span class="font-mono text-[9px] font-black text-emerald-700 dark:text-emerald-300" x-text="b.omzet > 0 ? Math.round((b.labaTotal / b.omzet) * 100) + '%' : '0%'"></span>
+                        <div class="flex w-full flex-1 items-end justify-center gap-0.5">
+                          <div
+                            class="w-3 rounded-t bg-slate-400/80 dark:bg-slate-500"
+                            :style="'height:' + Math.max(4, Math.round((Math.max(0, b.omzet) / profitMaxOmzet) * 100)) + '%'"
+                            title="Omzet"
+                          ></div>
+                          <div
+                            class="w-3 rounded-t bg-emerald-500"
+                            :style="'height:' + Math.max(4, Math.round((Math.max(0, b.labaTotal) / profitMaxOmzet) * 100)) + '%'"
+                            title="Laba Bersih"
+                          ></div>
                         </div>
                         <span class="w-full truncate text-center font-mono text-[10px] font-bold text-slate-600 dark:text-slate-400" x-text="b.label"></span>
                       </button>
@@ -648,6 +732,193 @@
                       <div class="flex justify-between">
                         <span class="font-bold text-slate-600 dark:text-slate-400">Total Transaksi</span>
                         <span class="font-mono font-bold text-slate-800 dark:text-slate-200" x-text="selectedProfitBucket.txCount + ' tx (' + selectedProfitBucket.activeDays + ' hari)'"></span>
+                      </div>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            <!-- ==================== PEMBAGIAN LABA OTOMATIS (WATERFALL) ==================== -->
+            <div class="space-y-3 rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-base font-black text-slate-900 dark:text-white">
+                    💰 Pembagian Laba Otomatis (Waterfall)
+                  </h3>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">
+                    Pos prioritas dipenuhi dulu secara berurutan, sisanya baru dibagi sesuai persentase.
+                  </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    @click="openNewAllocationPost()"
+                    class="min-h-[38px] rounded-xl bg-blue-600 px-3 text-xs font-black text-white shadow hover:bg-blue-700 dark:bg-[#b8ccf8] dark:text-[#172554]"
+                  >
+                    ➕ Tambah Pos
+                  </button>
+                  <button
+                    type="button"
+                    @click="resetAllocationPostsToDefault()"
+                    class="min-h-[38px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-700 hover:bg-slate-200 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-300"
+                  >
+                    🔄 Reset Default
+                  </button>
+                </div>
+              </div>
+
+              <!-- Kontrol Sumber Laba & Pengali Hari -->
+              <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-[#252938] dark:bg-[#11131a]">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[11px] font-extrabold uppercase text-slate-500 dark:text-slate-400">Sumber:</span>
+                  <button
+                    type="button"
+                    @click="allocationSource = 'period'"
+                    class="rounded-lg px-2.5 py-1 text-xs font-extrabold transition"
+                    :class="allocationSource === 'period' ? 'bg-indigo-700 text-white dark:bg-[#324a7d]' : 'bg-white text-slate-700 dark:bg-[#1b1f2c] dark:text-slate-300'"
+                  >
+                    Total Periode Grafik
+                  </button>
+                  <button
+                    type="button"
+                    x-show="selectedProfitBucket"
+                    @click="allocationSource = 'selected_bar'"
+                    class="rounded-lg px-2.5 py-1 text-xs font-extrabold transition"
+                    :class="allocationSource === 'selected_bar' ? 'bg-indigo-700 text-white dark:bg-[#324a7d]' : 'bg-white text-slate-700 dark:bg-[#1b1f2c] dark:text-slate-300'"
+                    x-text="'Terpilih (' + (selectedProfitBucket?.label || '-') + ')'"
+                  ></button>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[11px] font-extrabold uppercase text-slate-500 dark:text-slate-400">Target Harian ×:</span>
+                  <button
+                    type="button"
+                    @click="allocationDayMode = 'active_days'"
+                    class="rounded-lg px-2.5 py-1 text-xs font-extrabold transition"
+                    :class="allocationDayMode === 'active_days' ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950' : 'bg-white text-slate-700 dark:bg-[#1b1f2c] dark:text-slate-300'"
+                    x-text="'Hari Aktif (' + (allocationSource === 'selected_bar' && selectedProfitBucket ? selectedProfitBucket.activeDays : Math.max(1, profitDashboardData.totalActiveDays)) + ' hr)'"
+                  ></button>
+                  <button
+                    type="button"
+                    @click="allocationDayMode = 'single_day'"
+                    class="rounded-lg px-2.5 py-1 text-xs font-extrabold transition"
+                    :class="allocationDayMode === 'single_day' ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950' : 'bg-white text-slate-700 dark:bg-[#1b1f2c] dark:text-slate-300'"
+                  >
+                    1 Hari
+                  </button>
+                  <button
+                    type="button"
+                    @click="allocationDayMode = 'thirty_days'"
+                    class="rounded-lg px-2.5 py-1 text-xs font-extrabold transition"
+                    :class="allocationDayMode === 'thirty_days' ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950' : 'bg-white text-slate-700 dark:bg-[#1b1f2c] dark:text-slate-300'"
+                  >
+                    30 Hari
+                  </button>
+                </div>
+              </div>
+
+              <!-- Ringkasan Alur Waterfall -->
+              <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-[#262b3b] dark:bg-[#11131a]">
+                  <div class="text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">Laba Periode</div>
+                  <div class="mt-0.5 font-mono text-lg font-black text-slate-900 dark:text-white" x-text="formatRupiah(allocationSummary.labaBersih)"></div>
+                </div>
+                <div
+                  class="rounded-xl border px-3.5 py-2.5"
+                  :class="allocationSummary.allPriorityFulfilled ? 'border-emerald-300 bg-emerald-50/70 dark:border-emerald-500/40 dark:bg-emerald-950/20' : 'border-amber-300 bg-amber-50/70 dark:border-amber-500/40 dark:bg-amber-950/20'"
+                >
+                  <div class="text-[11px] font-bold uppercase text-slate-600 dark:text-slate-300">
+                    Pos Wajib (<span x-text="allocationSummary.dayMultiplier + ' hr'"></span>)
+                  </div>
+                  <div class="mt-0.5 flex items-baseline gap-2">
+                    <span class="font-mono text-lg font-black text-slate-900 dark:text-white" x-text="formatRupiah(allocationSummary.totalPriorityAllocated)"></span>
+                    <span class="font-mono text-xs font-bold text-slate-500 dark:text-slate-400" x-text="'/ ' + formatRupiah(allocationSummary.totalPriorityTarget)"></span>
+                  </div>
+                </div>
+                <div class="rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 dark:border-blue-500/40 dark:bg-blue-950/20">
+                  <div class="text-[11px] font-bold uppercase text-blue-800 dark:text-blue-300">Sisa Bebas Dibagi</div>
+                  <div class="mt-0.5 font-mono text-lg font-black text-blue-700 dark:text-[#9db7f5]" x-text="formatRupiah(allocationSummary.remainderAfterPriority)"></div>
+                </div>
+              </div>
+
+              <!-- Daftar Pos Pembagian -->
+              <div class="space-y-2">
+                <template x-for="(item, idx) in allocationSummary.items" :key="'alloc-' + item.id">
+                  <div
+                    class="rounded-2xl border p-3 transition"
+                    :class="
+                      item.active === false
+                        ? 'border-slate-200 bg-slate-100/70 opacity-60 dark:border-[#242838] dark:bg-[#11131a]'
+                        : item.status === 'fulfilled'
+                          ? 'border-emerald-300 bg-emerald-50/40 dark:border-emerald-500/40 dark:bg-emerald-950/15'
+                          : item.status === 'partial'
+                            ? 'border-amber-300 bg-amber-50/50 dark:border-amber-500/40 dark:bg-amber-950/20'
+                            : 'border-rose-200 bg-rose-50/40 dark:border-rose-500/30 dark:bg-rose-950/15'
+                    "
+                  >
+                    <div class="flex flex-wrap items-start justify-between gap-2">
+                      <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="rounded-md bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-black text-white dark:bg-[#2c3347]" x-text="'#' + (idx + 1)"></span>
+                          <span
+                            class="rounded-md px-2 py-0.5 text-[10px] font-extrabold"
+                            :class="item.type === 'daily_target' ? 'bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-300' : 'bg-blue-100 text-blue-800 dark:bg-[#2a3859] dark:text-[#b8ccf8]'"
+                            x-text="item.type === 'daily_target' ? 'Target Harian' : 'Persentase Sisa'"
+                          ></span>
+                          <span
+                            x-show="item.dueDate"
+                            class="rounded-md bg-slate-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 dark:bg-[#252a3a] dark:text-slate-300"
+                            x-text="'Jatuh tempo: ' + item.dueDate"
+                          ></span>
+                          <span
+                            x-show="item.status === 'partial' || item.status === 'unmet'"
+                            class="rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-black text-rose-800 dark:bg-rose-500/20 dark:text-rose-300"
+                            x-text="item.status === 'partial' ? 'Kurang ' + formatRupiah(item.shortfall) : 'Belum Terpenuhi'"
+                          ></span>
+                          <span
+                            x-show="item.status === 'fulfilled' && item.type === 'daily_target'"
+                            class="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
+                          >
+                            ✅ Terpenuhi
+                          </span>
+                        </div>
+
+                        <div class="mt-1 text-sm font-black text-slate-900 dark:text-white" x-text="item.name"></div>
+                        <div x-show="item.note" class="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400" x-text="item.note"></div>
+                      </div>
+
+                      <div class="flex flex-col items-end gap-1.5">
+                        <div class="text-right">
+                          <div class="font-mono text-base font-black text-slate-900 dark:text-white" x-text="formatRupiah(item.allocated)"></div>
+                          <div
+                            class="font-mono text-[11px] font-bold text-slate-500 dark:text-slate-400"
+                            x-text="item.type === 'daily_target' ? 'Target: ' + formatRupiah(item.target) + ' (' + formatRupiah(item.amount) + '/hr)' : 'Porsi: ' + item.amount + '%'"
+                          ></div>
+                        </div>
+                        <div class="flex items-center gap-1">
+                          <button type="button" @click="moveAllocationPost(item, -1)" class="rounded-lg bg-slate-200 px-2 py-1 text-[10px] font-black text-slate-800 dark:bg-[#252a3a] dark:text-slate-200" title="Naikkan prioritas">↑</button>
+                          <button type="button" @click="moveAllocationPost(item, 1)" class="rounded-lg bg-slate-200 px-2 py-1 text-[10px] font-black text-slate-800 dark:bg-[#252a3a] dark:text-slate-200" title="Turunkan prioritas">↓</button>
+                          <button
+                            type="button"
+                            @click="toggleAllocationPostActive(item)"
+                            class="rounded-lg px-2 py-1 text-[10px] font-black"
+                            :class="item.active !== false ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-slate-200 text-slate-600 dark:bg-[#252a3a] dark:text-slate-400'"
+                            x-text="item.active !== false ? 'Aktif' : 'Nonaktif'"
+                          ></button>
+                          <button type="button" @click="editAllocationPost(item)" class="rounded-lg bg-slate-200 px-2 py-1 text-[10px] font-bold text-slate-800 dark:bg-[#252a3a] dark:text-slate-200">✏️</button>
+                          <button type="button" @click="removeAllocationPost(item)" class="rounded-lg bg-rose-100 px-2 py-1 text-[10px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">🗑️</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div x-show="item.active !== false && item.type === 'daily_target'" class="mt-2">
+                      <div class="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-[#232736]">
+                        <div
+                          class="h-full transition-all duration-300"
+                          :class="item.status === 'fulfilled' ? 'bg-emerald-500' : (item.status === 'partial' ? 'bg-amber-500' : 'bg-rose-500')"
+                          :style="'width:' + item.progressPct + '%'"
+                        ></div>
                       </div>
                     </div>
                   </div>
@@ -4396,6 +4667,123 @@
             class="min-h-[54px] rounded-2xl bg-blue-600 px-4 text-base font-black text-white shadow-lg hover:bg-blue-700 active:scale-[0.99] dark:bg-[#b8ccf8] dark:text-[#172554] dark:hover:bg-[#c8d8fb] sm:col-span-3"
           >
             <span x-text="editingTxId ? '💾 Update Transaksi' : '✅ Simpan Transaksi'"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL TAMBAH / EDIT POS PEMBAGIAN LABA ==================== -->
+    <div
+      x-show="showAllocationModal"
+      x-cloak
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 dark:bg-black/75"
+    >
+      <div
+        @click.outside="showAllocationModal = false"
+        class="w-full max-w-md rounded-3xl border border-slate-300 bg-white p-5 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
+      >
+        <div class="mb-3 flex items-start justify-between gap-2">
+          <div>
+            <h3 class="text-lg font-black text-slate-900 dark:text-white" x-text="editingAllocationId ? '✏️ Edit Pos Pembagian' : '➕ Tambah Pos Pembagian'"></h3>
+            <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Pos <strong>Target Harian</strong> diisi dulu berurutan; sisa laba dibagi ke <strong>Persentase Sisa</strong> (total 100%).
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="showAllocationModal = false"
+            class="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 text-sm font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+              Nama Pos <span class="text-rose-600">*</span>
+            </label>
+            <input
+              type="text"
+              x-model="allocationForm.name"
+              placeholder="Mis. Tabungan Kurban / Cicilan Motor"
+              class="min-h-[44px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+              Tipe Pos
+            </label>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                @click="allocationForm.type = 'daily_target'"
+                class="min-h-[42px] rounded-xl border px-3 text-xs font-black transition"
+                :class="allocationForm.type === 'daily_target' ? 'border-amber-500 bg-amber-400 text-slate-950' : 'border-slate-300 bg-slate-50 text-slate-700 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-300'"
+              >
+                Target Harian (Rp/hr)
+              </button>
+              <button
+                type="button"
+                @click="allocationForm.type = 'percent_remainder'"
+                class="min-h-[42px] rounded-xl border px-3 text-xs font-black transition"
+                :class="allocationForm.type === 'percent_remainder' ? 'border-blue-600 bg-blue-600 text-white dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]' : 'border-slate-300 bg-slate-50 text-slate-700 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-300'"
+              >
+                Persentase Sisa (%)
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                <span x-text="allocationForm.type === 'daily_target' ? 'Target (Rp / hari)' : 'Porsi (%)'"></span>
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
+                x-model.number="allocationForm.amount"
+                class="min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3 font-mono text-lg font-black text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+              />
+            </div>
+            <div>
+              <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+                Jatuh Tempo (Opsional)
+              </label>
+              <input
+                type="date"
+                x-model="allocationForm.dueDate"
+                class="min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+              Catatan Rincian (Opsional)
+            </label>
+            <input
+              type="text"
+              x-model="allocationForm.note"
+              placeholder="Mis. Est. sewa modal / keterangan..."
+              class="min-h-[42px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+            />
+          </div>
+
+          <label class="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
+            <input type="checkbox" x-model="allocationForm.active" class="h-4 w-4 rounded border-slate-400" />
+            Pos Aktif dalam Perhitungan
+          </label>
+
+          <button
+            type="button"
+            @click="saveAllocationPost()"
+            class="min-h-[50px] w-full rounded-2xl bg-blue-600 text-sm font-black text-white shadow-lg hover:bg-blue-700 dark:bg-[#b8ccf8] dark:text-[#172554]"
+          >
+            💾 Simpan Pos Pembagian
           </button>
         </div>
       </div>

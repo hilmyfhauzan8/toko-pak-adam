@@ -66,6 +66,11 @@ import {
   computeLiveStocks
 } from "../src/lib/stock.js";
 import {
+  DEFAULT_ALLOCATION_POSTS,
+  validateAllocationPercentTotal,
+  calculateWaterfallAllocation
+} from "../src/lib/allocation.js";
+import {
   mergeDailyProfits,
   aggregateProfitByPeriod
 } from "../src/lib/analytics.js";
@@ -2160,5 +2165,74 @@ describe("Dashboard Keuntungan (Laba Harian, Mingguan, Bulanan, Tahunan)", () =>
     expect(res[0].labaTahu).toBe(5000);
     expect(res[0].labaTotal).toBe(10000);
     expect(res[0].txCount).toBe(2);
+  });
+});
+
+describe("Pembagian Keuangan Otomatis (Waterfall Allocation)", () => {
+  it("Skenario 1: Laba di bawah total target prioritas (Rp160.000 < Rp239.000) membagi berurutan dan pos sisa dapat Rp0", () => {
+    const res = calculateWaterfallAllocation({
+      labaBersih: 160000,
+      posts: DEFAULT_ALLOCATION_POSTS,
+      dayMultiplier: 1
+    });
+
+    expect(res.totalPriorityTarget).toBe(239000); // 139k + 33k + 67k
+    expect(res.allPriorityFulfilled).toBe(false);
+    expect(res.remainderAfterPriority).toBe(0);
+
+    const byId = Object.fromEntries(res.items.map((i) => [i.id, i]));
+    expect(byId["pos-tagihan-rutin"].allocated).toBe(139000);
+    expect(byId["pos-tagihan-rutin"].status).toBe("fulfilled");
+    expect(byId["pos-pegadaian-1"].allocated).toBe(21000); // sisa 21k
+    expect(byId["pos-pegadaian-1"].shortfall).toBe(12000);
+    expect(byId["pos-pegadaian-1"].status).toBe("partial");
+    expect(byId["pos-pegadaian-2"].allocated).toBe(0);
+    expect(byId["pos-pegadaian-2"].status).toBe("unmet");
+    expect(byId["pos-gaji-hilmy"].allocated).toBe(0);
+    expect(byId["pos-cadangan-toko"].allocated).toBe(0);
+  });
+
+  it("Skenario 2: Laba pas target prioritas (Rp239.000) memenuhi semua pos wajib dan sisa bebas Rp0", () => {
+    const res = calculateWaterfallAllocation({
+      labaBersih: 239000,
+      posts: DEFAULT_ALLOCATION_POSTS,
+      dayMultiplier: 1
+    });
+    expect(res.allPriorityFulfilled).toBe(true);
+    expect(res.totalPriorityShortfall).toBe(0);
+    expect(res.remainderAfterPriority).toBe(0);
+    const byId = Object.fromEntries(res.items.map((i) => [i.id, i]));
+    expect(byId["pos-pegadaian-2"].allocated).toBe(67000);
+    expect(byId["pos-gaji-hilmy"].allocated).toBe(0);
+  });
+
+  it("Skenario 3: Laba surplus (Rp339.000) & pengali 30 hari membagi sisa 60% / 40% dan validasi total persentase", () => {
+    expect(validateAllocationPercentTotal(DEFAULT_ALLOCATION_POSTS).valid).toBe(true);
+    const badPosts = DEFAULT_ALLOCATION_POSTS.map((p) =>
+      p.id === "pos-gaji-hilmy" ? { ...p, amount: 70 } : p
+    );
+    expect(validateAllocationPercentTotal(badPosts).valid).toBe(false);
+
+    const surplus = calculateWaterfallAllocation({
+      labaBersih: 339000,
+      posts: DEFAULT_ALLOCATION_POSTS,
+      dayMultiplier: 1
+    });
+    expect(surplus.remainderAfterPriority).toBe(100000);
+    const byId = Object.fromEntries(surplus.items.map((i) => [i.id, i]));
+    expect(byId["pos-gaji-hilmy"].allocated).toBe(60000);
+    expect(byId["pos-cadangan-toko"].allocated).toBe(40000);
+
+    // Pengali 30 hari: target prioritas = 239.000 * 30 = 7.170.000; laba 8.170.000 -> sisa 1.000.000
+    const monthly = calculateWaterfallAllocation({
+      labaBersih: 8170000,
+      posts: DEFAULT_ALLOCATION_POSTS,
+      dayMultiplier: 30
+    });
+    expect(monthly.totalPriorityTarget).toBe(7170000);
+    expect(monthly.remainderAfterPriority).toBe(1000000);
+    const mById = Object.fromEntries(monthly.items.map((i) => [i.id, i]));
+    expect(mById["pos-gaji-hilmy"].allocated).toBe(600000);
+    expect(mById["pos-cadangan-toko"].allocated).toBe(400000);
   });
 });
