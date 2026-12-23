@@ -642,10 +642,21 @@ function kasirApp() {
       const totalModal = Math.max(0, Math.round(finalTotal - netProfit));
       const modalPerButir = qty > 0 ? Math.round(totalModal / qty) : 0;
       const modalPerRak = qty > 0 ? Math.round((totalModal / qty) * 30) : 0;
+      const resolved = resolvePriceForDate(
+        tx.item_name,
+        tx.tx_date,
+        this.combinedPriceHistory,
+        this.products
+      );
+      const jualPerButir = qty > 0 ? Math.round(finalTotal / qty) : 0;
+      const jualPerRak =
+        qty > 0 ? Math.round((finalTotal / qty) * 30) : Number(resolved?.jualRakBks) || 0;
       return {
         totalModal,
         modalPerButir,
-        modalPerRak
+        modalPerRak,
+        jualPerButir,
+        jualPerRak
       };
     },
 
