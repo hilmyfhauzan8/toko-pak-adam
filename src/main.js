@@ -463,7 +463,7 @@ function kasirApp() {
       note: ""
     },
 
-    // State Layar Pengeluaran (Arus_Kas Tipe = "Keluar")
+    // State Layar Pengeluaran (cashflow_logs Tipe = "Keluar")
     pengeluaranCategories: PENGELUARAN_CATEGORIES,
     pengeluaranPresets: PENGELUARAN_QUICK_PRESETS,
     pengeluaranTab: "pending", // "pending" | "synced"
@@ -478,7 +478,7 @@ function kasirApp() {
       note: ""
     },
 
-    // State Modal Bonus Telur (Tab Pelanggan -> Pengeluaran Arus_Kas)
+    // State Modal Bonus Telur (Tab Pelanggan -> Pengeluaran cashflow_logs)
     showBonusTelurModal: false,
     bonusTelurForm: {
       customerId: "",
@@ -2979,8 +2979,8 @@ function kasirApp() {
         message:
           `Berikan 1 bungkus Bonus Tahu (Tahu (B)) kepada "${entry.nama}"? ` +
           `Otomatis dicatat sebagai:\n` +
-          `• Pengeluaran Rp${HARGA_MODAL_TAHU.toLocaleString("id-ID")} (Lainnya → Arus_Kas)\n` +
-          `• Transaksi Bonus di Input_Harian (mengurangi Stok_Tahu & update Monitoring_Loyalitas).`,
+          `• Pengeluaran Rp${HARGA_MODAL_TAHU.toLocaleString("id-ID")} (Lainnya → cashflow_logs)\n` +
+          `• Transaksi Bonus (mengurangi stok tahu & memperbarui loyalitas).`,
         confirmLabel: "🎁 Ya, Berikan Bonus Tahu",
         danger: false,
         onConfirm: async () => {
@@ -4515,7 +4515,7 @@ function kasirApp() {
       if (count === 0) return;
       this.openConfirmDialog({
         title: "Hapus Riwayat Terkirim?",
-        message: `Bersihkan ${count} riwayat transaksi yang sudah ter-upload ke Sheets dari memori tablet? (Data di Google Sheets tidak ikut terhapus).`,
+        message: `Bersihkan ${count} riwayat transaksi tersinkron dari cache lokal tablet? (Data di Supabase tidak ikut terhapus).`,
         confirmLabel: "Ya, Bersihkan",
         danger: true,
         onConfirm: async () => {
@@ -4526,7 +4526,7 @@ function kasirApp() {
       });
     },
 
-    // --- Edit Harga Telur Langsung dari Tab Harga -> Referensi_Harga!A:K ---
+    // --- Edit Harga Telur Langsung dari Tab Harga -> price_history ---
     openEditPriceModal(item) {
       if (!this.isOwner) {
         this.showToast("Hanya Owner yang dapat mengubah harga.", "warning");
@@ -4658,7 +4658,7 @@ function kasirApp() {
       }
     },
 
-    // --- Stock Management Actions (Stok_Telur, Stok_Tahu, Sortir Nota, & Modal Baru Referensi_Harga) ---
+    // --- Stock Management Actions (stock_logs, Sortir Nota, & price_history) ---
     openStockModal(itemName = "Telur (K)", status = "Masuk", mode = "single") {
       this.editingStockId = null;
       this.editingPriceId = null;
@@ -5070,7 +5070,7 @@ function kasirApp() {
       });
     },
 
-    // --- Setor Uang Tahu Actions (Subuh -> Pulang -> Arus_Kas & Setoran_Tahu) ---
+    // --- Setor Uang Tahu Actions (Subuh -> Pulang -> setoran_tahu) ---
     applySupplierFormState(supplierName) {
       const supName = String(supplierName || "Anny").trim() || "Anny";
       const cfg =
@@ -5361,7 +5361,7 @@ function kasirApp() {
         } else {
           await addSetoranLog({ ...entry, ...this.currentActorStamp });
           this.showToast(
-            `Setoran ${supName} disimpan (${entry.tahu_terjual} bks → ${formatRupiah(entry.total_setor)}). Tekan Update ke Sheets saat online.`,
+            `Setoran ${supName} disimpan (${entry.tahu_terjual} bks → ${formatRupiah(entry.total_setor)}).`,
             "success"
           );
         }
@@ -5416,7 +5416,7 @@ function kasirApp() {
       });
     },
 
-    // --- Pengeluaran Actions (Arus_Kas Tipe = "Keluar") ---
+    // --- Pengeluaran Actions (cashflow_logs Tipe = "Keluar") ---
     openPengeluaranScreen() {
       if (this.editingPengeluaranId === null) {
         this.expenseForm.expenseDate = this.stickyDate || getTodayDateString();
