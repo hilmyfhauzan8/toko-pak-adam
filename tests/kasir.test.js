@@ -2270,18 +2270,23 @@ describe("Supabase Row Mappers & Pagination", () => {
       payment_status: "pending_payment",
       status_label: "⏳ Pending Bayar",
       net_profit: 5000,
+      created_by_email: "hilmyfhauzan8@gmail.com",
+      created_by_name: "Hilmy",
       created_at: "2026-12-27T05:00:00.000Z"
     };
     const dbRow = txToRow(localTx);
     expect(dbRow.client_tx_id).toBe("tx-supa-1");
     expect(dbRow.payment_status).toBe("pending_payment");
     expect(dbRow.qty).toBe(30);
+    expect(dbRow.created_by_name).toBe("Hilmy");
+    expect(dbRow.created_by_email).toBe("hilmyfhauzan8@gmail.com");
 
     const back = rowToTx(dbRow);
     expect(back.sync_status).toBe("synced");
     expect(back.payment_status).toBe("pending_payment");
     expect(back.final_total).toBe(52000);
     expect(back.net_profit).toBe(5000);
+    expect(back.created_by_name).toBe("Hilmy");
   });
 
   it("orderToRow & rowToOrder memetakan status open <-> pending dan pack/unpack items_json", () => {

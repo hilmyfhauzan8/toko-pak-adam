@@ -72,6 +72,33 @@ export function onAuthChange(callback, client = getSupabaseClient()) {
   return data?.subscription || null;
 }
 
+export async function fetchOwnAccessProfile(email, client = getSupabaseClient()) {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!cleanEmail) return null;
+  const { data, error } = await client
+    .from("store_access")
+    .select("email, role, display_name, is_active")
+    .ilike("email", cleanEmail)
+    .maybeSingle();
+  if (error) {
+    throw new Error(error.message || "Gagal memeriksa hak akses akun.");
+  }
+  return data || null;
+}
+
+export async function callManageStaff(action, payload = {}, client = getSupabaseClient()) {
+  const { data, error } = await client.functions.invoke("manage-staff", {
+    body: { action, ...payload }
+  });
+  if (error) {
+    throw new Error(error.message || "Gagal memanggil layanan kelola karyawan.");
+  }
+  if (!data || data.ok === false) {
+    throw new Error(data?.error || "Operasi kelola karyawan ditolak.");
+  }
+  return data;
+}
+
 function cleanIsoDateOrNull(val) {
   const s = String(val || "").trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
@@ -131,6 +158,8 @@ export function txToRow(tx) {
       tx.legacy_row_no !== undefined && tx.legacy_row_no !== null
         ? Number(tx.legacy_row_no)
         : null,
+    created_by_email: String(tx.created_by_email || "").trim(),
+    created_by_name: String(tx.created_by_name || "").trim(),
     created_at: cleanTimestamp(tx.created_at),
     updated_at: cleanTimestamp(tx.updated_at || tx.created_at)
   };
@@ -167,6 +196,8 @@ export function rowToTx(row) {
       row.legacy_row_no !== null && row.legacy_row_no !== undefined
         ? Number(row.legacy_row_no)
         : null,
+    created_by_email: String(row.created_by_email || "").trim(),
+    created_by_name: String(row.created_by_name || "").trim(),
     sync_status: "synced",
     created_at: row.created_at || new Date().toISOString(),
     updated_at: row.updated_at || row.created_at || new Date().toISOString(),
@@ -199,6 +230,8 @@ export function priceToRow(p) {
     qty_rak: Math.max(0, Math.round((Number(p.qtyRak ?? p.qty_rak) || 0) * 100) / 100),
     nota: String(p.nota || "").trim(),
     notes: String(p.keterangan ?? p.notes ?? "").trim(),
+    created_by_email: String(p.created_by_email || "").trim(),
+    created_by_name: String(p.created_by_name || "").trim(),
     created_at: cleanTimestamp(p.created_at),
     updated_at: cleanTimestamp(p.updated_at || p.created_at)
   };
@@ -218,7 +251,9 @@ export function rowToPrice(row, idx = 0) {
     modalButir: Number(row.cost_per_butir) || 0,
     qtyRak: Number(row.qty_rak) || 0,
     nota: String(row.nota || "").trim(),
-    keterangan: String(row.notes || "").trim()
+    keterangan: String(row.notes || "").trim(),
+    created_by_email: String(row.created_by_email || "").trim(),
+    created_by_name: String(row.created_by_name || "").trim()
   };
 }
 
@@ -233,6 +268,8 @@ export function stockLogToRow(s) {
     unit: String(s.unit || (isTahu ? "Bungkus" : "Butir")).trim(),
     status: s.status === "Keluar" ? "Keluar" : "Masuk",
     note: String(s.note || "").trim(),
+    created_by_email: String(s.created_by_email || "").trim(),
+    created_by_name: String(s.created_by_name || "").trim(),
     created_at: cleanTimestamp(s.created_at),
     updated_at: cleanTimestamp(s.updated_at || s.created_at)
   };
@@ -248,6 +285,8 @@ export function rowToStockLog(row) {
     unit: String(row.unit || (row.jenis === "Tahu" ? "Bungkus" : "Butir")),
     status: row.status === "Keluar" ? "Keluar" : "Masuk",
     note: String(row.note || ""),
+    created_by_email: String(row.created_by_email || "").trim(),
+    created_by_name: String(row.created_by_name || "").trim(),
     sync_status: "synced",
     created_at: row.created_at || new Date().toISOString(),
     updated_at: row.updated_at || row.created_at || new Date().toISOString(),
@@ -266,6 +305,8 @@ export function cashflowToRow(e) {
     payment_method: String(e.payment_method || "Tunai").trim() || "Tunai",
     note: String(e.note || "").trim(),
     keterangan_sheet: String(e.keterangan_sheet || "").trim(),
+    created_by_email: String(e.created_by_email || "").trim(),
+    created_by_name: String(e.created_by_name || "").trim(),
     created_at: cleanTimestamp(e.created_at),
     updated_at: cleanTimestamp(e.updated_at || e.created_at)
   };
@@ -282,6 +323,8 @@ export function rowToCashflow(row) {
     payment_method: String(row.payment_method || "Tunai").trim(),
     note: String(row.note || ""),
     keterangan_sheet: String(row.keterangan_sheet || ""),
+    created_by_email: String(row.created_by_email || "").trim(),
+    created_by_name: String(row.created_by_name || "").trim(),
     sync_status: "synced",
     created_at: row.created_at || new Date().toISOString(),
     updated_at: row.updated_at || row.created_at || new Date().toISOString(),
@@ -303,6 +346,8 @@ export function setoranToRow(s) {
     celengan: Math.round(Number(s.celengan) || 0),
     total_setor: Math.round(Number(s.total_setor) || 0),
     note: String(s.note || "").trim(),
+    created_by_email: String(s.created_by_email || "").trim(),
+    created_by_name: String(s.created_by_name || "").trim(),
     created_at: cleanTimestamp(s.created_at),
     updated_at: cleanTimestamp(s.updated_at || s.created_at)
   };
@@ -322,6 +367,8 @@ export function rowToSetoran(row) {
     celengan: Math.round(Number(row.celengan) || 0),
     total_setor: Math.round(Number(row.total_setor) || 0),
     note: String(row.note || ""),
+    created_by_email: String(row.created_by_email || "").trim(),
+    created_by_name: String(row.created_by_name || "").trim(),
     sync_status: "synced",
     created_at: row.created_at || new Date().toISOString(),
     updated_at: row.updated_at || row.created_at || new Date().toISOString(),
@@ -337,6 +384,8 @@ export function manualDebtToRow(d) {
     detail: String(d.detail || "Catatan utang manual").trim(),
     amount: Math.round(Number(d.amount) || 0),
     is_legacy: Boolean(d.is_legacy),
+    created_by_email: String(d.created_by_email || "").trim(),
+    created_by_name: String(d.created_by_name || "").trim(),
     created_at: cleanTimestamp(d.created_at),
     updated_at: cleanTimestamp(d.updated_at || d.created_at)
   };
@@ -350,6 +399,8 @@ export function rowToManualDebt(row) {
     detail: String(row.detail || "Catatan utang manual"),
     amount: Math.round(Number(row.amount) || 0),
     is_legacy: Boolean(row.is_legacy),
+    created_by_email: String(row.created_by_email || "").trim(),
+    created_by_name: String(row.created_by_name || "").trim(),
     sync_status: "synced",
     created_at: row.created_at || new Date().toISOString(),
     updated_at: row.updated_at || row.created_at || new Date().toISOString(),
@@ -383,6 +434,8 @@ export function orderToRow(o) {
     items_json: items,
     note: String(o.note || "").trim(),
     status: dbStatus,
+    created_by_email: String(o.created_by_email || "").trim(),
+    created_by_name: String(o.created_by_name || "").trim(),
     created_at: cleanTimestamp(o.created_at),
     updated_at: cleanTimestamp(o.updated_at || o.created_at)
   };
@@ -400,6 +453,8 @@ export function rowToOrder(row) {
     unit: String(first.unit || row.unit || "").trim(),
     note: String(row.note || ""),
     status: row.status === "done" ? "done" : "open",
+    created_by_email: String(row.created_by_email || "").trim(),
+    created_by_name: String(row.created_by_name || "").trim(),
     created_at: row.created_at || new Date().toISOString(),
     updated_at: row.updated_at || row.created_at || new Date().toISOString()
   };

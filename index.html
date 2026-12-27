@@ -156,6 +156,12 @@
               ></span>
               <span x-text="autoSyncBadgeLabel"></span>
             </button>
+            <span
+              x-show="authSession"
+              class="hidden sm:inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold"
+              :class="isOwner ? 'bg-indigo-100 text-indigo-900 border border-indigo-300 dark:bg-[#2a3859] dark:text-[#dbe7ff] dark:border-[#3c507f]' : 'bg-teal-100 text-teal-900 border border-teal-300 dark:bg-teal-950/70 dark:text-teal-300 dark:border-teal-700/70'"
+              x-text="(isOwner ? '👑 ' : '🧑‍💼 ') + authDisplayName"
+            ></span>
             <button
               type="button"
               @click="openOrdersModal()"
@@ -177,6 +183,7 @@
         <nav class="order-3 flex w-full flex-wrap items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-100 p-1 dark:border-[#2a2e3e] dark:bg-[#11131a]">
           <button
             type="button"
+            x-show="isOwner"
             @click="activeScreen = 'laba'"
             class="min-h-[44px] rounded-xl px-3.5 text-sm font-extrabold transition"
             :class="activeScreen === 'laba' ? 'bg-emerald-600 text-white shadow-sm dark:bg-emerald-400 dark:text-slate-950' : 'text-slate-700 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-[#1e2230]'"
@@ -466,6 +473,22 @@
 
                 <button
                   type="button"
+                  x-show="isOwner"
+                  @click="showMenuDrawer = false; openStaffModal()"
+                  class="flex w-full items-start gap-3 rounded-xl border border-indigo-200 bg-indigo-50/70 p-2.5 text-left transition hover:bg-indigo-100 dark:border-[#324a7d] dark:bg-[#1d2538] dark:hover:bg-[#26324d]"
+                >
+                  <span class="mt-0.5 text-base">👥</span>
+                  <div class="flex-1">
+                    <div class="text-xs font-black text-indigo-950 dark:text-[#dbe7ff]">Kelola Akun Karyawan</div>
+                    <p class="mt-0.5 text-[11px] text-indigo-800/80 dark:text-slate-300">
+                      Tambah akun kasir baru, nonaktifkan akses, atau reset kata sandi.
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  x-show="isOwner"
                   @click="showMenuDrawer = false; showBackupModal = true"
                   class="flex w-full items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-left transition hover:bg-slate-100 dark:border-[#262a3a] dark:bg-[#12141c] dark:hover:bg-[#1f2332]"
                 >
@@ -502,6 +525,7 @@
 
                 <button
                   type="button"
+                  x-show="isOwner"
                   @click="showMenuDrawer = false; showSettingsModal = true"
                   class="flex w-full items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-left transition hover:bg-slate-100 dark:border-[#262a3a] dark:bg-[#12141c] dark:hover:bg-[#1f2332]"
                 >
@@ -523,7 +547,7 @@
                   <span class="mt-0.5 text-base">🚪</span>
                   <div class="flex-1">
                     <div class="text-xs font-black text-rose-800 dark:text-rose-200">Keluar (Logout)</div>
-                    <p class="mt-0.5 truncate text-[11px] text-rose-700/80 dark:text-rose-300/80" x-text="authUserEmail || 'Akun Pemilik'"></p>
+                    <p class="mt-0.5 truncate text-[11px] text-rose-700/80 dark:text-rose-300/80" x-text="(isOwner ? 'Owner · ' : 'Kasir · ') + (authDisplayName || authUserEmail)"></p>
                   </div>
                 </button>
               </div>
@@ -553,7 +577,23 @@
       <div class="swiper-wrapper" :class="activeScreen === 'kasir' ? 'lg:h-full' : ''">
         <!-- ==================== LAYAR 0: DASHBOARD KEUNTUNGAN (LABA) ==================== -->
         <div class="swiper-slide w-full">
-          <main class="mx-auto w-full max-w-[1400px] flex-1 space-y-4 p-4">
+          <div x-show="!isOwner" x-cloak class="mx-auto max-w-lg p-6">
+            <div class="rounded-3xl border border-slate-300 bg-white p-6 text-center shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24]">
+              <div class="text-3xl">🔒</div>
+              <h3 class="mt-2 text-base font-black text-slate-900 dark:text-white">Akses Terbatas (Khusus Owner)</h3>
+              <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Dashboard Laba &amp; Pembagian Keuangan hanya dapat dilihat oleh akun Owner.
+              </p>
+              <button
+                type="button"
+                @click="activeScreen = 'kasir'"
+                class="mt-4 min-h-[44px] rounded-xl bg-blue-600 px-4 text-xs font-black text-white dark:bg-[#b8ccf8] dark:text-[#172554]"
+              >
+                Kembali ke Kasir
+              </button>
+            </div>
+          </div>
+          <main x-show="isOwner" class="mx-auto w-full max-w-[1400px] flex-1 space-y-4 p-4">
             <!-- Header & Kontrol Periode -->
             <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
               <div>
@@ -1858,7 +1898,7 @@
           </div>
           <button
             type="button"
-            x-show="historyTab === 'pending' && pendingTransactions.length > 0"
+            x-show="isOwner && historyTab === 'pending' && pendingTransactions.length > 0"
             @click="recalculatePendingProfits()"
             class="min-h-[42px] shrink-0 rounded-xl border border-indigo-300 bg-indigo-50 px-3 text-xs font-extrabold text-indigo-800 hover:bg-indigo-100 dark:border-[#324a7d] dark:bg-[#222c44] dark:text-[#b8ccf8] dark:hover:bg-[#2c3857]"
             title="Samakan net_profit transaksi pending memakai modal dari Master Harga terbaru"
@@ -1867,7 +1907,7 @@
           </button>
           <button
             type="button"
-            x-show="historyTab === 'pending' && pendingTransactions.length > 0"
+            x-show="isOwner && historyTab === 'pending' && pendingTransactions.length > 0"
             @click="clearAllPendingHistory()"
             class="min-h-[42px] shrink-0 rounded-xl border border-rose-300 bg-rose-50 px-3 text-xs font-extrabold text-rose-700 hover:bg-rose-100 dark:border-rose-700/60 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-900/60"
           >
@@ -1875,7 +1915,7 @@
           </button>
           <button
             type="button"
-            x-show="historyTab === 'synced' && syncedTransactions.length > 0"
+            x-show="isOwner && historyTab === 'synced' && syncedTransactions.length > 0"
             @click="clearSyncedHistory()"
             class="min-h-[42px] shrink-0 rounded-xl border border-rose-300 bg-rose-50 px-3 text-xs font-bold text-rose-700 dark:border-rose-700/60 dark:bg-rose-950/50 dark:text-rose-300"
           >
@@ -2001,6 +2041,11 @@
                 ></span>
                 <span class="text-sm font-black text-slate-900 dark:text-white" x-text="tx.customer_name"></span>
                 <span class="text-xs text-slate-500 dark:text-slate-400" x-text="formatIndonesianFullDate(tx.tx_date)"></span>
+                <span
+                  x-show="tx.created_by_name"
+                  class="rounded-md bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-[#252a3a] dark:text-slate-300"
+                  x-text="'👤 ' + tx.created_by_name"
+                ></span>
               </div>
               <div class="mt-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
                 <template x-if="tx.category === 'Penjualan'">
@@ -2507,15 +2552,15 @@
                   <span>Jual / Butir:</span>
                   <strong class="font-mono text-slate-900 dark:text-white" x-text="formatRupiah(item.jualButir)"></strong>
                 </div>
-                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                <div x-show="isOwner" class="flex justify-between text-slate-500 dark:text-slate-400">
                   <span>Modal / Rak:</span>
                   <span class="font-mono font-bold text-slate-800 dark:text-slate-200" x-text="formatRupiah(item.modalRakBks)"></span>
                 </div>
-                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                <div x-show="isOwner" class="flex justify-between text-slate-500 dark:text-slate-400">
                   <span>Modal / Butir:</span>
                   <span class="font-mono" x-text="formatRupiah(item.modalButir)"></span>
                 </div>
-                <div class="flex justify-between text-emerald-700 dark:text-emerald-400">
+                <div x-show="isOwner" class="flex justify-between text-emerald-700 dark:text-emerald-400">
                   <span>Laba / Rak:</span>
                   <strong class="font-mono" x-text="formatRupiah((item.jualRakBks || 0) - (item.modalRakBks || 0))"></strong>
                 </div>
@@ -2523,6 +2568,7 @@
                   <span>Berlaku mulai (H+1): <strong class="font-mono" x-text="item.effectiveFrom || '-'"></strong></span>
                   <button
                     type="button"
+                    x-show="isOwner"
                     @click="openEditPriceModal(item)"
                     class="min-h-[34px] rounded-lg border border-blue-300 bg-blue-50 px-3 py-1 text-[11px] font-black text-blue-800 hover:bg-blue-100 dark:border-[#324a7d] dark:bg-[#1d2538] dark:text-[#b8ccf8]"
                   >
@@ -2559,11 +2605,11 @@
                   <span>Jual / Bungkus:</span>
                   <strong class="font-mono text-sm text-blue-700 dark:text-[#9db7f5]" x-text="formatRupiah(item.jualRakBks)"></strong>
                 </div>
-                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                <div x-show="isOwner" class="flex justify-between text-slate-500 dark:text-slate-400">
                   <span>Modal / Bungkus:</span>
                   <span class="font-mono font-bold text-slate-800 dark:text-slate-200" x-text="formatRupiah(item.modalRakBks)"></span>
                 </div>
-                <div class="flex justify-between text-emerald-700 dark:text-emerald-400">
+                <div x-show="isOwner" class="flex justify-between text-emerald-700 dark:text-emerald-400">
                   <span>Laba / Bungkus:</span>
                   <strong class="font-mono" x-text="formatRupiah((item.jualRakBks || 0) - (item.modalRakBks || 0))"></strong>
                 </div>
@@ -2575,7 +2621,7 @@
 
       <!-- Antrean Modal Baru (Pending Upload) & Riwayat Modal per Tanggal -->
       <div
-        x-show="pendingPriceHistoryLogs.length > 0 || recentPriceHistoryDisplay.length > 0"
+        x-show="isOwner && (pendingPriceHistoryLogs.length > 0 || recentPriceHistoryDisplay.length > 0)"
         class="space-y-3 rounded-2xl border border-slate-300 bg-white p-4 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2966,6 +3012,11 @@
                     x-text="(log.jenis === 'Telur' ? '🥚 ' : '🟨 ') + log.item_name"
                   ></span>
                   <span class="text-xs text-slate-600 dark:text-slate-400" x-text="formatIndonesianFullDate(log.stock_date)"></span>
+                  <span
+                    x-show="log.created_by_name"
+                    class="rounded-md bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-[#252a3a] dark:text-slate-300"
+                    x-text="'👤 ' + log.created_by_name"
+                  ></span>
                 </div>
                 <div x-show="log.note" class="mt-1 text-xs font-semibold text-slate-700 dark:text-slate-300" x-text="log.note"></div>
               </div>
@@ -3307,6 +3358,11 @@
                       x-text="'[' + exp.payment_method + ']'"
                     ></span>
                     <span class="text-xs text-slate-500 dark:text-slate-400" x-text="formatIndonesianFullDate(exp.expense_date)"></span>
+                    <span
+                      x-show="exp.created_by_name"
+                      class="rounded-md bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-[#252a3a] dark:text-slate-300"
+                      x-text="'👤 ' + exp.created_by_name"
+                    ></span>
                   </div>
                   <div class="mt-1 text-sm font-black text-slate-900 dark:text-white" x-text="exp.item"></div>
                   <div x-show="exp.note" class="mt-0.5 text-xs text-slate-600 dark:text-slate-400" x-text="exp.note"></div>
@@ -4075,6 +4131,11 @@
                       <div class="flex flex-wrap items-center gap-1.5">
                         <span class="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-black text-white dark:bg-blue-500/30 dark:text-blue-200" x-text="sl.supplier_name || 'Anny'"></span>
                         <span class="font-black text-slate-900 dark:text-white" x-text="formatIndonesianFullDate(sl.setor_date)"></span>
+                        <span
+                          x-show="sl.created_by_name"
+                          class="rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-[#252a3a] dark:text-slate-300"
+                          x-text="'👤 ' + sl.created_by_name"
+                        ></span>
                       </div>
                       <div class="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
                         <span x-text="sl.tahu_terjual + ' bks terjual'"></span>
@@ -5487,6 +5548,11 @@
                 class="text-slate-800 dark:text-slate-200"
                 x-text="selectedTxDetail ? formatIndonesianFullDate(selectedTxDetail.tx_date) : ''"
               ></strong>
+              <span
+                x-show="selectedTxDetail?.created_by_name"
+                class="ml-2 inline-flex items-center rounded-md bg-slate-200 px-2 py-0.5 text-[10px] font-extrabold text-slate-800 dark:bg-[#252a3a] dark:text-slate-200"
+                x-text="'👤 Penjaga: ' + selectedTxDetail?.created_by_name"
+              ></span>
             </p>
           </div>
           <button
@@ -7013,6 +7079,173 @@
             :class="confirmDialog.danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-blue-600 hover:bg-blue-700'"
             x-text="confirmDialog.confirmLabel"
           ></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL KELOLA AKUN KARYAWAN (KHUSUS OWNER) ==================== -->
+    <div
+      x-show="showStaffModal"
+      x-cloak
+      class="fixed inset-0 z-[55] flex items-center justify-center bg-black/60 p-4 dark:bg-black/75"
+    >
+      <div
+        @click.outside="showStaffModal = false"
+        class="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-slate-300 bg-white p-5 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
+      >
+        <div class="mb-4 flex items-center justify-between">
+          <div>
+            <h3 class="text-lg font-black text-slate-900 dark:text-white">👥 Kelola Akun Karyawan</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              Buat akun login kasir baru langsung dari aplikasi (aman tanpa membuka pendaftaran publik).
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="showStaffModal = false"
+            class="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 text-sm font-black text-slate-700 dark:bg-[#252a3a] dark:text-slate-200"
+          >
+            ✕
+          </button>
+        </div>
+
+        <!-- Form Tambah Karyawan Baru -->
+        <form @submit.prevent="createStaffAccount()" class="mb-4 space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-[#2a2e3e] dark:bg-[#12141c]">
+          <div class="text-xs font-black uppercase tracking-wide text-slate-700 dark:text-slate-300">
+            ➕ Tambah / Perbarui Akun
+          </div>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <input
+              type="text"
+              required
+              x-model="staffForm.display_name"
+              placeholder="Nama Penjaga (mis. Budi)"
+              class="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 dark:border-[#2e3242] dark:bg-[#181b26] dark:text-white"
+            />
+            <select
+              x-model="staffForm.role"
+              class="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 dark:border-[#2e3242] dark:bg-[#181b26] dark:text-white"
+            >
+              <option value="kasir">Kasir (Karyawan)</option>
+              <option value="owner">Owner (Akses Penuh)</option>
+            </select>
+          </div>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <input
+              type="email"
+              required
+              x-model="staffForm.email"
+              placeholder="Email login (mis. budi@tokopakadam.com)"
+              class="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 dark:border-[#2e3242] dark:bg-[#181b26] dark:text-white"
+            />
+            <input
+              type="password"
+              required
+              minlength="6"
+              x-model="staffForm.password"
+              placeholder="Kata sandi (min. 6 karakter)"
+              class="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 dark:border-[#2e3242] dark:bg-[#181b26] dark:text-white"
+            />
+          </div>
+          <button
+            type="submit"
+            :disabled="isSavingStaff"
+            class="min-h-[44px] w-full rounded-xl bg-blue-600 px-4 text-xs font-black text-white hover:bg-blue-700 disabled:opacity-60 dark:bg-[#b8ccf8] dark:text-[#172554]"
+          >
+            <span x-text="isSavingStaff ? '⏳ Membuat Akun...' : '✅ Simpan & Aktifkan Akun'"></span>
+          </button>
+        </form>
+
+        <!-- Daftar Akun Terdaftar -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold uppercase text-slate-600 dark:text-slate-400">
+              Daftar Akun (<span x-text="staffList.length"></span>)
+            </span>
+            <button
+              type="button"
+              @click="loadStaffList()"
+              :disabled="isLoadingStaff"
+              class="text-xs font-bold text-blue-700 dark:text-[#9db7f5]"
+              x-text="isLoadingStaff ? '⏳ Memuat...' : '🔄 Refresh'"
+            ></button>
+          </div>
+
+          <template x-for="st in staffList" :key="'staff-' + st.email">
+            <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-[#262a3a] dark:bg-[#12141c]">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-sm font-black text-slate-900 dark:text-white" x-text="st.display_name || st.email"></span>
+                    <span
+                      class="rounded-md px-1.5 py-0.5 text-[10px] font-black uppercase"
+                      :class="st.role === 'owner' ? 'bg-indigo-100 text-indigo-800 dark:bg-[#2a3859] dark:text-[#dbe7ff]' : 'bg-teal-100 text-teal-800 dark:bg-teal-900/50 dark:text-teal-300'"
+                      x-text="st.role"
+                    ></span>
+                    <span
+                      class="rounded-md px-1.5 py-0.5 text-[10px] font-extrabold"
+                      :class="st.is_active ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'"
+                      x-text="st.is_active ? 'Aktif' : 'Nonaktif'"
+                    ></span>
+                  </div>
+                  <div class="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400" x-text="st.email"></div>
+                </div>
+
+                <div
+                  x-show="st.email.toLowerCase() !== authUserEmail.toLowerCase()"
+                  class="flex flex-wrap items-center gap-1.5"
+                >
+                  <button
+                    type="button"
+                    @click="toggleStaffActive(st)"
+                    class="min-h-[32px] rounded-lg border border-slate-300 bg-white px-2.5 text-[11px] font-bold text-slate-800 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
+                    x-text="st.is_active ? 'Nonaktifkan' : 'Aktifkan'"
+                  ></button>
+                  <button
+                    type="button"
+                    @click="startResetStaffPassword(st)"
+                    class="min-h-[32px] rounded-lg border border-amber-300 bg-amber-50 px-2.5 text-[11px] font-bold text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200"
+                  >
+                    🔑 Reset Sandi
+                  </button>
+                  <button
+                    type="button"
+                    @click="deleteStaffAccount(st)"
+                    class="min-h-[32px] rounded-lg border border-rose-300 bg-rose-50 px-2 text-[11px] font-bold text-rose-700 dark:border-rose-700/60 dark:bg-rose-950/50 dark:text-rose-300"
+                  >
+                    🗑️
+                  </button>
+                </div>
+              </div>
+
+              <div
+                x-show="resetPassTarget && resetPassTarget.email === st.email"
+                class="mt-2.5 flex items-center gap-2 border-t border-slate-200 pt-2.5 dark:border-[#252a3a]"
+              >
+                <input
+                  type="password"
+                  minlength="6"
+                  x-model="resetPassValue"
+                  placeholder="Kata sandi baru (min. 6 karakter)"
+                  class="min-h-[36px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900 dark:border-[#2e3242] dark:bg-[#181b26] dark:text-white"
+                />
+                <button
+                  type="button"
+                  @click="confirmResetStaffPassword()"
+                  class="min-h-[36px] rounded-lg bg-emerald-600 px-3 text-xs font-black text-white"
+                >
+                  Simpan
+                </button>
+                <button
+                  type="button"
+                  @click="resetPassTarget = null; resetPassValue = ''"
+                  class="min-h-[36px] rounded-lg bg-slate-200 px-2.5 text-xs font-bold text-slate-700 dark:bg-[#252a3a] dark:text-slate-300"
+                >
+                  Batal
+                </button>
+              </div>
+            </div>
+          </template>
         </div>
       </div>
     </div>

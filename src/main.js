@@ -113,6 +113,8 @@ import {
   signInOwner,
   signOutOwner,
   onAuthChange,
+  fetchOwnAccessProfile,
+  callManageStaff,
   priceToRow
 } from "./lib/supabase.js";
 import {
@@ -173,6 +175,8 @@ function kasirApp() {
     authReady: false,
     authSession: null,
     authUserEmail: "",
+    authRole: "owner", // "owner" | "kasir"
+    authDisplayName: "Hilmy",
     authError: "",
     authLoading: false,
     showLoginPassword: false,
@@ -180,6 +184,18 @@ function kasirApp() {
       email: "hilmyfhauzan8@gmail.com",
       password: ""
     },
+    showStaffModal: false,
+    staffList: [],
+    isLoadingStaff: false,
+    isSavingStaff: false,
+    staffForm: {
+      email: "",
+      display_name: "",
+      password: "",
+      role: "kasir"
+    },
+    resetPassTarget: null,
+    resetPassValue: "",
     autoSyncStatus: "idle", // "idle" | "syncing" | "synced" | "offline" | "error"
     lastAutoSyncAt: null,
     lastAutoSyncError: "",
@@ -533,6 +549,12 @@ function kasirApp() {
       this.lastMasterSyncAt = settings.lastMasterSyncAt || null;
       this.lastAutoSyncAt = settings.lastMasterSyncAt || null;
       this.hasFullLocalTransactions = Boolean(settings.hasFullLocalTransactions);
+      if (settings.authRole === "kasir" || settings.authRole === "owner") {
+        this.authRole = settings.authRole;
+      }
+      if (settings.authDisplayName) {
+        this.authDisplayName = settings.authDisplayName;
+      }
       this.stickyDate = settings.stickyDate || getTodayDateString();
       this.stickyDateLocked = settings.stickyDateLocked !== false;
       this.pelangganViewMode =
@@ -601,8 +623,11 @@ function kasirApp() {
 
       if (session) {
         if (this.isOnline) {
-          this.startRealtime();
-          this.syncWithSupabase({ fullPull: true, silent: true });
+          const ok = await this.loadAccessProfile(session.user?.email);
+          if (ok) {
+            this.startRealtime();
+            this.syncWithSupabase({ fullPull: true, silent: true });
+          }
         } else {
           this.autoSyncStatus = "offline";
         }
@@ -612,6 +637,172 @@ function kasirApp() {
 
       this.$nextTick(() => {
         this.initTabSwiper();
+      });
+    },
+
+    get isOwner() {
+      return this.authRole === "owner";
+    },
+
+    get currentActorStamp() {
+      const email = String(this.authUserEmail || "").trim().toLowerCase();
+      const name =
+        String(this.authDisplayName || "").trim() ||
+        (email ? email.split("@")[0] : "");
+      return {
+        created_by_email: email,
+        created_by_name: name
+      };
+    },
+
+    async loadAccessProfile(email) {
+      const cleanEmail = String(email || this.authUserEmail || "").trim().toLowerCase();
+      if (!cleanEmail) return false;
+      try {
+        const profile = await fetchOwnAccessProfile(cleanEmail);
+        if (!profile || profile.is_active === false) {
+          this.stopRealtime();
+          try {
+            await signOutOwner();
+          } catch {
+            // Abaikan
+          }
+          this.authSession = null;
+          this.authUserEmail = "";
+          this.authError =
+            "Akun ini belum terdaftar atau sudah dinonaktifkan oleh Owner.";
+          return false;
+        }
+        this.authRole = profile.role === "owner" ? "owner" : "kasir";
+        this.authDisplayName =
+          String(profile.display_name || "").trim() || cleanEmail.split("@")[0];
+        await saveSettings({
+          authRole: this.authRole,
+          authDisplayName: this.authDisplayName
+        });
+        if (!this.isOwner && this.activeScreen === "laba") {
+          this.activeScreen = "kasir";
+        }
+        return true;
+      } catch {
+        // Jika jaringan bermasalah, pertahankan role terakhir yang tersimpan lokal
+        return true;
+      }
+    },
+
+    async openStaffModal() {
+      if (!this.isOwner) {
+        this.showToast("Hanya Owner yang dapat mengelola akun karyawan.", "warning");
+        return;
+      }
+      this.showStaffModal = true;
+      this.resetPassTarget = null;
+      this.resetPassValue = "";
+      await this.loadStaffList();
+    },
+
+    async loadStaffList() {
+      if (!this.isOwner || !this.isOnline) return;
+      this.isLoadingStaff = true;
+      try {
+        const res = await callManageStaff("list");
+        this.staffList = Array.isArray(res.staff) ? res.staff : [];
+      } catch (err) {
+        this.showToast(err?.message || "Gagal memuat daftar akun.", "error");
+      } finally {
+        this.isLoadingStaff = false;
+      }
+    },
+
+    async createStaffAccount() {
+      if (!this.isOwner) return;
+      if (!this.isOnline) {
+        this.showToast("Membuat akun karyawan membutuhkan koneksi internet.", "warning");
+        return;
+      }
+      const f = this.staffForm;
+      if (!String(f.display_name || "").trim() || !String(f.email || "").trim() || String(f.password || "").length < 6) {
+        this.showToast("Isi nama, email valid, dan kata sandi min. 6 karakter.", "warning");
+        return;
+      }
+      this.isSavingStaff = true;
+      try {
+        const res = await callManageStaff("create", {
+          email: f.email,
+          display_name: f.display_name,
+          password: f.password,
+          role: f.role === "owner" ? "owner" : "kasir"
+        });
+        this.staffForm = { email: "", display_name: "", password: "", role: "kasir" };
+        await this.loadStaffList();
+        this.showToast(res.message || "Akun karyawan berhasil dibuat.", "success");
+      } catch (err) {
+        this.showToast(err?.message || "Gagal membuat akun.", "error");
+      } finally {
+        this.isSavingStaff = false;
+      }
+    },
+
+    async toggleStaffActive(staff) {
+      if (!this.isOwner || !staff) return;
+      try {
+        await callManageStaff("toggle_active", {
+          email: staff.email,
+          is_active: !staff.is_active
+        });
+        await this.loadStaffList();
+        this.showToast(
+          `Akun ${staff.display_name || staff.email} ${!staff.is_active ? "diaktifkan" : "dinonaktifkan"}.`,
+          "info"
+        );
+      } catch (err) {
+        this.showToast(err?.message || "Gagal mengubah status akun.", "error");
+      }
+    },
+
+    startResetStaffPassword(staff) {
+      this.resetPassTarget = staff;
+      this.resetPassValue = "";
+    },
+
+    async confirmResetStaffPassword() {
+      if (!this.isOwner || !this.resetPassTarget) return;
+      if (String(this.resetPassValue || "").length < 6) {
+        this.showToast("Kata sandi baru minimal 6 karakter.", "warning");
+        return;
+      }
+      try {
+        await callManageStaff("reset_password", {
+          email: this.resetPassTarget.email,
+          password: this.resetPassValue
+        });
+        this.showToast(
+          `Kata sandi ${this.resetPassTarget.display_name || this.resetPassTarget.email} diperbarui.`,
+          "success"
+        );
+        this.resetPassTarget = null;
+        this.resetPassValue = "";
+      } catch (err) {
+        this.showToast(err?.message || "Gagal mengubah kata sandi.", "error");
+      }
+    },
+
+    deleteStaffAccount(staff) {
+      if (!this.isOwner || !staff) return;
+      this.openConfirmDialog({
+        title: "Hapus Akun Karyawan?",
+        message: `Hapus permanen akun ${staff.display_name || staff.email} (${staff.email})? Histori transaksi lama yang pernah diinput tetap aman.`,
+        confirmLabel: "Ya, Hapus Akun",
+        danger: true,
+        onConfirm: async () => {
+          try {
+            await callManageStaff("delete", { email: staff.email });
+            await this.loadStaffList();
+            this.showToast("Akun dihapus.", "info");
+          } catch (err) {
+            this.showToast(err?.message || "Gagal menghapus akun.", "error");
+          }
+        }
       });
     },
 
@@ -663,6 +854,8 @@ function kasirApp() {
         this.authSession = session;
         this.authUserEmail = session?.user?.email || "";
         this.loginForm.password = "";
+        const allowed = await this.loadAccessProfile(this.authUserEmail);
+        if (!allowed) return;
         this.startRealtime();
         await this.syncWithSupabase({ fullPull: true, silent: false });
         this.$nextTick(() => {
@@ -2524,7 +2717,10 @@ function kasirApp() {
         }
 
         if (this.editingTxId) {
-          await updateTransaction(txList[0].client_tx_id, txList[0]);
+          await updateTransaction(txList[0].client_tx_id, {
+            ...txList[0],
+            ...this.currentActorStamp
+          });
           this.showToast(
             pendingPayment
               ? "⏳ Transaksi diperbarui sebagai Pending Pembayaran."
@@ -2533,7 +2729,10 @@ function kasirApp() {
           );
         } else {
           for (const tx of txList) {
-            await addTransaction(tx);
+            await addTransaction({
+              ...tx,
+              ...this.currentActorStamp
+            });
           }
           const totalFinal = txList.reduce((s, t) => s + t.final_total, 0);
           const totalDebt = txList.reduce((s, t) => s + t.remaining_debt, 0);
@@ -2806,8 +3005,8 @@ function kasirApp() {
             itemName: "Tahu (B)",
             qty: 1
           });
-          await addPengeluaranLog(exp);
-          await addTransaction(bonusTx);
+          await addPengeluaranLog({ ...exp, ...this.currentActorStamp });
+          await addTransaction({ ...bonusTx, ...this.currentActorStamp });
           const savedMeta = await upsertLocalCustomer({
             id: entry.id,
             nama: entry.nama,
@@ -2868,8 +3067,8 @@ function kasirApp() {
         itemName: f.sku,
         qty
       });
-      await addPengeluaranLog(exp);
-      await addTransaction(bonusTx);
+      await addPengeluaranLog({ ...exp, ...this.currentActorStamp });
+      await addTransaction({ ...bonusTx, ...this.currentActorStamp });
       const savedMeta = await upsertLocalCustomer({
         id: f.customerId,
         nama: f.customerName,
@@ -3444,6 +3643,7 @@ function kasirApp() {
         unit: isEggItemName(itemName) ? "Butir" : "Bungkus",
         note: String(this.orderForm.note || "").trim(),
         status: "open",
+        ...this.currentActorStamp,
         created_at: nowIso,
         updated_at: nowIso
       };
@@ -3672,7 +3872,7 @@ function kasirApp() {
           detail: combinedDetail,
           amount: this.manualDebtForm.amount
         });
-        await addManualDebt(entry);
+        await addManualDebt({ ...entry, ...this.currentActorStamp });
         await this.loadAllFromDb();
         this.scheduleAutoSync();
         this.showManualDebtModal = false;
@@ -3723,10 +3923,13 @@ function kasirApp() {
         });
 
         if (isEditingDebt) {
-          await updateTransaction(this.editingTxId, tx);
+          await updateTransaction(this.editingTxId, {
+            ...tx,
+            ...this.currentActorStamp
+          });
           this.showToast("Pelunasan utang diperbarui.", "success");
         } else {
-          await addTransaction(tx);
+          await addTransaction({ ...tx, ...this.currentActorStamp });
           this.showToast(
             `Pelunasan ${tx.customer_name} (${formatRupiah(tx.paid_amount)}) disimpan.`,
             "success"
@@ -4031,7 +4234,10 @@ function kasirApp() {
           paymentMethod: f.paymentMethod || "Tunai",
           paymentStatus: f.isPendingPayment ? "pending_payment" : "settled"
         });
-        await updateTransaction(f.clientTxId, updatedTx);
+        await updateTransaction(f.clientTxId, {
+          ...updatedTx,
+          ...this.currentActorStamp
+        });
         await this.loadAllFromDb();
         this.scheduleAutoSync();
         this.closeEditTxModal();
@@ -4088,6 +4294,10 @@ function kasirApp() {
     },
 
     recalculatePendingProfits() {
+      if (!this.isOwner) {
+        this.showToast("Hanya Owner yang dapat menghitung ulang laba.", "warning");
+        return;
+      }
       const preview = recalculatePendingProfitFromMaster(
         this.pendingTransactions,
         this.products,
@@ -4234,7 +4444,10 @@ function kasirApp() {
             customerName: this.settlePayForm.customerName
           });
 
-        await updateTransaction(existing.client_tx_id, updatedTx);
+        await updateTransaction(existing.client_tx_id, {
+          ...updatedTx,
+          ...this.currentActorStamp
+        });
         await this.loadAllFromDb();
         this.scheduleAutoSync();
         this.showSettlePaymentModal = false;
@@ -4278,6 +4491,10 @@ function kasirApp() {
     },
 
     clearAllPendingHistory() {
+      if (!this.isOwner) {
+        this.showToast("Hanya Owner yang boleh menghapus semua riwayat.", "warning");
+        return;
+      }
       const count = this.pendingTransactions.length;
       if (count === 0) return;
       this.openConfirmDialog({
@@ -4297,6 +4514,10 @@ function kasirApp() {
     },
 
     clearSyncedHistory() {
+      if (!this.isOwner) {
+        this.showToast("Hanya Owner yang boleh membersihkan riwayat.", "warning");
+        return;
+      }
       const count = this.syncedTransactions.length;
       if (count === 0) return;
       this.openConfirmDialog({
@@ -4314,6 +4535,10 @@ function kasirApp() {
 
     // --- Edit Harga Telur Langsung dari Tab Harga -> Referensi_Harga!A:K ---
     openEditPriceModal(item) {
+      if (!this.isOwner) {
+        this.showToast("Hanya Owner yang dapat mengubah harga.", "warning");
+        return;
+      }
       if (!item || isTahuItemName(item.name || item.sku)) return;
       const sku = item.sku || item.name;
       const modalRak = Math.round(Number(item.modalRakBks) || 0);
@@ -4389,7 +4614,8 @@ function kasirApp() {
             jualRakBks: jualRak,
             jualButir,
             nota: f.nota || "Edit Manual PWA",
-            keterangan: f.keterangan || "Edit dari tab Harga PWA"
+            keterangan: f.keterangan || "Edit dari tab Harga PWA",
+            ...this.currentActorStamp
           });
           const { error } = await client
             .from("price_history")
@@ -4426,7 +4652,7 @@ function kasirApp() {
           keterangan: f.keterangan || "Edit dari tab Harga PWA"
         });
         entry.jualButir = jualButir;
-        await addPriceHistoryLog(entry);
+        await addPriceHistoryLog({ ...entry, ...this.currentActorStamp });
         await this.loadAllFromDb();
         this.scheduleAutoSync();
         this.showEditPriceModal = false;
@@ -4561,10 +4787,10 @@ function kasirApp() {
         danger: false,
         onConfirm: async () => {
           for (const se of stockEntries) {
-            await addStockLog(se);
+            await addStockLog({ ...se, ...this.currentActorStamp });
           }
           for (const pe of priceEntries) {
-            await addPriceHistoryLog(pe);
+            await addPriceHistoryLog({ ...pe, ...this.currentActorStamp });
           }
           await this.loadAllFromDb();
           this.scheduleAutoSync();
@@ -4758,9 +4984,12 @@ function kasirApp() {
         danger: entry.status === "Keluar",
         onConfirm: async () => {
           if (isEditing) {
-            await updateStockLog(entry.client_stock_id, entry);
+            await updateStockLog(entry.client_stock_id, {
+              ...entry,
+              ...this.currentActorStamp
+            });
           } else {
-            await addStockLog(entry);
+            await addStockLog({ ...entry, ...this.currentActorStamp });
           }
 
           let savedPriceEntry = null;
@@ -4776,7 +5005,10 @@ function kasirApp() {
               nota: this.stockForm.nota,
               keterangan: entry.note
             });
-            await addPriceHistoryLog(savedPriceEntry);
+            await addPriceHistoryLog({
+              ...savedPriceEntry,
+              ...this.currentActorStamp
+            });
           } else if (this.editingPriceId) {
             await deletePriceHistoryLog(this.editingPriceId);
           }
@@ -5125,13 +5357,16 @@ function kasirApp() {
         });
 
         if (targetId && sameDateSupExisting) {
-          await updateSetoranLog(targetId, entry);
+          await updateSetoranLog(targetId, {
+            ...entry,
+            ...this.currentActorStamp
+          });
           this.showToast(
             `Setoran ${supName} (${formatIndonesianFullDate(this.stickyDate)}) diperbarui → ${formatRupiah(entry.total_setor)}.`,
             "success"
           );
         } else {
-          await addSetoranLog(entry);
+          await addSetoranLog({ ...entry, ...this.currentActorStamp });
           this.showToast(
             `Setoran ${supName} disimpan (${entry.tahu_terjual} bks → ${formatRupiah(entry.total_setor)}). Tekan Update ke Sheets saat online.`,
             "success"
@@ -5260,13 +5495,16 @@ function kasirApp() {
         });
 
         if (this.editingPengeluaranId) {
-          await updatePengeluaranLog(entry.client_tx_id, entry);
+          await updatePengeluaranLog(entry.client_tx_id, {
+            ...entry,
+            ...this.currentActorStamp
+          });
           this.showToast(
             `Pengeluaran diperbarui: ${entry.item} (${formatRupiah(entry.amount)}).`,
             "success"
           );
         } else {
-          await addPengeluaranLog(entry);
+          await addPengeluaranLog({ ...entry, ...this.currentActorStamp });
           this.showToast(
             `Pengeluaran dicatat: ${entry.item} (${formatRupiah(entry.amount)} · ${entry.payment_method}).`,
             "success"
