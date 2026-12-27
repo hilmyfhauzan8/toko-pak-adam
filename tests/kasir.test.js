@@ -71,6 +71,21 @@ import {
   calculateWaterfallAllocation
 } from "../src/lib/allocation.js";
 import {
+  txToRow,
+  rowToTx,
+  orderToRow,
+  rowToOrder,
+  priceToRow,
+  rowToPrice,
+  allocationPostToRow,
+  rowToAllocationPost,
+  dailyProfitRowToLocal,
+  stockSummaryRowToLocal,
+  customerProfileRowToLocal,
+  customerDebtRowToLocal
+} from "../src/lib/supabase.js";
+import { fetchAllPaginated } from "../src/lib/sync.js";
+import {
   mergeDailyProfits,
   aggregateProfitByPeriod
 } from "../src/lib/analytics.js";
@@ -2234,5 +2249,155 @@ describe("Pembagian Keuangan Otomatis (Waterfall Allocation)", () => {
     const mById = Object.fromEntries(monthly.items.map((i) => [i.id, i]));
     expect(mById["pos-gaji-hilmy"].allocated).toBe(600000);
     expect(mById["pos-cadangan-toko"].allocated).toBe(400000);
+  });
+});
+
+describe("Supabase Row Mappers & Pagination", () => {
+  it("txToRow & rowToTx round-trip menyimpan payment_status pending_payment dengan aman", () => {
+    const localTx = {
+      client_tx_id: "tx-supa-1",
+      tx_date: "2026-12-27",
+      category: "Penjualan",
+      customer_name: "Dg. Lau",
+      item_name: "Telur (S)",
+      qty: 30,
+      unit: "Butir",
+      suggested_total: 52000,
+      final_total: 52000,
+      paid_amount: 0,
+      remaining_debt: 0,
+      payment_method: "Tunai",
+      payment_status: "pending_payment",
+      status_label: "⏳ Pending Bayar",
+      net_profit: 5000,
+      created_at: "2026-12-27T05:00:00.000Z"
+    };
+    const dbRow = txToRow(localTx);
+    expect(dbRow.client_tx_id).toBe("tx-supa-1");
+    expect(dbRow.payment_status).toBe("pending_payment");
+    expect(dbRow.qty).toBe(30);
+
+    const back = rowToTx(dbRow);
+    expect(back.sync_status).toBe("synced");
+    expect(back.payment_status).toBe("pending_payment");
+    expect(back.final_total).toBe(52000);
+    expect(back.net_profit).toBe(5000);
+  });
+
+  it("orderToRow & rowToOrder memetakan status open <-> pending dan pack/unpack items_json", () => {
+    const row = orderToRow({
+      id: "ord-1",
+      customer_name: "Bu Sitti",
+      pickup_date: "2026-12-28",
+      item_name: "Tahu (B)",
+      qty: 4,
+      unit: "Bungkus",
+      note: "Ambil pagi",
+      status: "open"
+    });
+    expect(row.status).toBe("pending");
+    expect(row.items_json).toEqual([
+      { item_name: "Tahu (B)", qty: 4, unit: "Bungkus" }
+    ]);
+
+    const back = rowToOrder(row);
+    expect(back.status).toBe("open");
+    expect(back.item_name).toBe("Tahu (B)");
+    expect(back.qty).toBe(4);
+    expect(back.unit).toBe("Bungkus");
+  });
+
+  it("priceToRow, allocationPostToRow, dan view mappers menormalisasi tipe data dengan benar", () => {
+    const pRow = priceToRow({
+      client_price_id: "pr-1",
+      tanggalBerlaku: "2026-12-21",
+      sku: "Telur (S)",
+      modalRakBks: 47000,
+      jualRakBks: 52000,
+      qtyRak: 67.93,
+      nota: "00008514"
+    });
+    expect(pRow.sell_per_butir).toBe(1800);
+    expect(pRow.cost_per_butir).toBeCloseTo(1566.67, 2);
+    expect(rowToPrice(pRow, 0).tanggalBerlaku).toBe("2026-12-21");
+
+    const aRow = allocationPostToRow({
+      id: "pos-1",
+      name: "Test Pos",
+      type: "daily_target",
+      amount: 50000,
+      active: true,
+      order: 1,
+      dueDate: ""
+    });
+    expect(aRow.due_date).toBeNull();
+    expect(rowToAllocationPost(aRow).dueDate).toBe("");
+
+    expect(
+      dailyProfitRowToLocal({
+        date: "2026-12-27",
+        omzet: "100000",
+        laba_telur: "10000.5",
+        laba_tahu: "5000",
+        laba_total: "15000.5",
+        telur_butir: "60",
+        tahu_bks: "5",
+        tx_count: "3"
+      }).labaTotal
+    ).toBe(15000.5);
+
+    expect(
+      stockSummaryRowToLocal({
+        name: "Tahu Segitiga",
+        jenis: "Tahu",
+        unit: "Bungkus",
+        masuk: "100",
+        keluar_non_jual: "2",
+        terjual_kasir: "40",
+        sisa: "58",
+        order: 6
+      }).sisa
+    ).toBe(58);
+
+    const cp = customerProfileRowToLocal({
+      no: 1,
+      nama: "Dg. Lau",
+      frekuensi_hari: 10,
+      total_telur: 600,
+      total_tahu: 50,
+      total_omzet: "2500000",
+      kontribusi_laba: "250000",
+      terakhir_belanja: "2026-12-27",
+      status_loyalitas: "👑 VIP / Grosir",
+      hak_bonus_telur: 10,
+      hak_bonus_tahu: 1
+    });
+    expect(cp.infoHakBonus).toBe("+10 btr Telur, +1 bks Tahu");
+    expect(customerDebtRowToLocal({ jenis: "Utang Lama", nama: "A", sisa: "50000" }).sisa).toBe(50000);
+  });
+
+  it("fetchAllPaginated mengambil seluruh halaman > 1000 baris tanpa terpotong", async () => {
+    const pages = [
+      Array.from({ length: 1000 }, (_, i) => ({ id: i + 1 })),
+      Array.from({ length: 1000 }, (_, i) => ({ id: i + 1001 })),
+      Array.from({ length: 68 }, (_, i) => ({ id: i + 2001 }))
+    ];
+    let callIdx = 0;
+    const mockClient = {
+      from: () => ({
+        select: () => ({
+          range: () => ({
+            order: async () => ({ data: pages[callIdx++] || [], error: null })
+          })
+        })
+      })
+    };
+    const all = await fetchAllPaginated(mockClient, "transactions", {
+      orderCol: "tx_date",
+      ascending: false,
+      pageSize: 1000
+    });
+    expect(all).toHaveLength(2068);
+    expect(callIdx).toBe(3);
   });
 });

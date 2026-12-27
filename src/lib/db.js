@@ -235,6 +235,35 @@ db.version(11).stores({
   settings: "key"
 });
 
+db.version(12).stores({
+  transactions:
+    "client_tx_id, sync_status, tx_date, category, customer_name, created_at",
+  products: "name, jenis, order",
+  priceHistory: "++id, sku, tanggalBerlaku, nota",
+  priceHistoryLogs:
+    "client_price_id, sync_status, tanggalBerlaku, sku, created_at",
+  customers: "name",
+  customerProfiles: "nama, statusLoyalitas, totalOmzet",
+  topThr: "rank, nama",
+  localCustomers: "id, nama",
+  aliases: "++id, lama, resmi",
+  debts: "++id, nama, jenis",
+  manualDebts:
+    "client_debt_id, sync_status, debt_date, customer_name, created_at",
+  customerOrders: "id, status, pickup_date, customer_name, created_at",
+  dailyProfits: "date",
+  stocks: "name, jenis, order",
+  stockLogs:
+    "client_stock_id, sync_status, stock_date, item_name, status, created_at",
+  setoranLogs:
+    "client_setor_id, sync_status, setor_date, supplier_name, created_at",
+  pengeluaranLogs:
+    "client_tx_id, sync_status, expense_date, category, payment_method, created_at",
+  dailyOpenings: "date",
+  syncOutbox: "key, table, op, updated_at",
+  settings: "key"
+});
+
 function toPlainData(val) {
   if (val === undefined || val === null) return val;
   return JSON.parse(JSON.stringify(val));
@@ -701,6 +730,128 @@ export async function clearPendingTransactions() {
 
 export async function clearSyncedTransactions() {
   return db.transactions.where("sync_status").equals("synced").delete();
+}
+
+export async function enqueueOutboxOp(table, pkValue, op = "delete", payload = null) {
+  const cleanTable = String(table || "").trim();
+  const cleanId = String(pkValue || "").trim();
+  if (!cleanTable || !cleanId) return null;
+  const entry = {
+    key: `${cleanTable}:${op}:${cleanId}`,
+    table: cleanTable,
+    pk: cleanId,
+    op,
+    payload: payload ? toPlainData(payload) : null,
+    updated_at: new Date().toISOString()
+  };
+  await db.syncOutbox.put(entry);
+  return entry;
+}
+
+export async function getSyncOutbox() {
+  return db.syncOutbox.toArray();
+}
+
+export async function removeSyncOutboxKeys(keys) {
+  if (!Array.isArray(keys) || keys.length === 0) return;
+  await db.syncOutbox.bulkDelete(keys);
+}
+
+export async function replaceSyncedTransactions(remoteTxs, deletedIds = new Set()) {
+  if (!Array.isArray(remoteTxs)) return;
+  const filtered = remoteTxs.filter(
+    (t) => t && t.client_tx_id && !deletedIds.has(t.client_tx_id)
+  );
+  await db.transaction("rw", db.transactions, async () => {
+    const pendingRows = await db.transactions
+      .where("sync_status")
+      .equals("pending")
+      .toArray();
+    const pendingIds = new Set(pendingRows.map((p) => p.client_tx_id));
+    await db.transactions.where("sync_status").equals("synced").delete();
+    const toPut = filtered.filter((t) => !pendingIds.has(t.client_tx_id));
+    if (toPut.length > 0) {
+      await db.transactions.bulkPut(toPut);
+    }
+  });
+}
+
+export async function replaceSyncedManualDebts(remoteDebts, deletedIds = new Set()) {
+  if (!Array.isArray(remoteDebts)) return;
+  const filtered = remoteDebts.filter(
+    (d) => d && d.client_debt_id && !deletedIds.has(d.client_debt_id)
+  );
+  await db.transaction("rw", db.manualDebts, async () => {
+    const pendingRows = await db.manualDebts
+      .where("sync_status")
+      .equals("pending")
+      .toArray();
+    const pendingIds = new Set(pendingRows.map((p) => p.client_debt_id));
+    await db.manualDebts.where("sync_status").equals("synced").delete();
+    const toPut = filtered.filter((d) => !pendingIds.has(d.client_debt_id));
+    if (toPut.length > 0) {
+      await db.manualDebts.bulkPut(toPut);
+    }
+  });
+}
+
+export async function replaceAllCustomerOrders(remoteOrders, outboxItems = []) {
+  if (!Array.isArray(remoteOrders)) return;
+  const deletedIds = new Set(
+    outboxItems
+      .filter((o) => o.table === "customer_orders" && o.op === "delete")
+      .map((o) => o.pk)
+  );
+  const pendingUpserts = outboxItems
+    .filter((o) => o.table === "customer_orders" && o.op === "upsert" && o.payload)
+    .map((o) => o.payload);
+  const pendingIds = new Set(pendingUpserts.map((p) => p.id));
+
+  await db.transaction("rw", db.customerOrders, async () => {
+    await db.customerOrders.clear();
+    const clean = remoteOrders.filter(
+      (o) => o && o.id && !deletedIds.has(o.id) && !pendingIds.has(o.id)
+    );
+    const merged = [...clean, ...pendingUpserts];
+    if (merged.length > 0) {
+      await db.customerOrders.bulkPut(toPlainData(merged));
+    }
+  });
+}
+
+export async function mergeRemoteCustomerMeta(remoteMeta = [], outboxItems = []) {
+  if (!Array.isArray(remoteMeta)) return;
+  const dirtyIds = new Set(
+    outboxItems
+      .filter((o) => o.table === "customer_meta")
+      .map((o) => String(o.pk || "").toLowerCase())
+  );
+  await db.transaction("rw", db.localCustomers, async () => {
+    for (const meta of remoteMeta) {
+      if (!meta || !meta.id) continue;
+      if (dirtyIds.has(String(meta.id).toLowerCase())) continue;
+      const existing = await db.localCustomers.get(meta.id);
+      await db.localCustomers.put({
+        ...existing,
+        ...meta
+      });
+    }
+  });
+}
+
+export async function mergeRemoteDailyOpenings(remoteOpenings = [], outboxItems = []) {
+  if (!Array.isArray(remoteOpenings)) return;
+  const dirtyDates = new Set(
+    outboxItems
+      .filter((o) => o.table === "daily_openings")
+      .map((o) => o.pk)
+  );
+  await db.transaction("rw", db.dailyOpenings, async () => {
+    for (const o of remoteOpenings) {
+      if (!o || !o.date || dirtyDates.has(o.date)) continue;
+      await db.dailyOpenings.put(toPlainData(o));
+    }
+  });
 }
 
 export async function getDailyOpening(dateStr) {

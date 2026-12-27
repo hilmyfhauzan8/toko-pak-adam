@@ -30,6 +30,86 @@
     class="bg-slate-100 text-slate-900 dark:bg-[#11131a] dark:text-slate-100 select-none flex flex-col min-h-screen"
     :class="activeScreen === 'kasir' ? 'lg:h-dvh lg:overflow-hidden' : ''"
   >
+    <!-- Layar Login Owner (Supabase Auth Email + Password) -->
+    <div
+      x-show="authReady && !authSession"
+      x-cloak
+      class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-100 p-4 dark:bg-[#11131a]"
+    >
+      <div class="w-full max-w-md rounded-3xl border border-slate-300 bg-white p-6 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]">
+        <div class="mb-5 flex items-center gap-3">
+          <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-700 text-lg font-black text-white dark:bg-[#324a7d] dark:text-[#dbe7ff]">
+            PA
+          </div>
+          <div>
+            <h1 class="text-xl font-black tracking-tight text-slate-900 dark:text-white">
+              Toko Pak Adam
+            </h1>
+            <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Masuk untuk sinkronisasi real-time &amp; akses database toko
+            </p>
+          </div>
+        </div>
+
+        <form @submit.prevent="handleLoginSubmit()" class="space-y-4">
+          <div>
+            <label class="mb-1 block text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+              Email Pemilik
+            </label>
+            <input
+              type="email"
+              required
+              autocomplete="username"
+              x-model="loginForm.email"
+              placeholder="hilmyfhauzan8@gmail.com"
+              class="min-h-[48px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:focus:border-[#93b4f6]"
+            />
+          </div>
+
+          <div>
+            <label class="mb-1 block text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+              Kata Sandi
+            </label>
+            <div class="flex gap-2">
+              <input
+                :type="showLoginPassword ? 'text' : 'password'"
+                required
+                autocomplete="current-password"
+                x-model="loginForm.password"
+                placeholder="Masukkan kata sandi akun"
+                class="min-h-[48px] flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:focus:border-[#93b4f6]"
+              />
+              <button
+                type="button"
+                @click="showLoginPassword = !showLoginPassword"
+                class="min-h-[48px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-800 dark:border-[#2e3242] dark:bg-[#212534] dark:text-slate-200"
+                x-text="showLoginPassword ? 'Tutup' : 'Lihat'"
+              ></button>
+            </div>
+          </div>
+
+          <div
+            x-show="authError"
+            x-cloak
+            class="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/35 dark:text-rose-200"
+            x-text="authError"
+          ></div>
+
+          <button
+            type="submit"
+            :disabled="authLoading"
+            class="min-h-[52px] w-full rounded-2xl bg-blue-600 px-4 text-sm font-black text-white shadow-lg hover:bg-blue-700 disabled:opacity-60 dark:bg-[#b8ccf8] dark:text-[#172554]"
+          >
+            <span x-text="authLoading ? '⏳ Memverifikasi...' : '🔐 Masuk ke Aplikasi'"></span>
+          </button>
+
+          <p class="text-center text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Setelah login sekali saat online, sesi tersimpan sehingga aplikasi tetap bisa digunakan penuh ketika offline.
+          </p>
+        </form>
+      </div>
+    </div>
+
     <!-- Toast Notifikasi -->
     <div
       x-show="toast.visible"
@@ -55,20 +135,27 @@
           </div>
           <div class="flex items-center gap-1.5">
             <span class="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">Toko Pak Adam</span>
-            <span
-              class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold"
-              :class="
-                isOnline
-                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-300 dark:border-emerald-700/70'
-                  : 'bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-950/80 dark:text-amber-300 dark:border-amber-700/70'
-              "
+            <button
+              type="button"
+              @click="syncWithSupabase({ fullPull: true, silent: false })"
+              :title="lastAutoSyncError || (lastAutoSyncAt ? 'Sinkron terakhir: ' + new Date(lastAutoSyncAt).toLocaleTimeString('id-ID') : 'Ketuk untuk sinkron')"
+              class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold transition hover:opacity-90"
+              :class="autoSyncBadgeClass"
             >
               <span
                 class="h-1.5 w-1.5 rounded-full"
-                :class="isOnline ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-amber-600 dark:bg-amber-400'"
+                :class="
+                  !isOnline
+                    ? 'bg-amber-600 dark:bg-amber-400'
+                    : autoSyncStatus === 'error'
+                      ? 'bg-rose-600 dark:bg-rose-400'
+                      : autoSyncStatus === 'syncing' || isSyncingMaster
+                        ? 'animate-ping bg-blue-600 dark:bg-blue-400'
+                        : 'bg-emerald-600 dark:bg-emerald-400'
+                "
               ></span>
-              <span x-text="isOnline ? 'Online' : 'Offline'"></span>
-            </span>
+              <span x-text="autoSyncBadgeLabel"></span>
+            </button>
             <button
               type="button"
               @click="openOrdersModal()"
@@ -296,7 +383,7 @@
                 <button
                   type="button"
                   @click="showMenuDrawer = false; uploadPendingToSheets()"
-                  :disabled="isUploading"
+                  :disabled="isSyncingMaster || autoSyncStatus === 'syncing'"
                   class="flex w-full items-start gap-3 rounded-xl p-2.5 text-left transition"
                   :class="
                     totalPendingUploadCount > 0
@@ -307,15 +394,15 @@
                   <span class="mt-0.5 text-base">☁️</span>
                   <div class="flex-1">
                     <div class="flex items-center justify-between">
-                      <span class="text-xs font-black text-slate-900 dark:text-white">Update ke Sheets</span>
+                      <span class="text-xs font-black text-slate-900 dark:text-white">Sinkron Sekarang</span>
                       <span
                         class="rounded-full px-2 py-0.5 text-[10px] font-black"
                         :class="totalPendingUploadCount > 0 ? 'bg-emerald-500 text-slate-950' : 'bg-slate-200 text-slate-700 dark:bg-[#252a3a] dark:text-slate-300'"
-                        x-text="totalPendingUploadCount + ' siap'"
+                        x-text="totalPendingUploadCount > 0 ? totalPendingUploadCount + ' antre' : 'Real-Time'"
                       ></span>
                     </div>
                     <p class="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                      Upload transaksi siap &amp; mutasi stok ke Google Sheets.
+                      Otomatis aktif saat online. Ketuk untuk paksa kirim &amp; muat data terbaru dari Supabase.
                     </p>
                   </div>
                 </button>
@@ -328,9 +415,9 @@
                 >
                   <span class="mt-0.5 text-base">🔄</span>
                   <div class="flex-1">
-                    <div class="text-xs font-black text-slate-900 dark:text-white" x-text="isSyncingMaster ? 'Sedang Menarik Master...' : 'Tarik Master Terbaru'"></div>
+                    <div class="text-xs font-black text-slate-900 dark:text-white" x-text="isSyncingMaster ? 'Menyinkronkan...' : 'Refresh Data Database'"></div>
                     <p class="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                      Ambil harga barang, profil pelanggan, Top 30 THR, alias &amp; utang dari Sheets.
+                      Muat ulang riwayat harga, profil pelanggan, stok, utang &amp; laba dari Supabase.
                     </p>
                   </div>
                 </button>
@@ -420,10 +507,23 @@
                 >
                   <span class="mt-0.5 text-base">⚙️</span>
                   <div class="flex-1">
-                    <div class="text-xs font-black text-slate-900 dark:text-white">Pengaturan Koneksi</div>
+                    <div class="text-xs font-black text-slate-900 dark:text-white">Pengaturan &amp; Koneksi</div>
                     <p class="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                      Isi URL Web App Apps Script, Secret Key, dan uji koneksi ke Sheets.
+                      Uji koneksi database Supabase &amp; lihat informasi sinkronisasi.
                     </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  x-show="authSession"
+                  @click="handleLogout()"
+                  class="flex w-full items-start gap-3 rounded-xl border border-rose-200 bg-rose-50/70 p-2.5 text-left transition hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-950/25 dark:hover:bg-rose-950/45"
+                >
+                  <span class="mt-0.5 text-base">🚪</span>
+                  <div class="flex-1">
+                    <div class="text-xs font-black text-rose-800 dark:text-rose-200">Keluar (Logout)</div>
+                    <p class="mt-0.5 truncate text-[11px] text-rose-700/80 dark:text-rose-300/80" x-text="authUserEmail || 'Akun Pemilik'"></p>
                   </div>
                 </button>
               </div>
@@ -461,7 +561,7 @@
                   📊 Dashboard Keuntungan Toko
                 </h2>
                 <p class="text-xs text-slate-500 dark:text-slate-400">
-                  Gabungan data tersinkron di <code>Input_Harian</code> + transaksi lokal hari ini.
+                  Real-time dari <strong>Supabase PostgreSQL</strong> + transaksi lokal (langsung ter-update tanpa refresh manual).
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
