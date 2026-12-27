@@ -2,7 +2,7 @@ name: Deploy Toko Pak Adam ke GitHub Pages
 
 on:
   push:
-    branches: ["main"]
+    branches: ["Supabase"]
   workflow_dispatch:
 
 permissions:
