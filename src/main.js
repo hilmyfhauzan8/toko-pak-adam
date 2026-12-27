@@ -337,9 +337,9 @@ function kasirApp() {
     profitChartType: "bar", // "bar" | "line" | "omzet_laba"
     profitPageOffset: 0,
     selectedProfitBucketKey: null,
-    allocationPosts: cloneDefaultAllocationPosts(),
+    allocationPosts: [],
     allocationDayMode: "active_days", // "active_days" | "single_day" | "thirty_days"
-    allocationSource: "period", // "period" | "selected_bar"
+    allocationSource: "selected_bar", // "selected_bar" | "period"
     showAllocationModal: false,
     editingAllocationId: null,
     allocationForm: {
@@ -586,13 +586,13 @@ function kasirApp() {
       }
       this.stockTahuSuppliers = mergedStockSups;
 
-      if (Array.isArray(settings.allocationPosts) && settings.allocationPosts.length > 0) {
+      if (Array.isArray(settings.allocationPosts)) {
         this.allocationPosts = settings.allocationPosts.map((p, idx) => ({
           ...p,
           order: Number(p.order) || idx + 1
         }));
       } else {
-        this.allocationPosts = cloneDefaultAllocationPosts();
+        this.allocationPosts = [];
       }
 
       await this.loadDailyOpeningForDate(this.stickyDate);
@@ -1049,11 +1049,11 @@ function kasirApp() {
             await replaceProducts(resolvedProducts);
           }
 
-          // Sinkronkan pos pembagian laba Waterfall jika belum ada edit pending di outbox
+          // Sinkronkan pos pembagian laba jika belum ada edit pending di outbox
           const hasDirtyAlloc = remainingOutbox.some(
             (o) => o.table === "allocation_posts"
           );
-          if (!hasDirtyAlloc && Array.isArray(remote.allocationPosts) && remote.allocationPosts.length > 0) {
+          if (!hasDirtyAlloc && Array.isArray(remote.allocationPosts)) {
             this.allocationPosts = remote.allocationPosts;
             await saveSettings({ allocationPosts: remote.allocationPosts });
           }

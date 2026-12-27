@@ -1376,10 +1376,22 @@ describe("Dashboard Keuntungan (Laba Harian, Mingguan, Bulanan, Tahunan)", () =>
 });
 
 describe("Pembagian Keuangan Otomatis (Waterfall Allocation)", () => {
+  const SAMPLE_POSTS = [
+    { id: "pos-tagihan-rutin", name: "Tagihan Rutin Bulanan", type: "daily_target", amount: 139000, active: true, order: 1 },
+    { id: "pos-pegadaian-1", name: "Perpanjang Pegadaian Cincin 1 (3,4g)", type: "daily_target", amount: 33000, active: true, order: 2 },
+    { id: "pos-pegadaian-2", name: "Tabungan Lunas Pegadaian Cincin 2 (4,97g)", type: "daily_target", amount: 67000, active: true, order: 3 },
+    { id: "pos-gaji-hilmy", name: "Gaji Pribadi Hilmy", type: "percent_remainder", amount: 60, active: true, order: 4 },
+    { id: "pos-cadangan-toko", name: "Dana Cadangan & Modal Toko", type: "percent_remainder", amount: 40, active: true, order: 5 }
+  ];
+
+  it("DEFAULT_ALLOCATION_POSTS kosong agar user membuat pos sendiri tanpa tertimpa", () => {
+    expect(DEFAULT_ALLOCATION_POSTS).toEqual([]);
+  });
+
   it("Skenario 1: Laba di bawah total target prioritas (Rp160.000 < Rp239.000) membagi berurutan dan pos sisa dapat Rp0", () => {
     const res = calculateWaterfallAllocation({
       labaBersih: 160000,
-      posts: DEFAULT_ALLOCATION_POSTS,
+      posts: SAMPLE_POSTS,
       dayMultiplier: 1
     });
 
@@ -1402,7 +1414,7 @@ describe("Pembagian Keuangan Otomatis (Waterfall Allocation)", () => {
   it("Skenario 2: Laba pas target prioritas (Rp239.000) memenuhi semua pos wajib dan sisa bebas Rp0", () => {
     const res = calculateWaterfallAllocation({
       labaBersih: 239000,
-      posts: DEFAULT_ALLOCATION_POSTS,
+      posts: SAMPLE_POSTS,
       dayMultiplier: 1
     });
     expect(res.allPriorityFulfilled).toBe(true);
@@ -1414,15 +1426,15 @@ describe("Pembagian Keuangan Otomatis (Waterfall Allocation)", () => {
   });
 
   it("Skenario 3: Laba surplus (Rp339.000) & pengali 30 hari membagi sisa 60% / 40% dan validasi total persentase", () => {
-    expect(validateAllocationPercentTotal(DEFAULT_ALLOCATION_POSTS).valid).toBe(true);
-    const badPosts = DEFAULT_ALLOCATION_POSTS.map((p) =>
+    expect(validateAllocationPercentTotal(SAMPLE_POSTS).valid).toBe(true);
+    const badPosts = SAMPLE_POSTS.map((p) =>
       p.id === "pos-gaji-hilmy" ? { ...p, amount: 70 } : p
     );
     expect(validateAllocationPercentTotal(badPosts).valid).toBe(false);
 
     const surplus = calculateWaterfallAllocation({
       labaBersih: 339000,
-      posts: DEFAULT_ALLOCATION_POSTS,
+      posts: SAMPLE_POSTS,
       dayMultiplier: 1
     });
     expect(surplus.remainderAfterPriority).toBe(100000);
@@ -1433,7 +1445,7 @@ describe("Pembagian Keuangan Otomatis (Waterfall Allocation)", () => {
     // Pengali 30 hari: target prioritas = 239.000 * 30 = 7.170.000; laba 8.170.000 -> sisa 1.000.000
     const monthly = calculateWaterfallAllocation({
       labaBersih: 8170000,
-      posts: DEFAULT_ALLOCATION_POSTS,
+      posts: SAMPLE_POSTS,
       dayMultiplier: 30
     });
     expect(monthly.totalPriorityTarget).toBe(7170000);
