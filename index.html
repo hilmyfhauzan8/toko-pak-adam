@@ -30,38 +30,54 @@
     class="bg-slate-100 text-slate-900 dark:bg-[#11131a] dark:text-slate-100 select-none flex flex-col min-h-screen"
     :class="activeScreen === 'kasir' ? 'lg:h-dvh lg:overflow-hidden' : ''"
   >
-    <!-- Layar Login Owner (Supabase Auth Email + Password) -->
+    <!-- Layar Login (Owner & Kasir) -->
     <div
       x-show="authReady && !authSession"
       x-cloak
       class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-100 p-4 dark:bg-[#11131a]"
     >
       <div class="w-full max-w-md rounded-3xl border border-slate-300 bg-white p-6 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]">
-        <div class="mb-5 flex items-center gap-3">
-          <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-700 text-lg font-black text-white dark:bg-[#324a7d] dark:text-[#dbe7ff]">
-            PA
-          </div>
-          <div>
+        <div class="mb-5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-700 text-lg font-black text-white dark:bg-[#324a7d] dark:text-[#dbe7ff]">
+              PA
+            </div>
             <h1 class="text-xl font-black tracking-tight text-slate-900 dark:text-white">
               Toko Pak Adam
             </h1>
-            <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Masuk untuk sinkronisasi real-time &amp; akses database toko
-            </p>
           </div>
+          <button
+            type="button"
+            @click="toggleFullscreen()"
+            class="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl border transition"
+            :class="
+              isFullscreen
+                ? 'border-blue-600 bg-blue-100 text-blue-900 dark:border-[#93b4f6] dark:bg-[#2a3859] dark:text-[#dbe7ff]'
+                : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-[#2e3345] dark:bg-[#11131a] dark:text-slate-200 dark:hover:bg-[#252a39]'
+            "
+            :title="isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'"
+            aria-label="Toggle Layar Penuh"
+          >
+            <svg x-show="!isFullscreen" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/>
+            </svg>
+            <svg x-show="isFullscreen" x-cloak class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 4v4a1 1 0 0 1-1 1H4M20 9h-4a1 1 0 0 1-1-1V4M4 15h4a1 1 0 0 1 1 1v4M15 20v-4a1 1 0 0 1 1-1h4"/>
+            </svg>
+          </button>
         </div>
 
         <form @submit.prevent="handleLoginSubmit()" class="space-y-4">
           <div>
             <label class="mb-1 block text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-300">
-              Email Pemilik
+              Email
             </label>
             <input
               type="email"
               required
               autocomplete="username"
               x-model="loginForm.email"
-              placeholder="hilmyfhauzan8@gmail.com"
+              placeholder="email@tokopakadam.com"
               class="min-h-[48px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:focus:border-[#93b4f6]"
             />
           </div>
@@ -70,21 +86,30 @@
             <label class="mb-1 block text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-300">
               Kata Sandi
             </label>
-            <div class="flex gap-2">
+            <div class="relative flex items-center">
               <input
                 :type="showLoginPassword ? 'text' : 'password'"
                 required
                 autocomplete="current-password"
                 x-model="loginForm.password"
-                placeholder="Masukkan kata sandi akun"
-                class="min-h-[48px] flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:focus:border-[#93b4f6]"
+                placeholder="Masukkan kata sandi"
+                class="min-h-[48px] w-full rounded-xl border border-slate-300 bg-slate-50 pl-3.5 pr-12 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:focus:border-[#93b4f6]"
               />
               <button
                 type="button"
                 @click="showLoginPassword = !showLoginPassword"
-                class="min-h-[48px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-800 dark:border-[#2e3242] dark:bg-[#212534] dark:text-slate-200"
-                x-text="showLoginPassword ? 'Tutup' : 'Lihat'"
-              ></button>
+                :aria-label="showLoginPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'"
+                class="absolute right-2 flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-200 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-[#252a3a] dark:hover:text-slate-100"
+              >
+                <svg x-show="!showLoginPassword" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+                <svg x-show="showLoginPassword" x-cloak class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94M9.9 4.24A10.94 10.94 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M1 1l22 22"/>
+                </svg>
+              </button>
             </div>
           </div>
 
@@ -102,10 +127,6 @@
           >
             <span x-text="authLoading ? '⏳ Memverifikasi...' : '🔐 Masuk ke Aplikasi'"></span>
           </button>
-
-          <p class="text-center text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Setelah login sekali saat online, sesi tersimpan sehingga aplikasi tetap bisa digunakan penuh ketika offline.
-          </p>
         </form>
       </div>
     </div>
@@ -1855,7 +1876,7 @@
             class="min-h-[42px] rounded-xl px-4 text-xs font-extrabold"
             :class="historyTab === 'synced' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
           >
-            Sudah di Sheets (<span x-text="syncedTransactions.length"></span>)
+            Tersinkron (<span x-text="syncedTransactions.length"></span>)
           </button>
 
           <div class="mx-1 h-6 w-px bg-slate-300 dark:bg-[#2a2e3e]"></div>
@@ -2951,7 +2972,7 @@
               class="min-h-[40px] rounded-xl px-3.5 text-xs font-extrabold"
               :class="stockLogTab === 'synced' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
             >
-              Sudah di Sheets (<span x-text="syncedStockLogs.length"></span>)
+              Tersinkron (<span x-text="syncedStockLogs.length"></span>)
             </button>
           </div>
 
@@ -3298,7 +3319,7 @@
                 class="min-h-[40px] rounded-xl px-3.5 text-xs font-extrabold"
                 :class="pengeluaranTab === 'synced' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'bg-slate-100 text-slate-700 dark:bg-[#11131a] dark:text-slate-300'"
               >
-                Sudah di Sheets (<span x-text="syncedPengeluaranLogs.length"></span>)
+                Tersinkron (<span x-text="syncedPengeluaranLogs.length"></span>)
               </button>
             </div>
 
@@ -4112,7 +4133,7 @@
                   class="rounded-lg px-2.5 py-1 text-[11px] font-extrabold"
                   :class="setoranLogTab === 'synced' ? 'bg-blue-600 text-white dark:bg-[#b8ccf8] dark:text-[#172554]' : 'bg-slate-100 text-slate-600 dark:bg-[#11131a] dark:text-slate-400'"
                 >
-                  Di Sheets (<span x-text="syncedSetoranLogs.length"></span>)
+                  Tersinkron (<span x-text="syncedSetoranLogs.length"></span>)
                 </button>
               </div>
             </div>
@@ -5535,7 +5556,7 @@
                 "
                 x-text="
                   selectedTxDetail?.sync_status === 'synced'
-                    ? 'Sudah di Sheets'
+                    ? 'Tersinkron'
                     : isPendingPaymentTx(selectedTxDetail)
                       ? '⏳ Pending Bayar'
                       : 'Pending Upload'
@@ -7261,7 +7282,7 @@
         class="w-full max-w-lg rounded-3xl border border-slate-300 bg-white p-5 shadow-2xl dark:border-[#2f3548] dark:bg-[#181b26]"
       >
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-lg font-black text-slate-900 dark:text-white">⚙️ Pengaturan Koneksi Sheets</h3>
+          <h3 class="text-lg font-black text-slate-900 dark:text-white">⚙️ Pengaturan &amp; Koneksi Database</h3>
           <button
             type="button"
             @click="showSettingsModal = false"
@@ -7272,75 +7293,37 @@
         </div>
 
         <div class="space-y-3">
-          <div>
-            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-              Apps Script Web App URL
-            </label>
-            <input
-              type="url"
-              x-model="settingsForm.appsScriptUrl"
-              placeholder="https://script.google.com/macros/s/.../exec"
-              class="min-h-[48px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:focus:border-[#93b4f6]"
-            />
-          </div>
-
-          <div>
-            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-              Sync Secret Key / PIN (Opsional)
-            </label>
-            <div class="flex gap-2">
-              <input
-                :type="showSecretKey ? 'text' : 'password'"
-                x-model="settingsForm.syncKey"
-                placeholder="Sama dengan PWA_SYNC_KEY di Apps Script"
-                class="min-h-[48px] flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white dark:focus:border-[#93b4f6]"
-              />
-              <button
-                type="button"
-                @click="showSecretKey = !showSecretKey"
-                class="min-h-[48px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-800 dark:border-[#2e3242] dark:bg-[#212534] dark:text-slate-200"
-                x-text="showSecretKey ? 'Sembunyi' : 'Lihat'"
-              ></button>
-            </div>
-            <p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              Disimpan lokal di IndexedDB tablet, tidak pernah tertanam di GitHub Pages.
-            </p>
-          </div>
-
-          <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 dark:border-[#2a2e3e] dark:bg-[#12141c] dark:text-slate-300">
+          <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700 dark:border-[#2a2e3e] dark:bg-[#12141c] dark:text-slate-300">
             <div>
-              <strong>Terakhir Tarik Master:</strong>
-              <span x-text="lastMasterSyncAt ? new Date(lastMasterSyncAt).toLocaleString('id-ID') : 'Belum pernah'"></span>
+              <strong>Akun Aktif:</strong>
+              <span x-text="(authDisplayName || '-') + ' (' + (isOwner ? 'Owner' : 'Kasir') + ')'"></span>
+            </div>
+            <div class="mt-1">
+              <strong>Terakhir Sinkron:</strong>
+              <span x-text="lastAutoSyncAt ? new Date(lastAutoSyncAt).toLocaleString('id-ID') : 'Belum pernah'"></span>
             </div>
             <div class="mt-1">
               <strong>Data Lokal:</strong>
-              <span x-text="products.length + ' SKU · ' + mergedCustomerProfiles.length + ' Pelanggan · ' + aliases.length + ' Alias · ' + debts.length + ' Utang'"></span>
+              <span x-text="products.length + ' SKU · ' + mergedCustomerProfiles.length + ' Pelanggan · ' + allTransactions.length + ' Transaksi · ' + debts.length + ' Utang'"></span>
             </div>
           </div>
 
-          <div class="grid grid-cols-1 gap-2 pt-2 sm:grid-cols-3">
+          <div class="grid grid-cols-1 gap-2 pt-2 sm:grid-cols-2">
             <button
               type="button"
               @click="testConnection()"
               :disabled="isTestingConnection"
               class="min-h-[48px] rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-extrabold text-slate-900 disabled:opacity-50 dark:border-[#32374a] dark:bg-[#212534] dark:text-white"
             >
-              <span x-text="isTestingConnection ? '⏳ Menguji...' : '🔌 Test Koneksi'"></span>
+              <span x-text="isTestingConnection ? '⏳ Menguji...' : '🔌 Test Koneksi Supabase'"></span>
             </button>
             <button
               type="button"
               @click="syncMaster()"
               :disabled="isSyncingMaster"
-              class="min-h-[48px] rounded-xl bg-indigo-700 px-3 text-xs font-extrabold text-white disabled:opacity-50 dark:bg-[#324a7d]"
+              class="min-h-[48px] rounded-xl bg-blue-600 px-3 text-xs font-black text-white disabled:opacity-50 dark:bg-[#b8ccf8] dark:text-[#172554]"
             >
-              <span x-text="isSyncingMaster ? '⏳ Menarik...' : '🔄 Tarik Master'"></span>
-            </button>
-            <button
-              type="button"
-              @click="saveSettingsModal(); showSettingsModal = false"
-              class="min-h-[48px] rounded-xl bg-blue-600 px-3 text-xs font-black text-white dark:bg-[#b8ccf8] dark:text-[#172554]"
-            >
-              💾 Simpan
+              <span x-text="isSyncingMaster ? '⏳ Menyinkronkan...' : '🔄 Sinkronkan Sekarang'"></span>
             </button>
           </div>
         </div>

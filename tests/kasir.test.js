@@ -1,7 +1,4 @@
-import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import {
   DEFAULT_PRODUCTS,
   FIXED_TAHU_PRODUCTS,
@@ -32,20 +29,7 @@ import {
   findSimilarCustomers,
   buildMergedCustomerProfiles
 } from "../src/lib/customers.js";
-import {
-  buildBatchUploadPayload,
-  uploadPendingBatches,
-  buildBatchUploadStockPayload,
-  uploadPendingStockBatches,
-  buildBatchUploadSetoranPayload,
-  uploadPendingSetoranBatches,
-  buildBatchUploadPengeluaranPayload,
-  uploadPendingPengeluaranBatches,
-  buildBatchUploadPriceHistoryPayload,
-  uploadPendingPriceHistoryBatches,
-  buildBatchUploadManualDebtsPayload,
-  buildUpdatePriceEntryPayload
-} from "../src/lib/sync.js";
+import { fetchAllPaginated } from "../src/lib/sync.js";
 import {
   PENGELUARAN_CATEGORIES,
   formatPengeluaranKeterangan,
@@ -302,68 +286,6 @@ describe("Kamus Alias & Agregasi Utang", () => {
   });
 });
 
-describe("Kontrak JSON & Batch Upload Anti-CORS", () => {
-  it("Membagi antrean menjadi batch maks 50 & memakai text/plain;charset=utf-8", async () => {
-    const sku = findSku("Tahu (K)");
-    const items = Array.from({ length: 65 }, (_, i) =>
-      buildSaleTransaction({
-        clientTxId: `id-${i + 1}`,
-        txDate: "2026-05-14",
-        customerName: "-",
-        product: sku,
-        qty: 1
-      })
-    );
-
-    const payload = buildBatchUploadPayload(items.slice(0, 2), "secret123");
-    expect(payload.source).toBe("toko_pak_adam_pwa");
-    expect(payload.action).toBe("batch_upload");
-    expect(payload.syncKey).toBe("secret123");
-    expect(payload.transactions).toHaveLength(2);
-
-    const calls = [];
-    const mockFetch = vi.fn(async (url, opts) => {
-      calls.push({ url, opts });
-      const body = JSON.parse(opts.body);
-      const ids = body.transactions.map((t) => t.client_tx_id);
-      if (calls.length === 2) {
-        throw new Error("Jaringan terputus");
-      }
-      return {
-        ok: true,
-        text: async () =>
-          JSON.stringify({
-            ok: true,
-            insertedIds: ids,
-            duplicateIds: [],
-            skippedErrors: []
-          })
-      };
-    });
-
-    const confirmedBatches = [];
-    const result = await uploadPendingBatches({
-      url: "https://script.google.com/macros/s/demo/exec",
-      syncKey: "secret123",
-      pendingTransactions: items,
-      fetchImpl: mockFetch,
-      onBatchConfirmed: async (ids) => {
-        confirmedBatches.push(ids);
-      }
-    });
-
-    expect(calls).toHaveLength(2);
-    expect(calls[0].opts.headers["Content-Type"]).toBe("text/plain;charset=utf-8");
-    expect(calls[0].opts.redirect).toBe("follow");
-    expect(JSON.parse(calls[0].opts.body).transactions).toHaveLength(50);
-
-    // Batch 1 sukses (50 item), Batch 2 gagal -> sisa 15 item tetap pending!
-    expect(result.stoppedEarly).toBe(true);
-    expect(result.totalConfirmed).toBe(50);
-    expect(confirmedBatches[0]).toHaveLength(50);
-  });
-});
-
 describe("Tab Pelanggan: Bonus Progress, Fuzzy Match, Overlay Pending, & Arsip Utang", () => {
   it("Kalkulasi progress bonus 300 btr telur & 50 bks tahu", () => {
     const p1 = computeBonusProgress(150, 25);
@@ -523,17 +445,6 @@ describe("Pending Pembayaran & Pembeda Telur / Tahu", () => {
     expect(
       buildMergedCustomerProfiles({ pendingTransactions: [pendingPayTx] })
     ).toHaveLength(0);
-
-    // Ditahan oleh uploadPendingBatches agar tidak ikut ter-upload ke Sheets
-    const mockFetch = vi.fn();
-    const res = await uploadPendingBatches({
-      url: "https://example.com/exec",
-      syncKey: "k",
-      pendingTransactions: [pendingPayTx],
-      fetchImpl: mockFetch
-    });
-    expect(mockFetch).not.toHaveBeenCalled();
-    expect(res.totalPending).toBe(0);
   });
 
   it("Konfirmasi bayar sebagian (mis. bayar 2 dari 4 Tahu Besar) otomatis mencatat Sisa Utang", () => {
@@ -727,48 +638,6 @@ describe("Stok Telur & Tahu (Stok_Telur & Stok_Tahu)", () => {
     const gil = live.find((s) => s.name === "Tahu Gilingan");
     expect(gil.sisa).toBe(3);
   });
-
-  it("uploadPendingStockBatches memakai action batch_upload_stock & anti-CORS text/plain", async () => {
-    const log = buildStockLogEntry({
-      clientStockId: "stk-up-1",
-      stockDate: "2026-12-21",
-      itemName: "Tahu (B)",
-      qty: 50,
-      status: "Masuk",
-      note: "Restok"
-    });
-
-    const payload = buildBatchUploadStockPayload([log], "sec1");
-    expect(payload.action).toBe("batch_upload_stock");
-    expect(payload.stockLogs[0].item_name).toBe("Tahu (B)");
-
-    const confirmed = [];
-    const mockFetch = vi.fn(async (_url, opts) => {
-      expect(opts.headers["Content-Type"]).toBe("text/plain;charset=utf-8");
-      const parsed = JSON.parse(opts.body);
-      return {
-        ok: true,
-        text: async () =>
-          JSON.stringify({
-            ok: true,
-            insertedIds: parsed.stockLogs.map((l) => l.client_stock_id),
-            duplicateIds: [],
-            skippedErrors: []
-          })
-      };
-    });
-
-    const res = await uploadPendingStockBatches({
-      url: "https://example.com/exec",
-      syncKey: "sec1",
-      pendingStockLogs: [log],
-      onBatchConfirmed: async (ids) => confirmed.push(...ids),
-      fetchImpl: mockFetch
-    });
-
-    expect(res.totalInserted).toBe(1);
-    expect(confirmed).toEqual(["stk-up-1"]);
-  });
 });
 
 describe("Terjual Hari Ini & Setor Uang Tahu", () => {
@@ -868,45 +737,6 @@ describe("Terjual Hari Ini & Setor Uang Tahu", () => {
     expect(textSisa).toContain("Tahu terjual: 115 bks\nRp1.035.000\n\nPotong: Rp30.000 + Rp20.000\n*Total: Rp985.000*");
   });
 
-  it("uploadPendingSetoranBatches mengirim action batch_upload_setoran", async () => {
-    const entry = buildSetoranEntry({
-      clientSetorId: "setor-1",
-      setorDate: "2026-12-21",
-      tahuDibawa: 160,
-      tahuPulang: 45,
-      kasirTerjual: 115,
-      roundingMode: "ceil",
-      celengan: 20000
-    });
-
-    const payload = buildBatchUploadSetoranPayload([entry], "sec2");
-    expect(payload.action).toBe("batch_upload_setoran");
-    expect(payload.setoranLogs[0].total_setor).toBe(985000);
-
-    const confirmed = [];
-    const mockFetch = vi.fn(async () => ({
-      ok: true,
-      text: async () =>
-        JSON.stringify({
-          ok: true,
-          insertedIds: ["setor-1"],
-          duplicateIds: [],
-          skippedErrors: []
-        })
-    }));
-
-    const res = await uploadPendingSetoranBatches({
-      url: "https://example.com/exec",
-      syncKey: "sec2",
-      pendingSetoranLogs: [entry],
-      onBatchConfirmed: async (ids) => confirmed.push(...ids),
-      fetchImpl: mockFetch
-    });
-
-    expect(res.totalInserted).toBe(1);
-    expect(confirmed).toEqual(["setor-1"]);
-  });
-
   it("Audit Setoran: jumlah 3 baris Arus_Kas === modalKotor (anti double-counting), upsert 1 tanggal, modal dinamis, & tanggal jam 04:30 WITA", () => {
     // (a) Pembuktian anti double-counting 3 baris Arus_Kas pada 152 bks & 115 bks
     for (const sample of [
@@ -999,125 +829,9 @@ describe("Terjual Hari Ini & Setor Uang Tahu", () => {
       celengan: 0
     });
     expect(entryAmir.supplier_name).toBe("Pak Amir");
-    const uploadPayload = buildBatchUploadSetoranPayload([entryAmir], "sec");
-    expect(uploadPayload.setoranLogs[0].supplier_name).toBe("Pak Amir");
   });
 });
 
-function createFakeSheet(name, initialRows = []) {
-  const grid = initialRows.map((r) => [...r]);
-  const ensureSize = (rEnd, cEnd) => {
-    while (grid.length < rEnd) grid.push([]);
-    for (let r = 0; r < grid.length; r++) {
-      while (grid[r].length < cEnd) grid[r].push("");
-    }
-  };
-  return {
-    name,
-    grid,
-    getName: () => name,
-    getLastRow: () => Math.max(grid.length, 3),
-    getRange: (rowOrA1, col, numRows, numCols) => {
-      let r1 = 1;
-      let c1 = 1;
-      let rows = 1;
-      let cols = 1;
-      if (typeof rowOrA1 === "string") {
-        const m = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(rowOrA1);
-        const colToIdx = (s) =>
-          s.split("").reduce((acc, ch) => acc * 26 + (ch.charCodeAt(0) - 64), 0);
-        c1 = colToIdx(m[1]);
-        r1 = Number(m[2]);
-        const c2 = m[3] ? colToIdx(m[3]) : c1;
-        const r2 = m[4] ? Number(m[4]) : r1;
-        rows = r2 - r1 + 1;
-        cols = c2 - c1 + 1;
-      } else {
-        r1 = rowOrA1;
-        c1 = col;
-        rows = numRows || 1;
-        cols = numCols || 1;
-      }
-      return {
-        getValue: () => {
-          ensureSize(r1, c1);
-          return grid[r1 - 1][c1 - 1];
-        },
-        setValue: (v) => {
-          ensureSize(r1, c1);
-          grid[r1 - 1][c1 - 1] = v;
-        },
-        getValues: () => {
-          ensureSize(r1 + rows - 1, c1 + cols - 1);
-          return grid
-            .slice(r1 - 1, r1 - 1 + rows)
-            .map((row) =>
-              row.slice(c1 - 1, c1 - 1 + cols).map((cell) =>
-                typeof cell === "string" && cell.startsWith("=IF(") ? "" : cell
-              )
-            );
-        },
-        setValues: (vals) => {
-          ensureSize(r1 + vals.length - 1, c1 + (vals[0]?.length || cols) - 1);
-          for (let i = 0; i < vals.length; i++) {
-            for (let j = 0; j < vals[i].length; j++) {
-              grid[r1 - 1 + i][c1 - 1 + j] = vals[i][j];
-            }
-          }
-          return {
-            setBackground: () => ({
-              setFontColor: () => ({ setFontWeight: () => {} })
-            })
-          };
-        },
-        setNumberFormat: () => {}
-      };
-    },
-    setFrozenRows: () => {}
-  };
-}
-
-function loadAppsScriptSandbox(sheetsMap) {
-  const code = fs.readFileSync(
-    path.resolve("apps-script/SyncPWA.gs"),
-    "utf8"
-  );
-  const ss = {
-    getSpreadsheetTimeZone: () => "Asia/Makassar",
-    getSheetByName: (n) => sheetsMap[n] || null,
-    insertSheet: (n) => {
-      const sh = createFakeSheet(n, [[], []]);
-      sheetsMap[n] = sh;
-      return sh;
-    }
-  };
-  const ctx = {
-    SpreadsheetApp: { flush: () => {}, openById: () => ss },
-    LockService: {
-      getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} })
-    },
-    Utilities: {
-      formatDate: (dt, _tz, fmt) => {
-        const y = dt.getFullYear();
-        const m = String(dt.getMonth() + 1).padStart(2, "0");
-        const d = String(dt.getDate()).padStart(2, "0");
-        if (fmt === "yyyy-MM-dd") return `${y}-${m}-${d}`;
-        return `${d}/${m}/${y}`;
-      }
-    },
-    ContentService: {
-      MimeType: { JSON: "json" },
-      createTextOutput: (t) => ({ setMimeType: () => t })
-    },
-    PropertiesService: {
-      getScriptProperties: () => ({ getProperty: () => "" })
-    },
-    __ss: ss
-  };
-  vm.createContext(ctx);
-  vm.runInContext(code, ctx);
-  return ctx;
-}
 
 describe("Pengeluaran Harian (Arus_Kas Tipe = Keluar) & Revisi Setoran ke 0", () => {
   it("Validasi payload pengeluaran: Tipe Keluar, tag [Tunai]/[Transfer]/[QRIS], Prive, ID exp-, & tanggal 04:30 WITA", async () => {
@@ -1157,35 +871,6 @@ describe("Pengeluaran Harian (Arus_Kas Tipe = Keluar) & Revisi Setoran ke 0", ()
     expect(expPrive.category).toBe("Prive");
     expect(expPrive.keterangan_sheet).toBe("[QRIS]");
 
-    const payload = buildBatchUploadPengeluaranPayload(
-      [expToko, expPrive],
-      "sec3"
-    );
-    expect(payload.action).toBe("batch_upload_pengeluaran");
-    expect(payload.pengeluaranLogs[0].tipe).toBe("Keluar");
-    expect(payload.pengeluaranLogs[0].amount).toBe(18000);
-
-    const confirmed = [];
-    const mockFetch = vi.fn(async () => ({
-      ok: true,
-      text: async () =>
-        JSON.stringify({
-          ok: true,
-          insertedIds: [expToko.client_tx_id, expPrive.client_tx_id],
-          duplicateIds: [],
-          skippedErrors: []
-        })
-    }));
-    const res = await uploadPendingPengeluaranBatches({
-      url: "https://example.com/exec",
-      syncKey: "sec3",
-      pendingPengeluaranLogs: [expToko, expPrive],
-      onBatchConfirmed: async (ids) => confirmed.push(...ids),
-      fetchImpl: mockFetch
-    });
-    expect(res.totalInserted).toBe(2);
-    expect(confirmed).toEqual([expToko.client_tx_id, expPrive.client_tx_id]);
-
     // Item kosong atau nominal <= 0 wajib ditolak
     expect(() =>
       buildPengeluaranEntry({ item: "", amount: 10000 })
@@ -1195,81 +880,6 @@ describe("Pengeluaran Harian (Arus_Kas Tipe = Keluar) & Revisi Setoran ke 0", ()
     ).toThrow(/lebih dari Rp0/i);
   });
 
-  it("pwaBatchUploadPengeluaran_ menjaga Modal Awal/Setoran & pwaBatchUploadSetoran_ mengenolkan :gaji/:celengan saat direvisi ke 0", () => {
-    const arusKas = createFakeSheet("Arus_Kas", [
-      [],
-      ["No.", "Tanggal", "Kategori", "Item", "Tipe", "Nominal (Rp)", "Keterangan", "", "", "", "", "Client_TX_ID"],
-      ["=IF(B3=\"\",\"\",ROW()-2)", new Date(2026, 11, 20, 12, 0, 0), "Modal Awal", "Modal Laci", "Masuk", 500000, "Modal awal"],
-      ["=IF(B4=\"\",\"\",ROW()-2)", "", "", "", "", "=IF(B4=\"\",\"\",SUMIFS(...))"]
-    ]);
-    // Simulasikan baris formula kosong sampai baris 15 (mirip 20.002 di live sheet)
-    for (let r = 5; r <= 15; r++) {
-      arusKas.grid.push([`=IF(B${r}="","",ROW()-2)`, "", "", "", "", `=IF(B${r}="","",SUMIFS(...))`]);
-    }
-
-    const ctx = loadAppsScriptSandbox({ Arus_Kas: arusKas });
-
-    // 1. Upload setoran Anny (gaji 30rb, celengan 20rb) -> menulis baris 4,5,6 di bawah Modal Awal (baris 3)
-    const setoranAwal = buildSetoranEntry({
-      clientSetorId: "setor-anny-1",
-      setorDate: "2026-12-21",
-      supplierName: "Anny",
-      tahuDibawa: 160,
-      tahuPulang: 45,
-      roundingMode: "ceil",
-      celengan: 20000
-    });
-    const rSetor1 = ctx.pwaBatchUploadSetoran_(ctx.__ss, [setoranAwal]);
-    expect(rSetor1.insertedIds).toEqual(["setor-anny-1"]);
-    // Modal Awal di baris 3 (index 2) tetap utuh!
-    expect(arusKas.grid[2][2]).toBe("Modal Awal");
-    expect(arusKas.grid[2][5]).toBe(500000);
-    // Baris 4, 5, 6 = :setor, :gaji, :celengan
-    expect(arusKas.grid[3][11]).toBe("setor-anny-1:setor");
-    expect(arusKas.grid[4][5]).toBe(30000);
-    expect(arusKas.grid[5][5]).toBe(20000);
-    // Kolom A tetap mempertahankan rumus!
-    expect(arusKas.grid[3][0]).toBe('=IF(B4="","",ROW()-2)');
-
-    // 2. Upload pengeluaran baru + uji idempotensi duplikat (tidak menimpa Modal Awal / Setoran)
-    const exp1 = buildPengeluaranEntry({
-      clientTxId: "exp-abc-1",
-      expenseDate: "2026-12-21",
-      category: "Transportasi",
-      item: "Pertamax",
-      amount: 35000,
-      paymentMethod: "Tunai"
-    });
-    const rExp1 = ctx.pwaBatchUploadPengeluaran_(ctx.__ss, [exp1]);
-    expect(rExp1.insertedIds).toEqual(["exp-abc-1"]);
-    expect(arusKas.grid[6][2]).toBe("Transportasi");
-    expect(arusKas.grid[6][4]).toBe("Keluar");
-    expect(arusKas.grid[6][5]).toBe(35000);
-    expect(arusKas.grid[6][6]).toBe("[Tunai]");
-    expect(arusKas.grid[6][11]).toBe("exp-abc-1");
-
-    const rExpDup = ctx.pwaBatchUploadPengeluaran_(ctx.__ss, [exp1]);
-    expect(rExpDup.insertedIds).toEqual([]);
-    expect(rExpDup.duplicateIds).toEqual(["exp-abc-1"]);
-
-    // 3. Revisi setoran di tanggal sama dengan gajiAntar=0 dan celengan=0 -> baris :gaji & :celengan harus menjadi 0!
-    const setoranRevisi = buildSetoranEntry({
-      clientSetorId: "setor-anny-1",
-      setorDate: "2026-12-21",
-      supplierName: "Anny",
-      tahuDibawa: 160,
-      tahuPulang: 45,
-      roundingMode: "none",
-      celengan: 0
-    });
-    const rSetor2 = ctx.pwaBatchUploadSetoran_(ctx.__ss, [setoranRevisi]);
-    expect(rSetor2.insertedIds).toEqual(["setor-anny-1"]);
-    expect(arusKas.grid[3][5]).toBe(1035000);
-    expect(arusKas.grid[4][5]).toBe(0);
-    expect(arusKas.grid[5][5]).toBe(0);
-    // Pengeluaran exp-abc-1 di baris 7 (index 6) tetap aman!
-    expect(arusKas.grid[6][5]).toBe(35000);
-  });
 });
 
 describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris, & apps-script/Code.gs", () => {
@@ -1324,185 +934,6 @@ describe("Audit Prioritas 1-3: Recalculate Laba Pending, Tail Sync >1.000 Baris,
     expect(updated.final_total).toBe(52000);
     expect(updated.paid_amount).toBe(0);
     expect(updated.remaining_debt).toBe(52000);
-  });
-
-  it("pwaSyncMaster_ membaca tail >1.000 baris untuk stockLogs, setoranLogs, & pengeluaranLogs meski banyak baris formula kosong", () => {
-    const shRef = createFakeSheet("Referensi_Harga", [
-      [],
-      ["No.", "Nama Barang", "Jual Rak", "Jual Btr", "Modal Rak", "Modal Btr"],
-      [1, "Telur (SK)", 42000, 1400, 34000, 1133.33]
-    ]);
-    const shLoyal = createFakeSheet("Monitoring_Loyalitas", [[], ["No.", "Nama"]]);
-    const shUtang = createFakeSheet("Utang", [[], ["No.", "Tgl", "Nama", "Barang", "Kredit", "Debit", "Total", "Status"]]);
-    const shTelur = createFakeSheet("Stok_Telur", [
-      [],
-      ["No.", "Tgl", "Barang", "Qty", "Status", "Ket", "", "SKU", "Masuk", "Keluar", "Terjual", "Sisa", "Fisik", "", "Client_Stock_ID"]
-    ]);
-    const shTahu = createFakeSheet("Stok_Tahu", [[], ["No.", "Tgl", "Barang", "Qty", "Status", "Ket"]]);
-    const shKas = createFakeSheet("Arus_Kas", [
-      [],
-      ["No.", "Tanggal", "Kategori", "Item", "Tipe", "Nominal", "Ket", "", "", "", "", "Client_TX_ID"]
-    ]);
-    const shSetor = createFakeSheet("Setoran_Tahu", [
-      [],
-      ["No.", "Tgl", "Penggoreng", "Dibawa", "Pulang", "Terjual", "Kasir", "Modal", "Gaji", "Celengan", "Total", "Ket", "ID"]
-    ]);
-
-    const ctx = loadAppsScriptSandbox({
-      Referensi_Harga: shRef,
-      Monitoring_Loyalitas: shLoyal,
-      Utang: shUtang,
-      Stok_Telur: shTelur,
-      Stok_Tahu: shTahu,
-      Arus_Kas: shKas,
-      Setoran_Tahu: shSetor
-    });
-
-    const mkDate = (y, m, d) => ctx.pwaParseIsoDate_(`${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
-
-    // Stok_Telur: 1.400 baris log nyata + 100 baris formula kosong di bawah (total 1.500 baris)
-    shTelur.grid.push([1, mkDate(2026, 1, 2), "Telur (K)", 900, "Masuk", "Awal", "", "Telur (K)", 1400, 0, 0, 1400, "46 Rak 20 Butir", "", "stk-1"]);
-    for (let r = 4; r <= 1402; r++) {
-      shTelur.grid.push([
-        r - 2,
-        mkDate(2026, 11, 15),
-        "Telur (S)",
-        30,
-        "Masuk",
-        r === 1402 ? "Tail Log Terbaru" : "Log Lama",
-        "", "", "", "", "", "", "", "",
-        `stk-r${r}`
-      ]);
-    }
-    for (let r = 1403; r <= 1500; r++) {
-      shTelur.grid.push([`=IF(C${r}="","",ROW()-2)`, "", "", "", "", ""]);
-    }
-
-    // Arus_Kas: 1.350 baris data nyata + 150 baris formula kosong
-    for (let r = 3; r <= 1352; r++) {
-      shKas.grid.push([
-        `=IF(B${r}="","",ROW()-2)`,
-        mkDate(2026, 12, 21),
-        r === 1352 ? "Bensin / Transport" : "Kulakan",
-        r === 1352 ? "Pertamax Tail" : "Kulakan Telur",
-        "Keluar",
-        r === 1352 ? 45000 : 100000,
-        "[Tunai]",
-        "", "", "", "",
-        r === 1352 ? "exp-tail-1352" : `kas-${r}`
-      ]);
-    }
-    for (let r = 1353; r <= 1500; r++) {
-      shKas.grid.push([`=IF(B${r}="","",ROW()-2)`, "", "", "", "", `=IF(B${r}="","",SUMIFS(...))`]);
-    }
-
-    // Setoran_Tahu: 400 baris aktif
-    for (let r = 3; r <= 402; r++) {
-      shSetor.grid.push([
-        r - 2,
-        mkDate(2026, 12, 21),
-        "Anny",
-        100,
-        0,
-        100,
-        100,
-        900000,
-        25000,
-        20000,
-        855000,
-        r === 402 ? "Tail Setor" : "Lama",
-        `setor-r${r}`
-      ]);
-    }
-
-    const synced = ctx.pwaSyncMaster_(ctx.__ss);
-    expect(synced.ok).toBe(true);
-    expect(synced.stockLogs.some((l) => l.client_stock_id === "stk-r1402")).toBe(true);
-    expect(synced.pengeluaranLogs.some((e) => e.client_tx_id === "exp-tail-1352")).toBe(true);
-    expect(synced.setoranLogs.some((s) => s.client_setor_id === "setor-r402")).toBe(true);
-  });
-
-  it("apps-script/Code.gs membersihkan kunciRekapSemua/CONFIG.REF_RANGE & bot bebas getDataRange serta tepat baris Utang/THR", () => {
-    const botCode = fs.readFileSync(path.resolve("apps-script/Code.gs"), "utf8");
-    expect(botCode).not.toContain("function kunciRekapSemua");
-    expect(botCode).not.toContain("function onOpen");
-    expect(botCode).not.toContain("REF_RANGE:");
-    expect(botCode).toContain("function handleTelegramWebhook_");
-
-    const shLoyal = createFakeSheet("Monitoring_Loyalitas", [
-      [],
-      ["No.", "Nama", "Hari", "Telur", "Tahu", "Info", "Status", "Omzet", "Laba", "Terakhir", "Tier"],
-      [1, "Mas Andi", 2, 300, 0, "🎁 Dapat Bonus", "⚠️ Belum Diberi (5 Butir Telur)", 480000, 70000, "20/12/2026", "👑 VIP / Grosir"]
-    ]);
-    // Simulasikan Top 30 THR: Header di M12:Q12, Data di M13:Q42 (termasuk #30 di baris 42)
-    while (shLoyal.grid.length < 43) shLoyal.grid.push([]);
-    const ensureCols = (rowIdx, colCount) => {
-      while (shLoyal.grid[rowIdx].length < colCount) shLoyal.grid[rowIdx].push("");
-    };
-    ensureCols(11, 17);
-    shLoyal.grid[11][12] = "Top 30 Pelanggan (THR)";
-    ensureCols(12, 17);
-    shLoyal.grid[12][12] = "Mas Andi";
-    shLoyal.grid[12][13] = 480000;
-    shLoyal.grid[12][16] = "👑 VIP / Grosir";
-    ensureCols(41, 17);
-    shLoyal.grid[41][12] = "Pelanggan Ke-30";
-    shLoyal.grid[41][13] = 10000;
-    shLoyal.grid[41][16] = "🆕 Baru / Sekali Beli";
-
-    shLoyal.getDataRange = () => {
-      throw new Error("getDataRange() dilarang dipanggil!");
-    };
-
-    const shUtang = createFakeSheet("Utang", [
-      [],
-      ["No.", "Tgl", "Nama", "Barang", "Kredit", "Debit", "Total", "Status"],
-      [1, "14/05/2026", "Dg. Lau", "Telur (K)", 1000, 0, 1000, "⚠️ Belum Lunas"]
-    ]);
-    while (shUtang.grid.length < 10) shUtang.grid.push([]);
-    while (shUtang.grid[7].length < 16) shUtang.grid[7].push("");
-    shUtang.grid[7][9] = "Tanggal";
-    shUtang.grid[7][10] = "Nama Pelanggan";
-    shUtang.grid[7][14] = "Total";
-    while (shUtang.grid[8].length < 16) shUtang.grid[8].push("");
-    shUtang.grid[8][9] = "26/09/2023";
-    shUtang.grid[8][10] = "Dg. Nanring";
-    shUtang.grid[8][11] = "Sisa utang";
-    shUtang.grid[8][12] = 205000;
-    shUtang.grid[8][14] = 205000;
-    shUtang.grid[8][15] = "⚠️ Belum Lunas";
-    shUtang.getDataRange = () => {
-      throw new Error("getDataRange() dilarang dipanggil di Utang!");
-    };
-
-    const ss = {
-      getSpreadsheetTimeZone: () => "Asia/Makassar",
-      getSheetByName: (n) => (n === "Monitoring_Loyalitas" ? shLoyal : shUtang)
-    };
-    const ctx = {
-      Utilities: { formatDate: () => "20/12/2026" },
-      SpreadsheetApp: { getUi: () => ({}), flush: () => {} }
-    };
-    vm.createContext(ctx);
-    vm.runInContext(botCode, ctx);
-
-    const bonusMsg = ctx.botHandleBonus_(ss, "");
-    expect(bonusMsg).toContain("Mas Andi");
-    expect(bonusMsg).toContain("BELUM DIBERI");
-
-    const cekMsg = ctx.botHandleCekPelanggan_(ss, "Mas Andi");
-    expect(cekMsg).toContain("Mas Andi");
-    expect(cekMsg).toContain("300 btr telur");
-
-    const utangMsg = ctx.botHandleUtang_(ss, "", false);
-    expect(utangMsg).toContain("Dg. Lau");
-    expect(utangMsg).toContain("Dg. Nanring");
-    expect(utangMsg).not.toContain("Nama Pelanggan");
-
-    const thrMsg = ctx.botHandleTopThr_(ss, "30");
-    expect(thrMsg).not.toContain("Top 30 Pelanggan (THR) —");
-    expect(thrMsg).toContain("Mas Andi");
-    expect(thrMsg).toContain("Pelanggan Ke-30");
   });
 });
 
@@ -1732,153 +1163,6 @@ describe("Riwayat Harga Berbasis Tanggal (Referensi_Harga!A3:K), Weighted Averag
     expect(formatRakDecimalFromButir(qtyS)).toBe(67.93);
   });
 
-  it("pwaSyncMaster_ membaca Referensi_Harga!A3:K (abaikan M1:R7) & pwaBatchUploadPriceHistory_ menulis rumus jual otomatis + idempoten", async () => {
-    const shRef = createFakeSheet("Referensi_Harga", [
-      [],
-      [
-        "No.",
-        "Tanggal Berlaku",
-        "Nama Barang (SKU)",
-        "Satuan (Rak / Bungkus)",
-        "Harga Jual / Rak atau Bungkus (Rp)",
-        "Harga Jual / Butir (Rp)",
-        "Harga Modal / Rak atau Bungkus (Rp)",
-        "Harga Modal / Butir (Rp)",
-        "Qty (Rak)",
-        "No. Nota / Sumber",
-        "Keterangan",
-        "",
-        "Ringkasan Modal Telur"
-      ]
-    ]);
-    const shLoyal = createFakeSheet("Monitoring_Loyalitas", [[], ["No.", "Nama"]]);
-    const shUtang = createFakeSheet("Utang", [[], ["No.", "Tgl", "Nama", "Barang", "Kredit", "Debit", "Total", "Status"]]);
-    const shTelur = createFakeSheet("Stok_Telur", [[], ["No.", "Tgl", "Barang", "Qty", "Status", "Ket"]]);
-    const shTahu = createFakeSheet("Stok_Tahu", [[], ["No.", "Tgl", "Barang", "Qty", "Status", "Ket"]]);
-    const shKas = createFakeSheet("Arus_Kas", [[], ["No.", "Tgl", "Kat", "Item", "Tipe", "Nom", "Ket"]]);
-    const shSetor = createFakeSheet("Setoran_Tahu", [[], ["No.", "Tgl", "Penggoreng"]]);
-
-    const ctx = loadAppsScriptSandbox({
-      Referensi_Harga: shRef,
-      Monitoring_Loyalitas: shLoyal,
-      Utang: shUtang,
-      Stok_Telur: shTelur,
-      Stok_Tahu: shTahu,
-      Arus_Kas: shKas,
-      Setoran_Tahu: shSetor
-    });
-
-    const mkD = (y, m, d) => ctx.pwaParseIsoDate_(`${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
-    // Baris 3 (Maret), Baris 4 (Desember Master Default), + nilai di kolom M:R baris 3 yg TIDAK boleh terbaca
-    shRef.grid.push([1, mkD(2026, 3, 5), "Telur (S)", "Rak", 44000, 1500, 39000, 1300, 30, "00001201", "Lama", "", "ABAIKAN_RINGKASAN"]);
-    shRef.grid.push([2, mkD(2026, 12, 20), "Telur (S)", "Rak", 51000, 1700, 46000, 1533.33, 0, "Master Default", ""]);
-    shRef.grid.push([3, mkD(2026, 12, 20), "Telur (B)", "Rak", 55000, 1900, 46000, 1533.33, 0, "Master Default", ""]);
-    shRef.grid.push([4, mkD(2026, 12, 20), "Tahu (G)", "Bungkus", 10000, 0, 0, 0, 0, "Master Default", ""]);
-
-    const synced = ctx.pwaSyncMaster_(ctx.__ss);
-    expect(synced.ok).toBe(true);
-    // Baris Tahu (G) di Referensi_Harga diabaikan dari priceHistory (hanya 3 baris Telur),
-    // sedangkan `products` tetap menyertakan 4 Tahu dengan harga tetap (G modal 0, K/B/KO modal 9000).
-    expect(synced.priceHistory).toHaveLength(3);
-    expect(synced.priceHistory[0].tanggalBerlaku).toBe("2026-03-05");
-    expect(synced.products.find((p) => p.name === "Telur (S)").jualRakBks).toBe(51000);
-    expect(synced.products.find((p) => p.name === "Tahu (K)").modalRakBks).toBe(9000);
-    expect(synced.products.find((p) => p.name === "Tahu (G)").modalRakBks).toBe(0);
-
-    // Tambah riwayat modal baru via buildPriceHistoryEntry + uploadPendingPriceHistoryBatches
-    const entryS = buildPriceHistoryEntry({
-      clientPriceId: "prc-s-1",
-      tanggalBerlaku: "2026-12-21",
-      sku: "Telur (S)",
-      qtyRak: 67.93,
-      modalRakBks: 47000,
-      nota: "00008514",
-      keterangan: "Sortir nota"
-    });
-    const entryKOverride = buildPriceHistoryEntry({
-      clientPriceId: "prc-k-1",
-      tanggalBerlaku: "2026-12-21",
-      sku: "Telur (K)",
-      qtyRak: 8.07,
-      modalRakBks: 47000,
-      overrideJualRak: 49000,
-      nota: "00008514"
-    });
-
-    const uploadRes = await uploadPendingPriceHistoryBatches({
-      url: "https://example.com/exec",
-      syncKey: "k",
-      pendingPriceHistoryLogs: [entryS, entryKOverride],
-      fetchImpl: vi.fn(async (_url, opts) => {
-        const body = JSON.parse(opts.body);
-        const result = ctx.pwaBatchUploadPriceHistory_(ctx.__ss, body.priceHistoryLogs);
-        return { ok: true, text: async () => JSON.stringify(result) };
-      })
-    });
-
-    expect(uploadRes.totalInserted).toBe(2);
-    // Baris 7 (index 6) = Telur (S) memakai rumus otomatis =G7+5000 & =ROUNDUP(E7/30,-2)
-    expect(shRef.grid[6][0]).toBe(5);
-    expect(shRef.grid[6][2]).toBe("Telur (S)");
-    expect(shRef.grid[6][4]).toBe("=G7+5000");
-    expect(shRef.grid[6][5]).toBe("=ROUNDUP(E7/30,-2)");
-    expect(shRef.grid[6][6]).toBe(47000);
-    expect(shRef.grid[6][7]).toBe("=IFERROR(ROUND(G7/30,2),0)");
-    expect(shRef.grid[6][12]).toBeUndefined(); // M:R tidak tersentuh
-
-    // Baris 8 (index 7) = Telur (K) memakai override 49000 + =ROUNDUP(E8/30,-2)
-    expect(shRef.grid[7][2]).toBe("Telur (K)");
-    expect(shRef.grid[7][4]).toBe(49000);
-    expect(shRef.grid[7][5]).toBe("=ROUNDUP(E8/30,-2)");
-
-    // Upload ulang data sama persis -> masuk duplicateIds, tidak menambah baris!
-    const dupRes = ctx.pwaBatchUploadPriceHistory_(ctx.__ss, [entryS]);
-    expect(dupRes.insertedIds).toEqual([]);
-    expect(dupRes.duplicateIds).toEqual(["prc-s-1"]);
-
-    // Edit langsung baris harga SK (baris 9 baru via batch upload) -> rumus khusus SK lalu edit statis via pwaUpdatePriceEntry_
-    const entrySk = buildPriceHistoryEntry({
-      clientPriceId: "prc-sk-1",
-      tanggalBerlaku: "2026-12-22",
-      sku: "Telur (SK)",
-      qtyRak: 5,
-      modalRakBks: 34000,
-      nota: "8520"
-    });
-    const skRes = ctx.pwaBatchUploadPriceHistory_(ctx.__ss, [entrySk]);
-    expect(skRes.insertedIds).toEqual(["prc-sk-1"]);
-    expect(shRef.grid[8][4]).toBe("=IF(G9<=32000,39000,G9+8000)");
-    expect(shRef.grid[8][5]).toBe("=ROUNDUP(E9/30,-2)");
-
-    // Tolak Tahu masuk ke Referensi_Harga
-    const tahuSkip = ctx.pwaBatchUploadPriceHistory_(ctx.__ss, [
-      { client_price_id: "prc-tahu-skip", tanggalBerlaku: "2026-12-22", sku: "Tahu (K)", modalRakBks: 9000 }
-    ]);
-    expect(tahuSkip.insertedIds).toEqual([]);
-    expect(tahuSkip.skippedErrors).toHaveLength(1);
-
-    // Edit langsung via pwaUpdatePriceEntry_ menimpa E:H dengan angka statis aman
-    const editPayload = buildUpdatePriceEntryPayload({
-      rowNumber: 9,
-      sku: "Telur (SK)",
-      tanggalBerlaku: "2026-12-22",
-      nota: "8520",
-      modalRakBks: 34000,
-      jualRakBks: 43000,
-      jualButir: 1500,
-      keterangan: "Koreksi pagi"
-    });
-    expect(editPayload.action).toBe("update_price_entry");
-    const editRes = ctx.pwaUpdatePriceEntry_(ctx.__ss, editPayload.entry);
-    expect(editRes.ok).toBe(true);
-    expect(editRes.mode).toBe("updated");
-    expect(editRes.updatedRow).toBe(9);
-    expect(shRef.grid[8][4]).toBe(43000);
-    expect(shRef.grid[8][5]).toBe(1500);
-    expect(shRef.grid[8][6]).toBe(34000);
-    expect(shRef.grid[8][7]).toBe(1133.33);
-    expect(shRef.grid[8][10]).toBe("Koreksi pagi");
-  });
 
   it("evaluateSortirBalance & buildSortirNotaBatch menghasilkan antrean Stok_Telur + Referensi_Harga pas selisih 0 (Nota 00008514)", () => {
     const bal = evaluateSortirBalance({
@@ -2002,38 +1286,6 @@ describe("Kategori Pengeluaran Toko Pak Adam & Full Bonus Sync (Arus_Kas + Input
     expect(andi.totalOmzet).toBe(520000);
   });
 
-  it("pwaBatchUpload_ di SyncPWA.gs menerima category === Bonus dan menulis ke Input_Harian tanpa F/I", () => {
-    const shInput = createFakeSheet("Input_Harian", [
-      [],
-      [
-        "No.", "Tanggal", "Pelanggan", "Barang", "Qty", "Satuan",
-        "Total", "Bayar", "Sisa Utang", "Metode", "Ket", "Laba", "Kategori",
-        "", "", "", "", "", "", "", "", "", "Client_TX_ID"
-      ]
-    ]);
-    const ctx = loadAppsScriptSandbox({ Input_Harian: shInput });
-    const bonusTx = buildBonusTransaction({
-      clientTxId: "bonus-gs-1",
-      txDate: "2026-12-22",
-      customerName: "Mas Andi",
-      itemName: "Tahu (B)",
-      qty: 1
-    });
-
-    const res = ctx.pwaBatchUpload_(ctx.__ss, [bonusTx]);
-    expect(res.ok).toBe(true);
-    expect(res.insertedIds).toEqual(["bonus-gs-1"]);
-    // Baris 3 (index 2): A..E, G..H, J..M, W
-    expect(shInput.grid[2][2]).toBe("Mas Andi");
-    expect(shInput.grid[2][3]).toBe("Tahu (B)");
-    expect(shInput.grid[2][4]).toBe(1);
-    expect(shInput.grid[2][6]).toBe(0);
-    expect(shInput.grid[2][7]).toBe(0);
-    expect(shInput.grid[2][10]).toBe("🎁 Bonus");
-    expect(shInput.grid[2][11]).toBe(0);
-    expect(shInput.grid[2][12]).toBe("Bonus");
-    expect(shInput.grid[2][22]).toBe("bonus-gs-1");
-  });
 });
 
 describe("Catat Utang Manual Langsung di Daftar Utang (Utang!J:Q)", () => {
@@ -2054,50 +1306,8 @@ describe("Catat Utang Manual Langsung di Daftar Utang (Utang!J:Q)", () => {
     expect(aggregated[0].effectiveRemaining).toBe(52000);
     expect(aggregated[0].items[0].jenis).toBe("Utang Manual (Lokal)");
     expect(aggregated[0].items[0].barang).toBe("Telur (S) 1 rak (catatan sementara)");
-
-    const payload = buildBatchUploadManualDebtsPayload([md], "sec");
-    expect(payload.action).toBe("batch_upload_manual_debts");
-    expect(payload.manualDebts[0].amount).toBe(52000);
   });
 
-  it("pwaBatchUploadManualDebts_ menulis ke Utang!J9:Q secara idempoten", () => {
-    const shUtang = createFakeSheet("Utang", [
-      [],
-      ["No.", "Tgl", "Nama", "Barang", "Kredit", "Debit", "Total", "Status"]
-    ]);
-    while (shUtang.grid.length < 9) shUtang.grid.push([]);
-    while (shUtang.grid[7].length < 17) shUtang.grid[7].push("");
-    shUtang.grid[7][9] = "Tanggal";
-    shUtang.grid[7][10] = "Nama Pelanggan";
-    while (shUtang.grid[8].length < 17) shUtang.grid[8].push("");
-    shUtang.grid[8][9] = new Date(2023, 8, 26);
-    shUtang.grid[8][10] = "Dg. Nanring";
-    shUtang.grid[8][11] = "Sisa utang";
-    shUtang.grid[8][12] = 205000;
-
-    const ctx = loadAppsScriptSandbox({ Utang: shUtang });
-    const md = buildManualDebtEntry({
-      clientDebtId: "debt-gs-1",
-      debtDate: "2026-12-20",
-      customerName: "Dg. Kumis",
-      detail: "Telur (S) 1 rak",
-      amount: 52000
-    });
-
-    const r1 = ctx.pwaBatchUploadManualDebts_(ctx.__ss, [md]);
-    expect(r1.ok).toBe(true);
-    expect(r1.insertedIds).toEqual(["debt-gs-1"]);
-    // Baris 10 (index 9): J..P + Q
-    expect(shUtang.grid[9][10]).toBe("Dg. Kumis");
-    expect(shUtang.grid[9][11]).toBe("Telur (S) 1 rak");
-    expect(shUtang.grid[9][12]).toBe(52000);
-    expect(shUtang.grid[9][16]).toBe("debt-gs-1");
-
-    // Idempoten: kirim ulang tidak mendobel
-    const r2 = ctx.pwaBatchUploadManualDebts_(ctx.__ss, [md]);
-    expect(r2.insertedIds).toEqual([]);
-    expect(r2.duplicateIds).toEqual(["debt-gs-1"]);
-  });
 
   it("aggregateCustomerDebts mendukung sorting terbesar, terkecil, terbaru, terlama, nama, & terbanyak_nota", () => {
     const synced = [
@@ -2163,24 +1373,6 @@ describe("Dashboard Keuntungan (Laba Harian, Mingguan, Bulanan, Tahunan)", () =>
     expect(yearly.buckets[0].labaTotal).toBe(434800);
   });
 
-  it("pwaReadDailyProfits_ di SyncPWA.gs mengagregasi Input_Harian!B3:M per tanggal", () => {
-    const shInput = createFakeSheet("Input_Harian", [
-      [],
-      ["No.", "Tanggal", "Pelanggan", "Barang", "Qty", "Satuan", "Total", "Bayar", "Sisa", "Metode", "Ket", "Laba", "Kategori"],
-      [1, "2026-12-21", "Pak A", "Telur (S)", 30, "Butir", 52000, 52000, 0, "Tunai", "✅ Lunas", 5000, "Penjualan"],
-      [2, "2026-12-21", "Pak B", "Tahu (B)", 5, "Bungkus", 50000, 50000, 0, "Tunai", "✅ Lunas", 5000, "Penjualan"],
-      [3, "2026-12-21", "Pak A", "Pelunasan Utang", 0, "-", 0, 50000, 0, "Tunai", "✅ Lunas", 0, "Pelunasan Utang"]
-    ]);
-    const ctx = loadAppsScriptSandbox({ Input_Harian: shInput });
-    const res = ctx.pwaReadDailyProfits_(shInput, "Asia/Makassar");
-    expect(res).toHaveLength(1);
-    expect(res[0].date).toBe("2026-12-21");
-    expect(res[0].omzet).toBe(102000);
-    expect(res[0].labaTelur).toBe(5000);
-    expect(res[0].labaTahu).toBe(5000);
-    expect(res[0].labaTotal).toBe(10000);
-    expect(res[0].txCount).toBe(2);
-  });
 });
 
 describe("Pembagian Keuangan Otomatis (Waterfall Allocation)", () => {

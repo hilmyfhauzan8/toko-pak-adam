@@ -181,7 +181,7 @@ function kasirApp() {
     authLoading: false,
     showLoginPassword: false,
     loginForm: {
-      email: "hilmyfhauzan8@gmail.com",
+      email: "",
       password: ""
     },
     showStaffModal: false,
@@ -236,7 +236,6 @@ function kasirApp() {
       paidAmount: 0,
       paymentMethod: "Tunai"
     },
-    showSecretKey: false,
     confirmDialog: {
       open: false,
       title: "",
@@ -489,11 +488,7 @@ function kasirApp() {
       eligibleQty: 5
     },
 
-    // Pengaturan & Sync State
-    settingsForm: {
-      appsScriptUrl: "",
-      syncKey: ""
-    },
+    // Sync State
     lastMasterSyncAt: null,
     isSyncingMaster: false,
     isTestingConnection: false,
@@ -544,8 +539,6 @@ function kasirApp() {
       await this.loadAllFromDb();
 
       const settings = await getSettings();
-      this.settingsForm.appsScriptUrl = settings.appsScriptUrl || "";
-      this.settingsForm.syncKey = settings.syncKey || "";
       this.lastMasterSyncAt = settings.lastMasterSyncAt || null;
       this.lastAutoSyncAt = settings.lastMasterSyncAt || null;
       this.hasFullLocalTransactions = Boolean(settings.hasFullLocalTransactions);
@@ -5559,19 +5552,7 @@ function kasirApp() {
       });
     },
 
-    // --- Sync & Upload Actions ---
-    async saveSettingsModal() {
-      const cleanedUrl = String(this.settingsForm.appsScriptUrl || "").trim();
-      const cleanedKey = String(this.settingsForm.syncKey || "").trim();
-      await saveSettings({
-        appsScriptUrl: cleanedUrl,
-        syncKey: cleanedKey
-      });
-      this.settingsForm.appsScriptUrl = cleanedUrl;
-      this.settingsForm.syncKey = cleanedKey;
-      this.showToast("Pengaturan koneksi disimpan lokal.", "success");
-    },
-
+    // --- Sync Actions ---
     async testConnection() {
       if (!this.isOnline) {
         this.showToast("Perangkat sedang offline.", "error");
@@ -5603,385 +5584,6 @@ function kasirApp() {
       this.syncWithSupabase({ fullPull: true, silent: false });
     },
 
-    _unusedLegacyUploadPlaceholder() {
-      if (this.isUploading) return;
-
-      const pendingTx = this.readyToUploadTransactions;
-      const pendingStock = this.pendingStockLogsChronological;
-      const pendingSetoran = this.pendingSetoranLogsChronological;
-      const pendingExpense = this.pendingPengeluaranLogsChronological;
-      const pendingPriceHistory = this.pendingPriceHistoryLogsChronological;
-      const pendingDebts = [...this.pendingManualDebts].reverse();
-      const heldPaymentCount = this.pendingPaymentTransactions.length;
-      const totalItemsToUpload =
-        pendingTx.length +
-        pendingStock.length +
-        pendingSetoran.length +
-        pendingExpense.length +
-        pendingPriceHistory.length +
-        pendingDebts.length;
-
-      if (totalItemsToUpload === 0) {
-        if (heldPaymentCount > 0) {
-          this.showToast(
-            `Ada ${heldPaymentCount} transaksi Pending Pembayaran. Konfirmasi pembayaran dulu di tab Riwayat sebelum Update ke Sheets.`,
-            "warning"
-          );
-          return;
-        }
-        this.showToast(
-          "Tidak ada transaksi, mutasi stok, harga modal, setoran, maupun pengeluaran pending untuk di-upload.",
-          "info"
-        );
-        return;
-      }
-
-      if (!this.isOnline) {
-        this.showToast(
-          "Tablet masih offline. Data aman tersimpan lokal, tekan Update lagi saat ada internet.",
-          "warning"
-        );
-        return;
-      }
-      if (!String(this.settingsForm.appsScriptUrl || "").trim()) {
-        this.showSettingsModal = true;
-        this.showToast("Isi URL Apps Script di Pengaturan sebelum Update.", "warning");
-        return;
-      }
-
-      const detailParts = [];
-      if (pendingTx.length > 0) {
-        detailParts.push(`${pendingTx.length} transaksi kasir`);
-      }
-      if (pendingStock.length > 0) {
-        detailParts.push(`${pendingStock.length} mutasi stok`);
-      }
-      if (pendingPriceHistory.length > 0) {
-        detailParts.push(`${pendingPriceHistory.length} harga modal`);
-      }
-      if (pendingSetoran.length > 0) {
-        detailParts.push(`${pendingSetoran.length} setoran tahu`);
-      }
-      if (pendingExpense.length > 0) {
-        detailParts.push(`${pendingExpense.length} pengeluaran`);
-      }
-      if (pendingDebts.length > 0) {
-        detailParts.push(`${pendingDebts.length} utang manual`);
-      }
-
-      const heldNote =
-        heldPaymentCount > 0
-          ? ` (${heldPaymentCount} transaksi ⏳ Pending Bayar tetap ditahan di tablet dan TIDAK ikut ter-upload).`
-          : "";
-
-      this.openConfirmDialog({
-        title: `Upload ${totalItemsToUpload} Data ke Google Sheets?`,
-        message: `Data yang akan dikirim: ${detailParts.join(", ")}.${heldNote} Pastikan harga & antrean sudah sesuai sebelum lanjut.`,
-        confirmLabel: `☁️ Ya, Upload (${totalItemsToUpload})`,
-        danger: false,
-        onConfirm: async () => {
-          await this.executePendingUploadToSheets();
-        }
-      });
-    },
-
-    async executePendingUploadToSheets() {
-      const pendingTx = this.readyToUploadTransactions;
-      const pendingStock = this.pendingStockLogsChronological;
-      const pendingSetoran = this.pendingSetoranLogsChronological;
-      const pendingExpense = this.pendingPengeluaranLogsChronological;
-      const pendingPriceHistory = this.pendingPriceHistoryLogsChronological;
-      const pendingDebts = [...this.pendingManualDebts].reverse();
-      const heldPaymentCount = this.pendingPaymentTransactions.length;
-      const totalItemsToUpload =
-        pendingTx.length +
-        pendingStock.length +
-        pendingSetoran.length +
-        pendingExpense.length +
-        pendingPriceHistory.length +
-        pendingDebts.length;
-
-      if (totalItemsToUpload === 0) return;
-
-      this.isUploading = true;
-      this.uploadProgress = {
-        batchNumber: 1,
-        totalBatches: Math.max(1, Math.ceil(totalItemsToUpload / 50)),
-        processedCount: 0,
-        totalCount: totalItemsToUpload,
-        percent: 0
-      };
-
-      try {
-        const emptyRes = {
-          totalPending: 0,
-          totalConfirmed: 0,
-          totalInserted: 0,
-          totalDuplicates: 0,
-          skippedErrors: [],
-          stoppedEarly: false,
-          errorMessage: null
-        };
-        let txResult = { ...emptyRes };
-        let stockResult = { ...emptyRes };
-        let setorResult = { ...emptyRes };
-        let expResult = { ...emptyRes };
-        let priceResult = { ...emptyRes };
-        let debtResult = { ...emptyRes };
-
-        if (pendingTx.length > 0) {
-          txResult = await uploadPendingBatches({
-            url: this.settingsForm.appsScriptUrl,
-            syncKey: this.settingsForm.syncKey,
-            pendingTransactions: pendingTx,
-            onBatchProgress: (progress) => {
-              const overallDone = progress.processedCount;
-              this.uploadProgress = {
-                ...progress,
-                totalCount: totalItemsToUpload,
-                processedCount: overallDone,
-                percent: Math.round((overallDone / totalItemsToUpload) * 100)
-              };
-            },
-            onBatchConfirmed: async (confirmedIds) => {
-              await markTransactionsSynced(confirmedIds);
-              await this.loadAllFromDb();
-            }
-          });
-        }
-
-        if (!txResult.stoppedEarly && pendingStock.length > 0) {
-          stockResult = await uploadPendingStockBatches({
-            url: this.settingsForm.appsScriptUrl,
-            syncKey: this.settingsForm.syncKey,
-            pendingStockLogs: pendingStock,
-            onBatchProgress: (progress) => {
-              const overallDone = pendingTx.length + progress.processedCount;
-              this.uploadProgress = {
-                ...progress,
-                totalCount: totalItemsToUpload,
-                processedCount: overallDone,
-                percent: Math.round((overallDone / totalItemsToUpload) * 100)
-              };
-            },
-            onBatchConfirmed: async (confirmedIds) => {
-              await markStockLogsSynced(confirmedIds);
-              await this.loadAllFromDb();
-            }
-          });
-        }
-
-        if (
-          !txResult.stoppedEarly &&
-          !stockResult.stoppedEarly &&
-          pendingSetoran.length > 0
-        ) {
-          setorResult = await uploadPendingSetoranBatches({
-            url: this.settingsForm.appsScriptUrl,
-            syncKey: this.settingsForm.syncKey,
-            pendingSetoranLogs: pendingSetoran,
-            onBatchProgress: (progress) => {
-              const overallDone =
-                pendingTx.length + pendingStock.length + progress.processedCount;
-              this.uploadProgress = {
-                ...progress,
-                totalCount: totalItemsToUpload,
-                processedCount: overallDone,
-                percent: Math.round((overallDone / totalItemsToUpload) * 100)
-              };
-            },
-            onBatchConfirmed: async (confirmedIds) => {
-              await markSetoranLogsSynced(confirmedIds);
-              await this.loadAllFromDb();
-            }
-          });
-        }
-
-        if (
-          !txResult.stoppedEarly &&
-          !stockResult.stoppedEarly &&
-          !setorResult.stoppedEarly &&
-          pendingExpense.length > 0
-        ) {
-          expResult = await uploadPendingPengeluaranBatches({
-            url: this.settingsForm.appsScriptUrl,
-            syncKey: this.settingsForm.syncKey,
-            pendingPengeluaranLogs: pendingExpense,
-            onBatchProgress: (progress) => {
-              const overallDone =
-                pendingTx.length +
-                pendingStock.length +
-                pendingSetoran.length +
-                progress.processedCount;
-              this.uploadProgress = {
-                ...progress,
-                totalCount: totalItemsToUpload,
-                processedCount: overallDone,
-                percent: Math.round((overallDone / totalItemsToUpload) * 100)
-              };
-            },
-            onBatchConfirmed: async (confirmedIds) => {
-              await markPengeluaranLogsSynced(confirmedIds);
-              await this.loadAllFromDb();
-            }
-          });
-        }
-
-        if (
-          !txResult.stoppedEarly &&
-          !stockResult.stoppedEarly &&
-          !setorResult.stoppedEarly &&
-          !expResult.stoppedEarly &&
-          pendingPriceHistory.length > 0
-        ) {
-          priceResult = await uploadPendingPriceHistoryBatches({
-            url: this.settingsForm.appsScriptUrl,
-            syncKey: this.settingsForm.syncKey,
-            pendingPriceHistoryLogs: pendingPriceHistory,
-            onBatchProgress: (progress) => {
-              const overallDone =
-                pendingTx.length +
-                pendingStock.length +
-                pendingSetoran.length +
-                pendingExpense.length +
-                progress.processedCount;
-              this.uploadProgress = {
-                ...progress,
-                totalCount: totalItemsToUpload,
-                processedCount: overallDone,
-                percent: Math.round((overallDone / totalItemsToUpload) * 100)
-              };
-            },
-            onBatchConfirmed: async (confirmedIds) => {
-              await markPriceHistoryLogsSynced(confirmedIds);
-              await this.loadAllFromDb();
-            }
-          });
-        }
-
-        if (
-          !txResult.stoppedEarly &&
-          !stockResult.stoppedEarly &&
-          !setorResult.stoppedEarly &&
-          !expResult.stoppedEarly &&
-          !priceResult.stoppedEarly &&
-          pendingDebts.length > 0
-        ) {
-          debtResult = await uploadPendingManualDebtBatches({
-            url: this.settingsForm.appsScriptUrl,
-            syncKey: this.settingsForm.syncKey,
-            pendingManualDebts: pendingDebts,
-            onBatchProgress: (progress) => {
-              const overallDone =
-                pendingTx.length +
-                pendingStock.length +
-                pendingSetoran.length +
-                pendingExpense.length +
-                pendingPriceHistory.length +
-                progress.processedCount;
-              this.uploadProgress = {
-                ...progress,
-                totalCount: totalItemsToUpload,
-                processedCount: overallDone,
-                percent: Math.round((overallDone / totalItemsToUpload) * 100)
-              };
-            },
-            onBatchConfirmed: async (confirmedIds) => {
-              await markManualDebtsSynced(confirmedIds);
-              await this.loadAllFromDb();
-            }
-          });
-        }
-
-        if (
-          txResult.stoppedEarly ||
-          stockResult.stoppedEarly ||
-          setorResult.stoppedEarly ||
-          expResult.stoppedEarly ||
-          priceResult.stoppedEarly ||
-          debtResult.stoppedEarly
-        ) {
-          const confirmed =
-            txResult.totalConfirmed +
-            stockResult.totalConfirmed +
-            setorResult.totalConfirmed +
-            expResult.totalConfirmed +
-            priceResult.totalConfirmed +
-            debtResult.totalConfirmed;
-          const errMsg =
-            txResult.errorMessage ||
-            stockResult.errorMessage ||
-            setorResult.errorMessage ||
-            expResult.errorMessage ||
-            priceResult.errorMessage ||
-            debtResult.errorMessage;
-          this.showToast(
-            `Update berhenti di tengah (${confirmed}/${totalItemsToUpload} masuk). Error: ${errMsg}`,
-            "warning"
-          );
-        } else {
-          const totalInserted =
-            txResult.totalInserted +
-            stockResult.totalInserted +
-            setorResult.totalInserted +
-            expResult.totalInserted +
-            priceResult.totalInserted +
-            debtResult.totalInserted;
-          const totalDup =
-            txResult.totalDuplicates +
-            stockResult.totalDuplicates +
-            setorResult.totalDuplicates +
-            expResult.totalDuplicates +
-            priceResult.totalDuplicates +
-            debtResult.totalDuplicates;
-          const totalSkip =
-            txResult.skippedErrors.length +
-            stockResult.skippedErrors.length +
-            setorResult.skippedErrors.length +
-            expResult.skippedErrors.length +
-            priceResult.skippedErrors.length +
-            debtResult.skippedErrors.length;
-          const extraHeld =
-            heldPaymentCount > 0
-              ? ` (${heldPaymentCount} Pending Bayar tetap menunggu konfirmasi lokal)`
-              : "";
-          const parts = [];
-          if (pendingTx.length > 0) {
-            parts.push(`${txResult.totalInserted} transaksi`);
-          }
-          if (pendingStock.length > 0) {
-            parts.push(`${stockResult.totalInserted} mutasi stok`);
-          }
-          if (pendingPriceHistory.length > 0) {
-            parts.push(`${priceResult.totalInserted} harga modal`);
-          }
-          if (pendingSetoran.length > 0) {
-            parts.push(`${setorResult.totalInserted} setoran tahu`);
-          }
-          if (pendingExpense.length > 0) {
-            parts.push(`${expResult.totalInserted} pengeluaran`);
-          }
-          if (pendingDebts.length > 0) {
-            parts.push(`${debtResult.totalInserted} utang manual`);
-          }
-
-          if (totalSkip > 0) {
-            this.showToast(
-              `Update selesai: ${totalInserted} masuk, ${totalDup} duplikat, ${totalSkip} dilewati.${extraHeld}`,
-              "warning"
-            );
-          } else {
-            this.showToast(
-              `Update sukses! ${parts.join(" & ")} masuk ke Google Sheets${totalDup > 0 ? ` (${totalDup} duplikat)` : ""}${extraHeld}.`,
-              "success"
-            );
-          }
-        }
-      } finally {
-        this.isUploading = false;
-      }
-    },
-
     // --- Backup & Restore ---
     async downloadBackupJson() {
       const data = await exportBackup({
@@ -6009,9 +5611,6 @@ function kasirApp() {
         const json = JSON.parse(text);
         const result = await importBackup(json);
         await this.loadAllFromDb();
-        const settings = await getSettings();
-        this.settingsForm.appsScriptUrl = settings.appsScriptUrl || "";
-        this.settingsForm.syncKey = settings.syncKey || "";
         this.showToast(
           `Restore selesai: ${result.addedTransactions} transaksi ditambahkan (${result.skippedDuplicates} duplikat dilewati).`,
           "success"
