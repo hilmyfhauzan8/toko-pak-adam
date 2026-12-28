@@ -515,19 +515,13 @@ function kasirApp() {
     async init() {
       window.addEventListener("online", () => {
         this.isOnline = true;
-        if (this.authSession) {
-          this.scheduleAutoSync(200);
-          this.startRealtime();
+        if (this.autoSyncStatus === "offline") {
+          this.autoSyncStatus = this.totalPendingUploadCount > 0 ? "idle" : "synced";
         }
       });
       window.addEventListener("offline", () => {
         this.isOnline = false;
         this.autoSyncStatus = "offline";
-      });
-      document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible" && this.isOnline && this.authSession) {
-          this.syncWithSupabase({ fullPull: true, silent: true });
-        }
       });
       document.addEventListener("fullscreenchange", () => {
         this.isFullscreen = Boolean(document.fullscreenElement);
@@ -615,14 +609,16 @@ function kasirApp() {
       }
 
       if (session) {
-        if (this.isOnline) {
+        if (!this.isOnline) {
+          this.autoSyncStatus = "offline";
+        } else if (this.allTransactions.length === 0) {
+          // Hanya tarik otomatis saat database lokal benar-benar masih kosong (login pertama di perangkat baru)
           const ok = await this.loadAccessProfile(session.user?.email);
           if (ok) {
-            this.startRealtime();
             this.syncWithSupabase({ fullPull: true, silent: true });
           }
         } else {
-          this.autoSyncStatus = "offline";
+          this.autoSyncStatus = this.totalPendingUploadCount > 0 ? "idle" : "synced";
         }
       }
 
@@ -802,25 +798,25 @@ function kasirApp() {
     get autoSyncBadgeLabel() {
       const pending = this.totalPendingUploadCount;
       if (!this.isOnline) {
-        return pending > 0 ? `Offline · Antre ${pending}` : "Offline";
+        return pending > 0 ? `Offline · Pending (${pending})` : "Offline";
       }
       if (this.autoSyncStatus === "syncing" || this.isUploading || this.isSyncingMaster) {
-        return "Menyinkronkan...";
+        return "Mengupload...";
       }
       if (this.autoSyncStatus === "error") {
-        return pending > 0 ? `Antre ${pending} · Coba lagi` : "Gagal Sync";
+        return pending > 0 ? `Gagal · Pending (${pending})` : "Gagal Sync";
       }
       if (pending > 0) {
-        return `Antre ${pending}...`;
+        return `Pending Upload (${pending})`;
       }
       if (this.lastAutoSyncAt) {
-        return "Tersinkron Real-Time";
+        return "Tersinkron";
       }
       return "Online";
     },
 
     get autoSyncBadgeClass() {
-      if (!this.isOnline) {
+      if (!this.isOnline || this.totalPendingUploadCount > 0) {
         return "bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-950/80 dark:text-amber-300 dark:border-amber-700/70";
       }
       if (this.autoSyncStatus === "error") {
@@ -890,22 +886,9 @@ function kasirApp() {
     },
 
     startRealtime() {
-      if (this.realtimeChannel || !this.authSession || !this.isOnline) return;
-      try {
-        const client = getSupabaseClient();
-        this.realtimeChannel = subscribeSupabaseRealtime(client, () => {
-          if (this.realtimeDebounceTimer) {
-            clearTimeout(this.realtimeDebounceTimer);
-          }
-          this.realtimeDebounceTimer = setTimeout(() => {
-            if (!this.autoSyncRunning && this.isOnline && this.authSession) {
-              this.syncWithSupabase({ fullPull: true, silent: true });
-            }
-          }, 900);
-        });
-      } catch {
-        // Realtime opsional; auto-sync tetap berjalan
-      }
+      // Dinonaktifkan agar tidak menyebabkan lag full-pull berulang saat jualan.
+      // Sinkronisasi dijalankan manual via tombol "Upload ke Database" / "Sinkronkan Sekarang".
+      return;
     },
 
     stopRealtime() {
@@ -923,18 +906,14 @@ function kasirApp() {
       }
     },
 
-    scheduleAutoSync(delayMs = 450) {
-      if (!this.authSession) return;
+    scheduleAutoSync() {
+      // Mode offline-first murni: seluruh input tetap di Pending Upload lokal tanpa lag jaringan.
+      // User mengirim ke database secara manual dengan menekan "Upload ke Database".
       if (!this.isOnline) {
         this.autoSyncStatus = "offline";
-        return;
+      } else if (this.totalPendingUploadCount > 0) {
+        this.autoSyncStatus = "idle";
       }
-      if (this.autoSyncTimer) {
-        clearTimeout(this.autoSyncTimer);
-      }
-      this.autoSyncTimer = setTimeout(() => {
-        this.syncWithSupabase({ fullPull: true, silent: true });
-      }, delayMs);
     },
 
     async syncWithSupabase({ fullPull = true, silent = true } = {}) {
@@ -1090,7 +1069,6 @@ function kasirApp() {
         }
         if (this.autoSyncQueued) {
           this.autoSyncQueued = false;
-          this.scheduleAutoSync(500);
         }
       }
     },
@@ -4060,6 +4038,10 @@ function kasirApp() {
 
     editPendingTransaction(tx) {
       if (!tx) return;
+      if (tx.category === "Bonus") {
+        this.showToast("Transaksi Bonus tidak dapat diedit; hapus lalu catat ulang bila keliru.", "warning");
+        return;
+      }
       this.editingTxId = tx.client_tx_id;
       this.editingTxCategory = tx.category || "Penjualan";
       this.editTxDate = tx.tx_date || this.stickyDate;
@@ -4471,14 +4453,14 @@ function kasirApp() {
 
     editFromTxDetail() {
       const tx = this.selectedTxDetail;
-      if (!tx || tx.sync_status !== "pending") return;
+      if (!tx) return;
       this.showTxDetailModal = false;
       this.editPendingTransaction(tx);
     },
 
     deleteFromTxDetail() {
       const tx = this.selectedTxDetail;
-      if (!tx || tx.sync_status !== "pending") return;
+      if (!tx) return;
       this.showTxDetailModal = false;
       this.removePendingTransaction(tx);
     },
@@ -5581,7 +5563,27 @@ function kasirApp() {
     },
 
     uploadPendingToSheets() {
-      this.syncWithSupabase({ fullPull: true, silent: false });
+      const pending = this.totalPendingUploadCount;
+      if (!this.isOnline) {
+        this.showToast(
+          "Perangkat sedang offline. Data aman tersimpan lokal; upload lagi saat ada internet.",
+          "warning"
+        );
+        return;
+      }
+      if (pending === 0) {
+        this.syncWithSupabase({ fullPull: true, silent: false });
+        return;
+      }
+      this.openConfirmDialog({
+        title: `Upload ${pending} Perubahan ke Database?`,
+        message: `Seluruh ${pending} data pending (termasuk transaksi baru, edit, dan hapus) akan dikirim ke Supabase lalu data lokal disegarkan.`,
+        confirmLabel: `☁️ Ya, Upload (${pending})`,
+        danger: false,
+        onConfirm: async () => {
+          await this.syncWithSupabase({ fullPull: true, silent: false });
+        }
+      });
     },
 
     // --- Backup & Restore ---

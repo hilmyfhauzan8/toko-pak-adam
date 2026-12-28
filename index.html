@@ -1612,6 +1612,27 @@
             x-text="formatRupiah(dailySummary.labaBersih)"
           ></div>
         </div>
+        <div class="col-span-2 flex items-center sm:col-span-1">
+          <button
+            type="button"
+            @click="uploadPendingToSheets()"
+            :disabled="isSyncingMaster || autoSyncStatus === 'syncing'"
+            class="min-h-[60px] w-full rounded-2xl px-4 text-sm font-black shadow-lg transition disabled:opacity-60"
+            :class="
+              totalPendingUploadCount > 0
+                ? 'bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400'
+                : 'bg-slate-200 text-slate-600 hover:bg-slate-300 dark:bg-[#232736] dark:text-slate-300'
+            "
+          >
+            <span
+              x-text="
+                isSyncingMaster || autoSyncStatus === 'syncing'
+                  ? '⏳ Mengupload...'
+                  : '☁️ Upload ke Database (' + totalPendingUploadCount + ')'
+              "
+            ></span>
+          </button>
+        </div>
       </div>
 
       <!-- Pengingat Mencolok: Pesanan Pelanggan Hari Ini / Terlewat -->
@@ -2025,7 +2046,7 @@
                 ></div>
               </div>
 
-              <div x-show="historyTab === 'pending'" class="flex flex-wrap gap-1.5">
+              <div class="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   x-show="isPendingPaymentTx(tx)"
@@ -2044,6 +2065,7 @@
                 </button>
                 <button
                   type="button"
+                  x-show="tx.category !== 'Bonus'"
                   @click.stop="editPendingTransaction(tx)"
                   class="min-h-[40px] rounded-xl border border-slate-300 bg-white/80 px-3 text-xs font-bold text-slate-800 hover:bg-white dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-100 dark:hover:bg-[#2c3144]"
                 >
@@ -2680,6 +2702,25 @@
           >
             💵 Setor Uang Tahu
           </button>
+          <button
+            type="button"
+            @click="uploadPendingToSheets()"
+            :disabled="isSyncingMaster || autoSyncStatus === 'syncing'"
+            class="ml-auto min-h-[42px] rounded-xl px-3.5 text-xs font-black shadow transition disabled:opacity-60"
+            :class="
+              totalPendingUploadCount > 0
+                ? 'bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400'
+                : 'bg-slate-200 text-slate-600 hover:bg-slate-300 dark:bg-[#232736] dark:text-slate-300'
+            "
+          >
+            <span
+              x-text="
+                isSyncingMaster || autoSyncStatus === 'syncing'
+                  ? '⏳ Mengupload...'
+                  : '☁️ Upload ke Database (' + totalPendingUploadCount + ')'
+              "
+            ></span>
+          </button>
         </div>
       </div>
 
@@ -3191,6 +3232,27 @@
               </div>
               <div class="mt-1 font-mono text-base font-black text-purple-700 dark:text-purple-300" x-text="formatRupiah(dailyPengeluaranSummary.priveTotal)"></div>
             </div>
+            <div class="flex items-center">
+              <button
+                type="button"
+                @click="uploadPendingToSheets()"
+                :disabled="isSyncingMaster || autoSyncStatus === 'syncing'"
+                class="min-h-[60px] w-full rounded-2xl px-3 text-xs font-black shadow-lg transition disabled:opacity-60"
+                :class="
+                  totalPendingUploadCount > 0
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400'
+                    : 'bg-slate-200 text-slate-600 hover:bg-slate-300 dark:bg-[#232736] dark:text-slate-300'
+                "
+              >
+                <span
+                  x-text="
+                    isSyncingMaster || autoSyncStatus === 'syncing'
+                      ? '⏳ Mengupload...'
+                      : '☁️ Upload ke Database (' + totalPendingUploadCount + ')'
+                  "
+                ></span>
+              </button>
+            </div>
           </div>
 
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-3 shadow-sm dark:border-[#2a2e3e] dark:bg-[#171a24] dark:shadow-none">
@@ -3646,6 +3708,25 @@
               x-text="celenganBySupplier.map(c => c.name + ': ' + formatRupiah(c.total)).join(' · ')"
             ></div>
           </div>
+          <button
+            type="button"
+            @click="uploadPendingToSheets()"
+            :disabled="isSyncingMaster || autoSyncStatus === 'syncing'"
+            class="min-h-[44px] rounded-xl px-3.5 text-xs font-black shadow transition disabled:opacity-60"
+            :class="
+              totalPendingUploadCount > 0
+                ? 'bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400'
+                : 'bg-slate-200 text-slate-600 hover:bg-slate-300 dark:bg-[#232736] dark:text-slate-300'
+            "
+          >
+            <span
+              x-text="
+                isSyncingMaster || autoSyncStatus === 'syncing'
+                  ? '⏳ Mengupload...'
+                  : '☁️ Upload ke Database (' + totalPendingUploadCount + ')'
+              "
+            ></span>
+          </button>
         </div>
       </div>
 
@@ -5588,49 +5669,39 @@
           </div>
         </div>
 
-        <template x-if="selectedTxDetail?.sync_status === 'pending'">
-          <div class="space-y-2.5">
+        <div class="space-y-2.5">
+          <div
+            x-show="selectedTxDetail?.sync_status === 'synced'"
+            class="rounded-xl bg-emerald-50 px-3 py-2 text-center text-xs font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+          >
+            Tersimpan di database. Jika diedit/dihapus, akan masuk antrean hingga tekan <strong>Upload ke Database</strong>.
+          </div>
+          <button
+            type="button"
+            x-show="selectedTxDetail?.sync_status === 'pending' && isPendingPaymentTx(selectedTxDetail)"
+            @click="openSettleFromTxDetail()"
+            class="min-h-[52px] w-full rounded-2xl bg-amber-400 px-4 text-base font-black text-slate-950 shadow-lg hover:bg-amber-300 active:scale-[0.99]"
+          >
+            💰 Konfirmasi Pembayaran Masuk
+          </button>
+          <div class="grid grid-cols-2 gap-2.5">
             <button
               type="button"
-              x-show="isPendingPaymentTx(selectedTxDetail)"
-              @click="openSettleFromTxDetail()"
-              class="min-h-[52px] w-full rounded-2xl bg-amber-400 px-4 text-base font-black text-slate-950 shadow-lg hover:bg-amber-300 active:scale-[0.99]"
+              @click="deleteFromTxDetail()"
+              class="min-h-[50px] rounded-2xl border border-rose-300 bg-rose-50 px-4 text-sm font-black text-rose-700 hover:bg-rose-100 active:scale-[0.99] dark:border-rose-700/60 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-900/60"
             >
-              💰 Konfirmasi Pembayaran Masuk
+              🗑️ Hapus Transaksi
             </button>
-            <div class="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                @click="deleteFromTxDetail()"
-                class="min-h-[50px] rounded-2xl border border-rose-300 bg-rose-50 px-4 text-sm font-black text-rose-700 hover:bg-rose-100 active:scale-[0.99] dark:border-rose-700/60 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-900/60"
-              >
-                🗑️ Hapus Transaksi
-              </button>
-              <button
-                type="button"
-                @click="editFromTxDetail()"
-                class="min-h-[50px] rounded-2xl bg-blue-600 px-4 text-sm font-black text-white shadow-lg hover:bg-blue-700 active:scale-[0.99] dark:bg-[#b8ccf8] dark:text-[#172554] dark:hover:bg-[#c8d8fb]"
-              >
-                ✏️ Edit Transaksi
-              </button>
-            </div>
-          </div>
-        </template>
-
-        <template x-if="selectedTxDetail?.sync_status !== 'pending'">
-          <div class="space-y-2.5">
-            <div class="rounded-xl bg-emerald-50 px-3 py-2 text-center text-xs font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
-              Transaksi ini sudah tersinkron di database Supabase.
-            </div>
             <button
               type="button"
-              @click="showTxDetailModal = false"
-              class="min-h-[48px] w-full rounded-2xl bg-slate-200 px-4 text-sm font-black text-slate-800 hover:bg-slate-300 dark:bg-[#252a3a] dark:text-slate-100"
+              x-show="selectedTxDetail?.category !== 'Bonus'"
+              @click="editFromTxDetail()"
+              class="min-h-[50px] rounded-2xl bg-blue-600 px-4 text-sm font-black text-white shadow-lg hover:bg-blue-700 active:scale-[0.99] dark:bg-[#b8ccf8] dark:text-[#172554] dark:hover:bg-[#c8d8fb]"
             >
-              Tutup
+              ✏️ Edit Transaksi
             </button>
           </div>
-        </template>
+        </div>
       </div>
     </div>
 
