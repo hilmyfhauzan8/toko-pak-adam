@@ -198,6 +198,24 @@ describe("Transaksi Piutang & Pelunasan", () => {
     expect(tx.tx_date).toBe("2026-05-14");
   });
 
+  it("Edit total belanja Telur (K) 15 btr dari Rp25.500 ke Rp25.000 dengan bayar Rp25.000 berstatus Lunas (sisa utang Rp0)", () => {
+    const tx = buildSaleTransaction({
+      clientTxId: "tx-edit-override-1",
+      txDate: "2026-12-29",
+      customerName: "-",
+      product: findSku("Telur (K)"),
+      qty: 15,
+      finalTotalOverride: 25000,
+      paidAmount: 25000,
+      paymentMethod: "Tunai"
+    });
+    expect(tx.suggested_total).toBe(25500);
+    expect(tx.final_total).toBe(25000);
+    expect(tx.paid_amount).toBe(25000);
+    expect(tx.remaining_debt).toBe(0);
+    expect(tx.status_label).toBe("✅ Lunas");
+  });
+
   it("Pelunasan Utang memetakan item_name Pelunasan Utang & qty 0", () => {
     const tx = buildDebtPaymentTransaction({
       clientTxId: "tx-pay-1",
