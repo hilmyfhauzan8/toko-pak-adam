@@ -214,6 +214,14 @@ function kasirApp() {
     showDualProductModal: false,
     showCustomerPickerModal: false,
     showConfirmModal: false,
+    showSplitPayModal: false,
+    splitPayActiveMethod: "",
+    splitPayMethods: {
+      Tunai: { active: false, amount: 0 },
+      Transfer: { active: false, amount: 0 },
+      QRIS: { active: false, amount: 0 }
+    },
+    splitPaySummary: "",
     showQrisModal: false,
     qrisDisplayAmount: 0,
     showSettingsModal: false,
@@ -2694,6 +2702,14 @@ function kasirApp() {
       this.cashInputFresh = false;
       this.paymentMethod = "Tunai";
       this.showConfirmModal = false;
+      this.showSplitPayModal = false;
+      this.splitPayActiveMethod = "";
+      this.splitPaySummary = "";
+      this.splitPayMethods = {
+        Tunai: { active: false, amount: 0 },
+        Transfer: { active: false, amount: 0 },
+        QRIS: { active: false, amount: 0 }
+      };
       this.showCustomerSuggestions = false;
 
       if (!keepCustomer) {
@@ -2778,9 +2794,16 @@ function kasirApp() {
         const isEditing = Boolean(this.editingTxId);
         const nowIso = new Date().toISOString();
         const actor = { ...this.currentActorStamp };
+        const splitNote =
+          this.paymentMethod === "Campur" ? String(this.splitPaySummary || "").trim() : "";
         const toPersist = isEditing
-          ? [{ ...txList[0], ...actor, updated_at: nowIso }]
-          : txList.map((tx) => ({ ...tx, ...actor, updated_at: nowIso }));
+          ? [{ ...txList[0], ...(splitNote ? { notes: splitNote } : {}), ...actor, updated_at: nowIso }]
+          : txList.map((tx) => ({
+              ...tx,
+              ...(splitNote ? { notes: splitNote } : {}),
+              ...actor,
+              updated_at: nowIso
+            }));
 
         // 1. Tutup card & reset form INSTAN (sebelum tulis IndexedDB & hitung ulang state berat)
         const totalFinal = txList.reduce((s, t) => s + t.final_total, 0);
@@ -2952,6 +2975,9 @@ function kasirApp() {
 
     selectPaymentMethod(method) {
       this.paymentMethod = method;
+      if (method !== "Campur") {
+        this.splitPaySummary = "";
+      }
       if (method === "QRIS") {
         const nominal =
           this.effectivePaidAmount > 0
@@ -2959,6 +2985,129 @@ function kasirApp() {
             : this.basketTotals.finalTotal;
         this.openQrisModal(nominal);
       }
+    },
+
+    // --- Split Payment (Campur: Tunai / Transfer / QRIS, minimal 2 aktif) ---
+    get splitPayActiveList() {
+      return ["Tunai", "Transfer", "QRIS"].filter(
+        (m) => this.splitPayMethods[m]?.active && (Number(this.splitPayMethods[m]?.amount) || 0) > 0
+      );
+    },
+
+    get splitPayTotal() {
+      return ["Tunai", "Transfer", "QRIS"].reduce((sum, m) => {
+        const item = this.splitPayMethods[m];
+        if (!item?.active) return sum;
+        return sum + Math.max(0, Math.round(Number(item.amount) || 0));
+      }, 0);
+    },
+
+    get splitPayRemaining() {
+      return Math.max(0, this.basketTotals.finalTotal - this.splitPayTotal);
+    },
+
+    get splitPayChange() {
+      return Math.max(0, this.splitPayTotal - this.basketTotals.finalTotal);
+    },
+
+    get splitPayCanApply() {
+      return this.splitPayActiveList.length >= 2 && this.splitPayTotal > 0;
+    },
+
+    get splitPaySummaryPreview() {
+      return this.splitPayActiveList
+        .map((m) => `${m} ${formatRupiah(Math.round(Number(this.splitPayMethods[m].amount) || 0))}`)
+        .join(" + ");
+    },
+
+    openSplitPayModal() {
+      if (this.paymentMethod !== "Campur") {
+        this.splitPayMethods = {
+          Tunai: { active: false, amount: 0 },
+          Transfer: { active: false, amount: 0 },
+          QRIS: { active: false, amount: 0 }
+        };
+        this.splitPayActiveMethod = "";
+      }
+      this.showSplitPayModal = true;
+    },
+
+    activateSplitPayMethod(method) {
+      if (!this.splitPayMethods[method]) return;
+      this.splitPayMethods[method].active = true;
+      this.splitPayActiveMethod = method;
+      this.$nextTick(() => {
+        const refEl = this.$refs?.[`splitInput${method}`];
+        if (refEl) {
+          refEl.focus();
+          refEl.select?.();
+        }
+      });
+    },
+
+    disableSplitPayMethod(method) {
+      if (!this.splitPayMethods[method]) return;
+      this.splitPayMethods[method].active = false;
+      this.splitPayMethods[method].amount = 0;
+      if (this.splitPayActiveMethod === method) {
+        const nextActive = ["Tunai", "Transfer", "QRIS"].find(
+          (m) => this.splitPayMethods[m]?.active
+        );
+        this.splitPayActiveMethod = nextActive || "";
+      }
+    },
+
+    fillSplitPayRemainder(method) {
+      if (!this.splitPayMethods[method]) return;
+      const otherSum = ["Tunai", "Transfer", "QRIS"]
+        .filter((m) => m !== method && this.splitPayMethods[m]?.active)
+        .reduce((s, m) => s + Math.max(0, Math.round(Number(this.splitPayMethods[m].amount) || 0)), 0);
+      this.splitPayMethods[method].active = true;
+      this.splitPayMethods[method].amount = Math.max(0, this.basketTotals.finalTotal - otherSum);
+      this.splitPayActiveMethod = method;
+    },
+
+    splitPressDigit(digitStr) {
+      const m = this.splitPayActiveMethod;
+      if (!m || !this.splitPayMethods[m]?.active) {
+        this.showToast("Pilih minimal 1 metode bayar di sebelah kiri dulu.", "warning");
+        return;
+      }
+      const cur = Math.max(0, Math.round(Number(this.splitPayMethods[m].amount) || 0));
+      const nextStr = (cur === 0 ? "" : String(cur)) + String(digitStr);
+      this.splitPayMethods[m].amount = Math.min(99999999, Number(nextStr) || 0);
+    },
+
+    splitPressBackspace() {
+      const m = this.splitPayActiveMethod;
+      if (!m || !this.splitPayMethods[m]?.active) return;
+      const s = String(Math.max(0, Math.round(Number(this.splitPayMethods[m].amount) || 0)));
+      this.splitPayMethods[m].amount = s.length <= 1 ? 0 : Number(s.slice(0, -1)) || 0;
+    },
+
+    splitPressCE() {
+      const m = this.splitPayActiveMethod;
+      if (!m || !this.splitPayMethods[m]?.active) return;
+      this.splitPayMethods[m].amount = 0;
+    },
+
+    splitPressQuickAdd(delta) {
+      const m = this.splitPayActiveMethod;
+      if (!m || !this.splitPayMethods[m]?.active) return;
+      const cur = Math.max(0, Math.round(Number(this.splitPayMethods[m].amount) || 0));
+      this.splitPayMethods[m].amount = cur + delta;
+    },
+
+    applySplitPayment() {
+      if (!this.splitPayCanApply) {
+        this.showToast("Minimal pilih 2 metode bayar dengan nominal > Rp0.", "warning");
+        return;
+      }
+      this.paymentMethod = "Campur";
+      this.cashTouched = true;
+      this.cashInput = this.splitPayTotal;
+      this.splitPaySummary = this.splitPaySummaryPreview;
+      this.showSplitPayModal = false;
     },
 
     selectDebtPaymentMethod(method) {
