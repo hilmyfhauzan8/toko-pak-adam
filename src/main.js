@@ -3375,20 +3375,23 @@ function kasirApp() {
       this.showCustomerDetailModal = true;
     },
 
+    get aliasMergeableCountsMap() {
+      const map = new Map();
+      const bump = (name) => {
+        const key = String(name || "").trim().toLowerCase();
+        if (!key) return;
+        map.set(key, (map.get(key) || 0) + 1);
+      };
+      for (const t of this.allTransactions || []) bump(t?.customer_name);
+      for (const d of this.manualDebts || []) bump(d?.customer_name);
+      for (const o of this.customerOrders || []) bump(o?.customer_name);
+      return map;
+    },
+
     countAliasMergeableRecords(aliasLama) {
       const oldKey = String(aliasLama || "").trim().toLowerCase();
       if (!oldKey) return 0;
-      let count = 0;
-      for (const t of this.allTransactions || []) {
-        if (String(t?.customer_name || "").trim().toLowerCase() === oldKey) count++;
-      }
-      for (const d of this.manualDebts || []) {
-        if (String(d?.customer_name || "").trim().toLowerCase() === oldKey) count++;
-      }
-      for (const o of this.customerOrders || []) {
-        if (String(o?.customer_name || "").trim().toLowerCase() === oldKey) count++;
-      }
-      return count;
+      return this.aliasMergeableCountsMap.get(oldKey) || 0;
     },
 
     buildAliasCandidateSuggestions(query, excludeName = "") {
@@ -3629,73 +3632,80 @@ function kasirApp() {
         confirmLabel: "🔀 Ya, Gabungkan",
         danger: false,
         onConfirm: () => {
-          const nowIso = new Date().toISOString();
-          const updatedTxList = matchingTx.map((t) => ({
-            ...t,
-            customer_name: targetName,
-            sync_status: "pending",
-            updated_at: nowIso
-          }));
-          const updatedDebtsList = matchingDebts.map((md) => ({
-            ...md,
-            customer_name: targetName,
-            sync_status: "pending",
-            updated_at: nowIso
-          }));
-          const updatedOrdersList = matchingOrders.map((ord) => ({
-            ...ord,
-            customer_name: targetName,
-            updated_at: nowIso
-          }));
-
-          // Update memori & toast INSTAN dulu agar tidak ada lag
-          if (updatedTxList.length > 0) {
-            const mapUpd = new Map(updatedTxList.map((t) => [t.client_tx_id, t]));
-            this.allTransactions = this.allTransactions.map(
-              (t) => mapUpd.get(t.client_tx_id) || t
-            );
-          }
-          if (updatedDebtsList.length > 0) {
-            const mapDebts = new Map(
-              updatedDebtsList.map((d) => [d.client_debt_id, d])
-            );
-            this.manualDebts = this.manualDebts.map(
-              (d) => mapDebts.get(d.client_debt_id) || d
-            );
-          }
-          if (updatedOrdersList.length > 0) {
-            const mapOrders = new Map(updatedOrdersList.map((o) => [o.id, o]));
-            this.customerOrders = this.customerOrders.map(
-              (o) => mapOrders.get(o.id) || o
-            );
-            this.pendingOutboxCount += updatedOrdersList.length;
-          }
-          this.refreshSwiperHeight(40);
+          // 1. Toast & penutupan dialog tampil pada frame pertama (0 ms lag!)
           this.showToast(
-            `Berhasil menggabungkan ${detailParts.join(" + ")} ke "${targetName}". Tekan Upload ke Database untuk sinkron.`,
+            `Menggabungkan ${detailParts.join(" + ")} ke "${targetName}" di latar belakang...`,
             "success"
           );
 
-          // Persist ke IndexedDB di frame berikutnya
-          setTimeout(async () => {
-            try {
-              if (updatedTxList.length > 0) {
-                await bulkUpdateTransactions(updatedTxList);
-              }
-              for (const updMd of updatedDebtsList) {
-                await addManualDebt(updMd);
-              }
-              for (const updOrd of updatedOrdersList) {
-                await updateCustomerOrder(updOrd.id, updOrd);
-                await enqueueOutboxOp("customer_orders", updOrd.id, "upsert", updOrd);
-              }
-              this.scheduleAutoSync();
-            } catch (persistErr) {
-              this.showToast(
-                persistErr.message || "Gagal menyimpan penggabungan ke lokal.",
-                "error"
+          // 2. Re-assign array berat & tulis IndexedDB di background setelah frame pertama ter-render
+          setTimeout(() => {
+            const nowIso = new Date().toISOString();
+            const updatedTxList = matchingTx.map((t) => ({
+              ...t,
+              customer_name: targetName,
+              sync_status: "pending",
+              updated_at: nowIso
+            }));
+            const updatedDebtsList = matchingDebts.map((md) => ({
+              ...md,
+              customer_name: targetName,
+              sync_status: "pending",
+              updated_at: nowIso
+            }));
+            const updatedOrdersList = matchingOrders.map((ord) => ({
+              ...ord,
+              customer_name: targetName,
+              updated_at: nowIso
+            }));
+
+            if (updatedTxList.length > 0) {
+              const mapUpd = new Map(updatedTxList.map((t) => [t.client_tx_id, t]));
+              this.allTransactions = this.allTransactions.map(
+                (t) => mapUpd.get(t.client_tx_id) || t
               );
             }
+            if (updatedDebtsList.length > 0) {
+              const mapDebts = new Map(
+                updatedDebtsList.map((d) => [d.client_debt_id, d])
+              );
+              this.manualDebts = this.manualDebts.map(
+                (d) => mapDebts.get(d.client_debt_id) || d
+              );
+            }
+            if (updatedOrdersList.length > 0) {
+              const mapOrders = new Map(updatedOrdersList.map((o) => [o.id, o]));
+              this.customerOrders = this.customerOrders.map(
+                (o) => mapOrders.get(o.id) || o
+              );
+              this.pendingOutboxCount += updatedOrdersList.length;
+            }
+            this.refreshSwiperHeight(40);
+            this.showToast(
+              `Selesai menggabungkan ${detailParts.join(" + ")} ke "${targetName}". Tekan Upload ke Database untuk sinkron.`,
+              "success"
+            );
+
+            setTimeout(async () => {
+              try {
+                if (updatedTxList.length > 0) {
+                  await bulkUpdateTransactions(updatedTxList);
+                }
+                for (const updMd of updatedDebtsList) {
+                  await addManualDebt(updMd);
+                }
+                for (const updOrd of updatedOrdersList) {
+                  await updateCustomerOrder(updOrd.id, updOrd);
+                  await enqueueOutboxOp("customer_orders", updOrd.id, "upsert", updOrd);
+                }
+                this.scheduleAutoSync();
+              } catch (persistErr) {
+                this.showToast(
+                  persistErr.message || "Gagal menyimpan penggabungan ke lokal.",
+                  "error"
+                );
+              }
+            }, 0);
           }, 0);
         }
       });
@@ -3812,136 +3822,143 @@ function kasirApp() {
         confirmLabel: "💾 Ya, Simpan Nama Baru",
         danger: false,
         onConfirm: () => {
-          const nowIso = new Date().toISOString();
-          const updatedTxList = matchingTx.map((t) => ({
-            ...t,
-            customer_name: newName,
-            sync_status: "pending",
-            updated_at: nowIso
-          }));
-          const updatedDebtsList = matchingDebts.map((md) => ({
-            ...md,
-            customer_name: newName,
-            sync_status: "pending",
-            updated_at: nowIso
-          }));
-          const updatedOrdersList = matchingOrders.map((ord) => ({
-            ...ord,
-            customer_name: newName,
-            updated_at: nowIso
-          }));
-          const aliasesToMove = (this.aliases || [])
-            .filter((a) => String(a?.resmi || "").trim().toLowerCase() === oldKey)
-            .map((a) => ({
-              lama: a.lama,
-              resmi: newName,
-              catatan: a.catatan || ""
-            }));
-          const newAliasObj = saveOldAsAliasFlag
-            ? { lama: oldName, resmi: newName, catatan: "" }
-            : null;
-          const existingTargetMeta = (this.localCustomers || []).find(
-            (lc) => lc && String(lc.id || "").toLowerCase() === newKey
-          );
-          const metaSnapshot = {
-            id: newKey,
-            nama: newName,
-            aliasNote: editAliasNote || existingTargetMeta?.aliasNote || "",
-            whatsapp: editWhatsapp || existingTargetMeta?.whatsapp || "",
-            bonusGivenLocal: Boolean(
-              editBonusFlag || existingTargetMeta?.bonusGivenLocal
-            )
-          };
-
-          // 1. Update seluruh state di memori & tutup form INSTAN (0 ms lag!)
-          if (updatedTxList.length > 0) {
-            const mapUpd = new Map(updatedTxList.map((t) => [t.client_tx_id, t]));
-            this.allTransactions = this.allTransactions.map(
-              (t) => mapUpd.get(t.client_tx_id) || t
-            );
-          }
-          if (updatedDebtsList.length > 0) {
-            const mapDebts = new Map(
-              updatedDebtsList.map((d) => [d.client_debt_id, d])
-            );
-            this.manualDebts = this.manualDebts.map(
-              (d) => mapDebts.get(d.client_debt_id) || d
-            );
-          }
-          if (updatedOrdersList.length > 0) {
-            const mapOrders = new Map(updatedOrdersList.map((o) => [o.id, o]));
-            this.customerOrders = this.customerOrders.map(
-              (o) => mapOrders.get(o.id) || o
-            );
-          }
-          for (const updAl of aliasesToMove) {
-            this.upsertAliasInState(updAl);
-          }
-          if (newAliasObj) {
-            this.upsertAliasInState(newAliasObj);
-          }
-          this.upsertLocalCustomerInState(metaSnapshot);
-          this.selectedCustomerDetailKey = newKey;
-          this.detailEditForm = {
-            ...this.detailEditForm,
-            nama: newName,
-            aliasNote: metaSnapshot.aliasNote,
-            whatsapp: metaSnapshot.whatsapp,
-            bonusGivenLocal: metaSnapshot.bonusGivenLocal
-          };
+          // 1. Tutup form & tampilkan toast pada frame pertama (0 ms lag!)
           this.showDetailRenameForm = false;
           this.showDetailMergeIntoForm = false;
           this.detailMergeTargetName = "";
-          this.pendingOutboxCount +=
-            updatedOrdersList.length +
-            aliasesToMove.length +
-            (newAliasObj ? 1 : 0) +
-            1;
-          this.refreshSwiperHeight(40);
           this.showToast(
-            `Pelanggan diperbarui menjadi "${newName}". Tekan Upload ke Database untuk sinkron.`,
+            `Memperbarui "${oldName}" → "${newName}" di latar belakang...`,
             "success"
           );
 
-          // 2. Persist ke IndexedDB di frame berikutnya
-          setTimeout(async () => {
-            try {
-              if (updatedTxList.length > 0) {
-                await bulkUpdateTransactions(updatedTxList);
-              }
-              for (const updMd of updatedDebtsList) {
-                await addManualDebt(updMd);
-              }
-              for (const updOrd of updatedOrdersList) {
-                await updateCustomerOrder(updOrd.id, updOrd);
-                await enqueueOutboxOp("customer_orders", updOrd.id, "upsert", updOrd);
-              }
-              for (const a of aliasesToMove) {
-                const updAl = await upsertAlias(a);
-                await enqueueOutboxOp("customer_aliases", updAl.lama, "upsert", updAl);
-              }
-              if (newAliasObj) {
-                try {
-                  const savedAl = await upsertAlias(newAliasObj);
-                  await enqueueOutboxOp(
-                    "customer_aliases",
-                    savedAl.lama,
-                    "upsert",
-                    savedAl
-                  );
-                } catch {
-                  // Abaikan jika alias identik
-                }
-              }
-              const savedMeta = await upsertLocalCustomer(metaSnapshot);
-              await enqueueOutboxOp("customer_meta", savedMeta.id, "upsert", savedMeta);
-              this.scheduleAutoSync();
-            } catch (persistErr) {
-              this.showToast(
-                persistErr.message || "Gagal menyimpan perubahan nama ke lokal.",
-                "error"
+          // 2. Re-assign array berat & tulis IndexedDB di background setelah frame pertama ter-render
+          setTimeout(() => {
+            const nowIso = new Date().toISOString();
+            const updatedTxList = matchingTx.map((t) => ({
+              ...t,
+              customer_name: newName,
+              sync_status: "pending",
+              updated_at: nowIso
+            }));
+            const updatedDebtsList = matchingDebts.map((md) => ({
+              ...md,
+              customer_name: newName,
+              sync_status: "pending",
+              updated_at: nowIso
+            }));
+            const updatedOrdersList = matchingOrders.map((ord) => ({
+              ...ord,
+              customer_name: newName,
+              updated_at: nowIso
+            }));
+            const aliasesToMove = (this.aliases || [])
+              .filter((a) => String(a?.resmi || "").trim().toLowerCase() === oldKey)
+              .map((a) => ({
+                lama: a.lama,
+                resmi: newName,
+                catatan: a.catatan || ""
+              }));
+            const newAliasObj = saveOldAsAliasFlag
+              ? { lama: oldName, resmi: newName, catatan: "" }
+              : null;
+            const existingTargetMeta = (this.localCustomers || []).find(
+              (lc) => lc && String(lc.id || "").toLowerCase() === newKey
+            );
+            const metaSnapshot = {
+              id: newKey,
+              nama: newName,
+              aliasNote: editAliasNote || existingTargetMeta?.aliasNote || "",
+              whatsapp: editWhatsapp || existingTargetMeta?.whatsapp || "",
+              bonusGivenLocal: Boolean(
+                editBonusFlag || existingTargetMeta?.bonusGivenLocal
+              )
+            };
+
+            if (updatedTxList.length > 0) {
+              const mapUpd = new Map(updatedTxList.map((t) => [t.client_tx_id, t]));
+              this.allTransactions = this.allTransactions.map(
+                (t) => mapUpd.get(t.client_tx_id) || t
               );
             }
+            if (updatedDebtsList.length > 0) {
+              const mapDebts = new Map(
+                updatedDebtsList.map((d) => [d.client_debt_id, d])
+              );
+              this.manualDebts = this.manualDebts.map(
+                (d) => mapDebts.get(d.client_debt_id) || d
+              );
+            }
+            if (updatedOrdersList.length > 0) {
+              const mapOrders = new Map(updatedOrdersList.map((o) => [o.id, o]));
+              this.customerOrders = this.customerOrders.map(
+                (o) => mapOrders.get(o.id) || o
+              );
+            }
+            for (const updAl of aliasesToMove) {
+              this.upsertAliasInState(updAl);
+            }
+            if (newAliasObj) {
+              this.upsertAliasInState(newAliasObj);
+            }
+            this.upsertLocalCustomerInState(metaSnapshot);
+            this.selectedCustomerDetailKey = newKey;
+            this.detailEditForm = {
+              ...this.detailEditForm,
+              nama: newName,
+              aliasNote: metaSnapshot.aliasNote,
+              whatsapp: metaSnapshot.whatsapp,
+              bonusGivenLocal: metaSnapshot.bonusGivenLocal
+            };
+            this.pendingOutboxCount +=
+              updatedOrdersList.length +
+              aliasesToMove.length +
+              (newAliasObj ? 1 : 0) +
+              1;
+            this.refreshSwiperHeight(40);
+            this.showToast(
+              `Pelanggan diperbarui menjadi "${newName}". Tekan Upload ke Database untuk sinkron.`,
+              "success"
+            );
+
+            setTimeout(async () => {
+              try {
+                if (updatedTxList.length > 0) {
+                  await bulkUpdateTransactions(updatedTxList);
+                }
+                for (const updMd of updatedDebtsList) {
+                  await addManualDebt(updMd);
+                }
+                for (const updOrd of updatedOrdersList) {
+                  await updateCustomerOrder(updOrd.id, updOrd);
+                  await enqueueOutboxOp("customer_orders", updOrd.id, "upsert", updOrd);
+                }
+                for (const a of aliasesToMove) {
+                  const updAl = await upsertAlias(a);
+                  await enqueueOutboxOp("customer_aliases", updAl.lama, "upsert", updAl);
+                }
+                if (newAliasObj) {
+                  try {
+                    const savedAl = await upsertAlias(newAliasObj);
+                    await enqueueOutboxOp(
+                      "customer_aliases",
+                      savedAl.lama,
+                      "upsert",
+                      savedAl
+                    );
+                  } catch {
+                    // Abaikan jika alias identik
+                  }
+                }
+                const savedMeta = await upsertLocalCustomer(metaSnapshot);
+                await enqueueOutboxOp("customer_meta", savedMeta.id, "upsert", savedMeta);
+                this.scheduleAutoSync();
+              } catch (persistErr) {
+                this.showToast(
+                  persistErr.message || "Gagal menyimpan perubahan nama ke lokal.",
+                  "error"
+                );
+              }
+            }, 0);
           }, 0);
         }
       });

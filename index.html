@@ -4463,7 +4463,7 @@
                   ></span>
                   <button
                     type="button"
-                    @click="showDetailRenameForm = !showDetailRenameForm; if (showDetailRenameForm) { showDetailMergeIntoForm = false; detailEditForm.nama = selectedCustomerDetail.nama; }"
+                    @click="showDetailRenameForm = !showDetailRenameForm; if (showDetailRenameForm) { showDetailMergeIntoForm = false; detailEditForm.nama = selectedCustomerDetail.nama; $nextTick(() => { $refs.detailRenameInput?.focus(); $refs.detailRenameInput?.select(); }); }"
                     class="rounded-lg border border-slate-300 bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-200 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
                     title="Ubah nama pelanggan"
                   >
@@ -4528,6 +4528,7 @@
                   <div class="flex flex-wrap gap-1.5 sm:flex-nowrap">
                     <input
                       type="text"
+                      x-ref="detailRenameInput"
                       x-model="detailEditForm.nama"
                       @keydown.enter.prevent="saveCustomerDetailLocal()"
                       placeholder="Nama resmi baru pelanggan"
@@ -7985,48 +7986,50 @@
       </div>
     </div>
 
-    <!-- ==================== FLOATING ACTION BAR (CARI, REFRESH, ATAS/BAWAH) ==================== -->
+    <!-- ==================== FLOATING ACTION BAR (VERTIKAL: CARI, REFRESH, ATAS, BAWAH) ==================== -->
     <div
       x-show="showFloatingActionBar"
       x-cloak
-      class="fixed bottom-4 right-4 z-30 flex items-center gap-2"
+      class="fixed bottom-4 right-4 z-30 flex flex-col items-end gap-2"
     >
-      <!-- Search Expandable Pill -->
-      <div
-        x-show="activeFloatingSearchScreen && floatingSearchExpanded"
-        x-transition
-        @click.outside="if (!floatingSearchQuery) floatingSearchExpanded = false"
-        class="relative flex items-center"
-      >
-        <input
-          type="text"
-          x-ref="floatingSearchInput"
-          x-model="floatingSearchQuery"
-          @keydown.escape.stop="floatingSearchExpanded = false"
-          :placeholder="floatingSearchPlaceholder"
-          class="h-11 w-56 rounded-full border-2 border-blue-500 bg-white pl-4 pr-9 text-xs font-bold text-slate-900 shadow-2xl focus:outline-none dark:border-[#93b4f6] dark:bg-[#181b26] dark:text-white sm:w-64"
-        />
+      <!-- 1. Baris Pencarian (Icon paling atas, memanjang ke kiri saat diklik) -->
+      <div x-show="activeFloatingSearchScreen" class="flex items-center gap-2">
+        <div
+          x-show="floatingSearchExpanded"
+          x-transition
+          @click.outside="if (!floatingSearchQuery) floatingSearchExpanded = false"
+          class="relative flex items-center"
+        >
+          <input
+            type="text"
+            x-ref="floatingSearchInput"
+            x-model="floatingSearchQuery"
+            @keydown.escape.stop="floatingSearchExpanded = false"
+            :placeholder="floatingSearchPlaceholder"
+            class="h-11 w-56 rounded-full border-2 border-blue-500 bg-white pl-4 pr-9 text-xs font-bold text-slate-900 shadow-2xl focus:outline-none dark:border-[#93b4f6] dark:bg-[#181b26] dark:text-white sm:w-64"
+          />
+          <button
+            type="button"
+            @click="clearOrCloseFloatingSearch()"
+            aria-label="Hapus atau tutup pencarian"
+            class="absolute right-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-xs font-black text-slate-700 hover:bg-slate-200 dark:bg-[#252a3a] dark:text-slate-200"
+          >
+            ✕
+          </button>
+        </div>
+
         <button
           type="button"
-          @click="clearOrCloseFloatingSearch()"
-          aria-label="Hapus atau tutup pencarian"
-          class="absolute right-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-xs font-black text-slate-700 hover:bg-slate-200 dark:bg-[#252a3a] dark:text-slate-200"
+          @click="floatingSearchExpanded ? clearOrCloseFloatingSearch() : openFloatingSearch()"
+          title="Cari"
+          aria-label="Buka pencarian"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-slate-300 bg-white/95 text-base shadow-xl backdrop-blur transition hover:bg-blue-50 active:scale-95 dark:border-[#32374a] dark:bg-[#1d2230]/95 dark:text-white"
         >
-          ✕
+          🔍
         </button>
       </div>
 
-      <button
-        type="button"
-        x-show="activeFloatingSearchScreen && !floatingSearchExpanded"
-        @click="openFloatingSearch()"
-        title="Cari"
-        aria-label="Buka pencarian"
-        class="flex h-11 w-11 items-center justify-center rounded-full border border-slate-300 bg-white/95 text-base shadow-xl backdrop-blur transition hover:bg-blue-50 active:scale-95 dark:border-[#32374a] dark:bg-[#1d2230]/95 dark:text-white"
-      >
-        🔍
-      </button>
-
+      <!-- 2. Refresh Data -->
       <button
         type="button"
         @click="syncWithSupabase({ fullPull: true, silent: false })"
@@ -8038,26 +8041,27 @@
         <span :class="isSyncingMaster ? 'inline-block animate-spin' : ''">🔄</span>
       </button>
 
-      <div class="flex flex-col gap-1.5">
-        <button
-          type="button"
-          @click="scrollPageTop()"
-          title="Ke paling atas"
-          aria-label="Scroll ke atas"
-          class="flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white/95 text-sm font-black text-slate-800 shadow-xl backdrop-blur transition hover:bg-slate-100 active:scale-95 dark:border-[#32374a] dark:bg-[#1d2230]/95 dark:text-white"
-        >
-          ↑
-        </button>
-        <button
-          type="button"
-          @click="scrollPageBottom()"
-          title="Ke paling bawah"
-          aria-label="Scroll ke bawah"
-          class="flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white/95 text-sm font-black text-slate-800 shadow-xl backdrop-blur transition hover:bg-slate-100 active:scale-95 dark:border-[#32374a] dark:bg-[#1d2230]/95 dark:text-white"
-        >
-          ↓
-        </button>
-      </div>
+      <!-- 3. Paling Atas -->
+      <button
+        type="button"
+        @click="scrollPageTop()"
+        title="Ke paling atas"
+        aria-label="Scroll ke atas"
+        class="flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white/95 text-sm font-black text-slate-800 shadow-xl backdrop-blur transition hover:bg-slate-100 active:scale-95 dark:border-[#32374a] dark:bg-[#1d2230]/95 dark:text-white"
+      >
+        ↑
+      </button>
+
+      <!-- 4. Paling Bawah -->
+      <button
+        type="button"
+        @click="scrollPageBottom()"
+        title="Ke paling bawah"
+        aria-label="Scroll ke bawah"
+        class="flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white/95 text-sm font-black text-slate-800 shadow-xl backdrop-blur transition hover:bg-slate-100 active:scale-95 dark:border-[#32374a] dark:bg-[#1d2230]/95 dark:text-white"
+      >
+        ↓
+      </button>
     </div>
   </body>
 </html>
