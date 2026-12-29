@@ -11,6 +11,7 @@ import {
   buildPriceHistoryEntry,
   buildSaleTransaction,
   buildCartSaleTransactions,
+  allocateSplitPaymentAcrossRows,
   buildDebtPaymentTransaction,
   buildBonusTransaction,
   settlePendingPaymentTransaction,
@@ -1626,5 +1627,112 @@ describe("Supabase Row Mappers & Pagination", () => {
     });
     expect(all).toHaveLength(2068);
     expect(callIdx).toBe(3);
+  });
+
+  it("buildMergedCustomerProfiles tetap mereset bonus setelah transaksi Bonus tersinkron & tidak mendobel penjualan synced", () => {
+    const syncedBonusTahu = {
+      client_tx_id: "bonus-tahu-1",
+      tx_date: "2026-12-28",
+      category: "Bonus",
+      customer_name: "Dg. Lau",
+      item_name: "Tahu (B)",
+      qty: 1,
+      sync_status: "synced"
+    };
+    const syncedBonusTelur = {
+      client_tx_id: "bonus-telur-1",
+      tx_date: "2026-12-28",
+      category: "Bonus",
+      customer_name: "Dg. Lau",
+      item_name: "Telur (S)",
+      qty: 5,
+      sync_status: "synced"
+    };
+    const syncedSale = {
+      client_tx_id: "sale-synced-1",
+      tx_date: "2026-12-28",
+      category: "Penjualan",
+      customer_name: "Dg. Lau",
+      item_name: "Tahu (B)",
+      qty: 10,
+      final_total: 100000,
+      net_profit: 10000,
+      sync_status: "synced"
+    };
+
+    const profiles = buildMergedCustomerProfiles({
+      customerProfiles: [
+        {
+          nama: "Dg. Lau",
+          frekuensiHari: 5,
+          totalTelur: 300,
+          totalTahu: 50,
+          totalOmzet: 1000000,
+          kontribusiLaba: 120000,
+          terakhirBelanja: "2026-12-28",
+          statusLoyalitas: "⭐ Pelanggan Setia"
+        }
+      ],
+      pendingTransactions: [syncedBonusTahu], // sengaja overlap untuk uji deduplikasi
+      allTransactions: [syncedBonusTahu, syncedBonusTelur, syncedSale],
+      referenceDateStr: "2026-12-29"
+    });
+
+    expect(profiles).toHaveLength(1);
+    const lau = profiles[0];
+    expect(lau.totalTahu).toBe(50); // tidak dobel dengan syncedSale
+    expect(lau.bonus.tahuQty).toBe(0);
+    expect(lau.bonus.telurQty).toBe(0);
+    expect(lau.bonus.isEligibleBonus).toBe(false);
+    expect(lau.isBonusGiven).toBe(true);
+  });
+
+  it("allocateSplitPaymentAcrossRows mendahulukan Tahu lalu Telur tanpa catatan ganda", () => {
+    const raw = buildCartSaleTransactions({
+      cartItems: [
+        { productName: "Telur (S)", qty: 30, isPriceOverridden: false, finalTotalOverride: 0 },
+        { productName: "Tahu (B)", qty: 2, isPriceOverridden: false, finalTotalOverride: 0 }
+      ],
+      products: DEFAULT_PRODUCTS,
+      txDate: "2026-12-29",
+      customerName: "Dg. Lau",
+      totalPaidAmount: 72000,
+      paymentMethod: "Campur",
+      paymentStatus: "settled"
+    });
+
+    const allocated = allocateSplitPaymentAcrossRows(raw, [
+      { method: "Tunai", amount: 30000 },
+      { method: "QRIS", amount: 42000 }
+    ]);
+
+    const telurRow = allocated.find((r) => r.item_name === "Telur (S)");
+    const tahuRow = allocated.find((r) => r.item_name === "Tahu (B)");
+
+    expect(tahuRow.payment_method).toBe("Tunai");
+    expect(tahuRow.paid_amount).toBe(20000);
+    expect(tahuRow.remaining_debt).toBe(0);
+    expect(tahuRow.notes).toBe("");
+
+    expect(telurRow.payment_method).toBe("Campur");
+    expect(telurRow.paid_amount).toBe(52000);
+    expect(telurRow.remaining_debt).toBe(0);
+    expect(telurRow.notes).toBe("Tunai Rp10.000 + QRIS Rp42.000");
+
+    // Uji skenario pembayaran kurang (sisa utang jatuh di Telur)
+    const partial = allocateSplitPaymentAcrossRows(raw, [
+      { method: "QRIS", amount: 25000 },
+      { method: "Tunai", amount: 15000 }
+    ]);
+    const pTahu = partial.find((r) => r.item_name === "Tahu (B)");
+    const pTelur = partial.find((r) => r.item_name === "Telur (S)");
+    expect(pTahu.payment_method).toBe("QRIS");
+    expect(pTahu.paid_amount).toBe(20000);
+    expect(pTahu.remaining_debt).toBe(0);
+    expect(pTelur.payment_method).toBe("Campur");
+    expect(pTelur.paid_amount).toBe(20000);
+    expect(pTelur.remaining_debt).toBe(32000);
+    expect(pTelur.status_label).toBe("⚠️ Belum Lunas");
+    expect(pTelur.notes).toBe("QRIS Rp5.000 + Tunai Rp15.000");
   });
 });

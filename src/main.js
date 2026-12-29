@@ -13,6 +13,7 @@ import {
   buildPriceHistoryEntry,
   buildSaleTransaction,
   buildCartSaleTransactions,
+  allocateSplitPaymentAcrossRows,
   buildDebtPaymentTransaction,
   buildBonusTransaction,
   settlePendingPaymentTransaction,
@@ -83,7 +84,6 @@ import {
   markTransactionsSynced,
   replaceSyncedTransactions,
   clearPendingTransactions,
-  clearSyncedTransactions,
   enqueueOutboxOp,
   getSyncOutbox,
   removeSyncOutboxKeys,
@@ -217,6 +217,7 @@ function kasirApp() {
     showCustomerPickerModal: false,
     showConfirmModal: false,
     showSplitPayModal: false,
+    splitPayContext: "kasir", // "kasir" | "editTx"
     splitPayActiveMethod: "",
     splitPayMethods: {
       Tunai: { active: false, amount: 0 },
@@ -398,6 +399,7 @@ function kasirApp() {
       paidAmount: 0,
       cashTouched: false,
       paymentMethod: "Tunai",
+      notes: "",
       isPendingPayment: false
     },
     manualDebtForm: {
@@ -653,6 +655,13 @@ function kasirApp() {
 
     get isOwner() {
       return this.authRole === "owner";
+    },
+
+    canModifyTx(tx) {
+      if (!tx) return false;
+      if (this.isOwner) return true;
+      const yesterday = shiftDateString(getTodayDateString(), -1);
+      return Boolean(tx.tx_date && tx.tx_date >= yesterday);
     },
 
     get currentActorStamp() {
@@ -1074,7 +1083,7 @@ function kasirApp() {
         if (!silent) {
           const msg =
             pushRes.totalPushed > 0
-              ? `Tersinkron real-time: ${pushRes.totalPushed} perubahan dikirim & data terbaru dimuat.`
+              ? `Berhasil disinkronkan: ${pushRes.totalPushed} perubahan dikirim & data terbaru dimuat.`
               : `Data terbaru tersinkron (${this.allTransactions.length} transaksi, ${this.customerProfiles.length} pelanggan).`;
           this.showToast(msg, "success");
         }
@@ -1612,6 +1621,7 @@ function kasirApp() {
         aliases: this.aliases,
         topThr: this.topThr,
         pendingTransactions: this.pendingTransactionsChronological,
+        allTransactions: this.allTransactions,
         referenceDateStr: this.stickyDate || getTodayDateString()
       });
     },
@@ -2717,6 +2727,7 @@ function kasirApp() {
       this.paymentMethod = "Tunai";
       this.showConfirmModal = false;
       this.showSplitPayModal = false;
+      this.splitPayContext = "kasir";
       this.splitPayActiveMethod = "";
       this.splitPaySummary = "";
       this.splitPayMethods = {
@@ -2749,17 +2760,38 @@ function kasirApp() {
             ? this.allBasketItems.slice(0, 1)
             : this.allBasketItems;
         const effectiveDate = this.editTxDate || this.stickyDate;
+        const effectiveMethod = pendingPayment ? "Tunai" : this.paymentMethod;
+        const activeSplitParts =
+          !pendingPayment && this.paymentMethod === "Campur"
+            ? ["Tunai", "Transfer", "QRIS"]
+                .filter(
+                  (m) =>
+                    this.splitPayMethods[m]?.active &&
+                    (Number(this.splitPayMethods[m]?.amount) || 0) > 0
+                )
+                .map((m) => ({
+                  method: m,
+                  amount: Math.round(Number(this.splitPayMethods[m].amount) || 0)
+                }))
+            : [];
 
-        const txList = buildCartSaleTransactions({
+        const rawTxList = buildCartSaleTransactions({
           cartItems: itemsToSave,
           products: this.activeProducts,
           txDate: effectiveDate,
           customerName: this.customerName,
           totalPaidAmount: pendingPayment ? 0 : this.effectivePaidAmount,
-          paymentMethod: this.paymentMethod,
+          paymentMethod: effectiveMethod,
           paymentStatus: pendingPayment ? "pending_payment" : "settled",
           editingTxId: this.editingTxId
         });
+
+        const txList =
+          !pendingPayment &&
+          this.paymentMethod === "Campur" &&
+          activeSplitParts.length >= 2
+            ? allocateSplitPaymentAcrossRows(rawTxList, activeSplitParts)
+            : rawTxList;
 
         // Deteksi transaksi duplikat KHUSUS pelanggan bernama (non "-")
         if (!skipDuplicateCheck) {
@@ -2808,13 +2840,22 @@ function kasirApp() {
         const isEditing = Boolean(this.editingTxId);
         const nowIso = new Date().toISOString();
         const actor = { ...this.currentActorStamp };
-        const splitNote =
-          this.paymentMethod === "Campur" ? String(this.splitPaySummary || "").trim() : "";
+        const fallbackSplitNote =
+          !pendingPayment && this.paymentMethod === "Campur" && txList.length === 1
+            ? String(this.splitPaySummary || "").trim()
+            : "";
         const toPersist = isEditing
-          ? [{ ...txList[0], ...(splitNote ? { notes: splitNote } : {}), ...actor, updated_at: nowIso }]
+          ? [
+              {
+                ...txList[0],
+                notes: pendingPayment ? "" : txList[0].notes || fallbackSplitNote,
+                ...actor,
+                updated_at: nowIso
+              }
+            ]
           : txList.map((tx) => ({
               ...tx,
-              ...(splitNote ? { notes: splitNote } : {}),
+              notes: pendingPayment ? "" : tx.notes || fallbackSplitNote,
               ...actor,
               updated_at: nowIso
             }));
@@ -3016,12 +3057,18 @@ function kasirApp() {
       }, 0);
     },
 
+    get splitPayTargetTotal() {
+      return this.splitPayContext === "editTx"
+        ? this.editTxEffectiveFinalTotal
+        : this.basketTotals.finalTotal;
+    },
+
     get splitPayRemaining() {
-      return Math.max(0, this.basketTotals.finalTotal - this.splitPayTotal);
+      return Math.max(0, this.splitPayTargetTotal - this.splitPayTotal);
     },
 
     get splitPayChange() {
-      return Math.max(0, this.splitPayTotal - this.basketTotals.finalTotal);
+      return Math.max(0, this.splitPayTotal - this.splitPayTargetTotal);
     },
 
     get splitPayCanApply() {
@@ -3035,6 +3082,7 @@ function kasirApp() {
     },
 
     openSplitPayModal() {
+      this.splitPayContext = "kasir";
       if (this.paymentMethod !== "Campur") {
         this.splitPayMethods = {
           Tunai: { active: false, amount: 0 },
@@ -3046,15 +3094,42 @@ function kasirApp() {
       this.showSplitPayModal = true;
     },
 
+    openSplitPayForEditTx() {
+      this.splitPayContext = "editTx";
+      const next = {
+        Tunai: { active: false, amount: 0 },
+        Transfer: { active: false, amount: 0 },
+        QRIS: { active: false, amount: 0 }
+      };
+      let firstActive = "";
+      if (this.editTxForm.paymentMethod === "Campur" && this.editTxForm.notes) {
+        const re = /(Tunai|Transfer|QRIS)\s+Rp([\d.]+)/gi;
+        let match;
+        while ((match = re.exec(String(this.editTxForm.notes))) !== null) {
+          const method = ["Tunai", "Transfer", "QRIS"].find(
+            (m) => m.toLowerCase() === match[1].toLowerCase()
+          );
+          const amt = Math.round(Number(match[2].replace(/\./g, "")) || 0);
+          if (method && amt > 0) {
+            next[method] = { active: true, amount: amt };
+            if (!firstActive) firstActive = method;
+          }
+        }
+      }
+      this.splitPayMethods = next;
+      this.splitPayActiveMethod = firstActive;
+      this.showSplitPayModal = true;
+    },
+
     activateSplitPayMethod(method) {
       if (!this.splitPayMethods[method]) return;
       this.splitPayMethods[method].active = true;
       this.splitPayActiveMethod = method;
       this.$nextTick(() => {
-        const refEl = this.$refs?.[`splitInput${method}`];
-        if (refEl) {
-          refEl.focus();
-          refEl.select?.();
+        const el = document.querySelector(`[data-split-input="${method}"]`);
+        if (el) {
+          el.focus();
+          el.select?.();
         }
       });
     },
@@ -3077,7 +3152,7 @@ function kasirApp() {
         .filter((m) => m !== method && this.splitPayMethods[m]?.active)
         .reduce((s, m) => s + Math.max(0, Math.round(Number(this.splitPayMethods[m].amount) || 0)), 0);
       this.splitPayMethods[method].active = true;
-      this.splitPayMethods[method].amount = Math.max(0, this.basketTotals.finalTotal - otherSum);
+      this.splitPayMethods[method].amount = Math.max(0, this.splitPayTargetTotal - otherSum);
       this.splitPayActiveMethod = method;
     },
 
@@ -3117,10 +3192,20 @@ function kasirApp() {
         this.showToast("Minimal pilih 2 metode bayar dengan nominal > Rp0.", "warning");
         return;
       }
-      this.paymentMethod = "Campur";
-      this.cashTouched = true;
-      this.cashInput = this.splitPayTotal;
-      this.splitPaySummary = this.splitPaySummaryPreview;
+      const total = this.splitPayTotal;
+      const summary = this.splitPaySummaryPreview;
+      if (this.splitPayContext === "editTx") {
+        this.editTxForm.paymentMethod = "Campur";
+        this.editTxForm.cashTouched = true;
+        this.editTxForm.isPendingPayment = false;
+        this.editTxForm.paidAmount = total;
+        this.editTxForm.notes = summary;
+      } else {
+        this.paymentMethod = "Campur";
+        this.cashTouched = true;
+        this.cashInput = total;
+        this.splitPaySummary = summary;
+      }
       this.showSplitPayModal = false;
     },
 
@@ -3426,39 +3511,56 @@ function kasirApp() {
           `• Transaksi Bonus (mengurangi stok tahu & memperbarui loyalitas).`,
         confirmLabel: "🎁 Ya, Berikan Bonus Tahu",
         danger: false,
-        onConfirm: async () => {
-          const exp = buildPengeluaranEntry({
-            expenseDate: txDate,
-            category: "Lainnya",
-            item: `Bonus Tahu (1 bks) - ${entry.nama}`,
-            amount: HARGA_MODAL_TAHU,
-            paymentMethod: "Tunai",
-            note: `Bonus loyalitas pelanggan (${entry.bonus.tahuQty} bks)`
-          });
-          const bonusTx = buildBonusTransaction({
-            txDate,
-            customerName: entry.nama,
-            itemName: "Tahu (B)",
-            qty: 1
-          });
-          await addPengeluaranLog({ ...exp, ...this.currentActorStamp });
-          await addTransaction({ ...bonusTx, ...this.currentActorStamp });
-          const savedMeta = await upsertLocalCustomer({
+        onConfirm: () => {
+          const actor = { ...this.currentActorStamp };
+          const exp = {
+            ...buildPengeluaranEntry({
+              expenseDate: txDate,
+              category: "Lainnya",
+              item: `Bonus Tahu (1 bks) - ${entry.nama}`,
+              amount: HARGA_MODAL_TAHU,
+              paymentMethod: "Tunai",
+              note: `Bonus loyalitas pelanggan (${entry.bonus.tahuQty} bks)`
+            }),
+            ...actor
+          };
+          const bonusTx = {
+            ...buildBonusTransaction({
+              txDate,
+              customerName: entry.nama,
+              itemName: "Tahu (B)",
+              qty: 1
+            }),
+            ...actor
+          };
+          const metaSnapshot = {
             id: entry.id,
             nama: entry.nama,
             aliasNote: this.detailEditForm.aliasNote,
             whatsapp: this.detailEditForm.whatsapp,
-            bonusGivenLocal: true,
-            bonus_tahu_given: (Number(entry.bonus_tahu_given) || 0) + 1
-          });
-          await enqueueOutboxOp("customer_meta", savedMeta.id, "upsert", savedMeta);
+            bonusGivenLocal: true
+          };
           this.detailEditForm.bonusGivenLocal = true;
-          await this.loadAllFromDb();
-          this.scheduleAutoSync();
+          this.upsertLocalPengeluaranInState(exp);
+          this.upsertLocalTxInState(bonusTx);
           this.showToast(
-            `Bonus Tahu untuk ${entry.nama} dikonfirmasi: Pengeluaran ${formatRupiah(HARGA_MODAL_TAHU)}, Stok & Loyalitas tersinkron.`,
+            `Bonus Tahu untuk ${entry.nama} dikonfirmasi: Pengeluaran ${formatRupiah(HARGA_MODAL_TAHU)}, Stok & Loyalitas diperbarui.`,
             "success"
           );
+          setTimeout(async () => {
+            try {
+              await addPengeluaranLog(exp);
+              await addTransaction(bonusTx);
+              const savedMeta = await upsertLocalCustomer(metaSnapshot);
+              await enqueueOutboxOp("customer_meta", savedMeta.id, "upsert", savedMeta);
+              this.scheduleAutoSync();
+            } catch (persistErr) {
+              this.showToast(
+                persistErr.message || "Gagal menyimpan bonus tahu ke lokal.",
+                "error"
+              );
+            }
+          }, 0);
         }
       });
     },
@@ -3489,39 +3591,56 @@ function kasirApp() {
       }
 
       const txDate = this.stickyDate || getTodayDateString();
-      const exp = buildPengeluaranEntry({
-        expenseDate: txDate,
-        category: "Lainnya",
-        item: `Bonus Telur (${f.sku} ${qty} btr) - ${f.customerName}`,
-        amount,
-        paymentMethod: "Tunai",
-        note: `Bonus loyalitas pelanggan (${f.sku}, ${qty} btr)`
-      });
-      const bonusTx = buildBonusTransaction({
-        txDate,
-        customerName: f.customerName,
-        itemName: f.sku,
-        qty
-      });
-      await addPengeluaranLog({ ...exp, ...this.currentActorStamp });
-      await addTransaction({ ...bonusTx, ...this.currentActorStamp });
-      const savedMeta = await upsertLocalCustomer({
+      const actor = { ...this.currentActorStamp };
+      const exp = {
+        ...buildPengeluaranEntry({
+          expenseDate: txDate,
+          category: "Lainnya",
+          item: `Bonus Telur (${f.sku} ${qty} btr) - ${f.customerName}`,
+          amount,
+          paymentMethod: "Tunai",
+          note: `Bonus loyalitas pelanggan (${f.sku}, ${qty} btr)`
+        }),
+        ...actor
+      };
+      const bonusTx = {
+        ...buildBonusTransaction({
+          txDate,
+          customerName: f.customerName,
+          itemName: f.sku,
+          qty
+        }),
+        ...actor
+      };
+      const metaSnapshot = {
         id: f.customerId,
         nama: f.customerName,
         aliasNote: this.detailEditForm.aliasNote,
         whatsapp: this.detailEditForm.whatsapp,
-        bonusGivenLocal: true,
-        bonus_telur_given: qty
-      });
-      await enqueueOutboxOp("customer_meta", savedMeta.id, "upsert", savedMeta);
+        bonusGivenLocal: true
+      };
       this.detailEditForm.bonusGivenLocal = true;
-      await this.loadAllFromDb();
-      this.scheduleAutoSync();
       this.showBonusTelurModal = false;
+      this.upsertLocalPengeluaranInState(exp);
+      this.upsertLocalTxInState(bonusTx);
       this.showToast(
-        `Bonus Telur (${f.sku} ${qty} btr) untuk ${f.customerName} dikonfirmasi: Pengeluaran ${formatRupiah(amount)}, Stok & Loyalitas tersinkron.`,
+        `Bonus Telur (${f.sku} ${qty} btr) untuk ${f.customerName} dikonfirmasi: Pengeluaran ${formatRupiah(amount)}, Stok & Loyalitas diperbarui.`,
         "success"
       );
+      setTimeout(async () => {
+        try {
+          await addPengeluaranLog(exp);
+          await addTransaction(bonusTx);
+          const savedMeta = await upsertLocalCustomer(metaSnapshot);
+          await enqueueOutboxOp("customer_meta", savedMeta.id, "upsert", savedMeta);
+          this.scheduleAutoSync();
+        } catch (persistErr) {
+          this.showToast(
+            persistErr.message || "Gagal menyimpan bonus telur ke lokal.",
+            "error"
+          );
+        }
+      }, 0);
     },
 
     startTransactionForCustomer(entry) {
@@ -4350,37 +4469,47 @@ function kasirApp() {
         const effectiveDate = isEditingDebt
           ? this.editTxDate || this.stickyDate
           : this.stickyDate;
-        const tx = buildDebtPaymentTransaction({
-          clientTxId: isEditingDebt ? this.editingTxId : undefined,
-          txDate: effectiveDate,
-          customerName: this.selectedDebtCustomer,
-          paidAmount: this.debtPayAmount,
-          paymentMethod: this.debtPaymentMethod
-        });
-
-        if (isEditingDebt) {
-          await updateTransaction(this.editingTxId, {
-            ...tx,
-            ...this.currentActorStamp
-          });
-          this.showToast("Pelunasan utang diperbarui.", "success");
-        } else {
-          await addTransaction({ ...tx, ...this.currentActorStamp });
-          this.showToast(
-            `Pelunasan ${tx.customer_name} (${formatRupiah(tx.paid_amount)}) disimpan.`,
-            "success"
-          );
-        }
+        const tx = {
+          ...buildDebtPaymentTransaction({
+            clientTxId: isEditingDebt ? this.editingTxId : undefined,
+            txDate: effectiveDate,
+            customerName: this.selectedDebtCustomer,
+            paidAmount: this.debtPayAmount,
+            paymentMethod: this.debtPaymentMethod
+          }),
+          ...this.currentActorStamp,
+          updated_at: new Date().toISOString()
+        };
 
         this.editingTxId = null;
         this.selectedDebtCustomer = "";
         this.debtPayAmount = 0;
         this.debtPaymentMethod = "Tunai";
-        await this.loadAllFromDb();
-        this.scheduleAutoSync();
-        if (!this.stickyDateLocked) {
-          await this.setStickyToday();
-        }
+        this.upsertLocalTxInState(tx);
+        this.showToast(
+          isEditingDebt
+            ? "Pelunasan utang diperbarui."
+            : `Pelunasan ${tx.customer_name} (${formatRupiah(tx.paid_amount)}) disimpan.`,
+          "success"
+        );
+
+        setTimeout(async () => {
+          try {
+            if (isEditingDebt) {
+              await updateTransaction(tx.client_tx_id, tx);
+            } else {
+              await addTransaction(tx);
+            }
+            if (!this.stickyDateLocked) {
+              await this.setStickyToday();
+            }
+          } catch (persistErr) {
+            this.showToast(
+              persistErr.message || "Gagal menyimpan pelunasan ke lokal.",
+              "error"
+            );
+          }
+        }, 0);
       } catch (err) {
         this.showToast(err.message || "Gagal menyimpan pelunasan.", "error");
       }
@@ -4503,6 +4632,13 @@ function kasirApp() {
 
     editPendingTransaction(tx) {
       if (!tx) return;
+      if (!this.canModifyTx(tx)) {
+        this.showToast(
+          "Karyawan hanya dapat mengedit transaksi hari ini dan kemarin (H-1).",
+          "warning"
+        );
+        return;
+      }
       if (tx.category === "Bonus") {
         this.showToast("Transaksi Bonus tidak dapat diedit; hapus lalu catat ulang bila keliru.", "warning");
         return;
@@ -4537,8 +4673,12 @@ function kasirApp() {
         finalTotal: Number(tx.final_total) || 0,
         priceTouched: isOverridden,
         paidAmount: isPendingPay ? 0 : Number(tx.paid_amount) || 0,
-        cashTouched: !isPendingPay && Number(tx.paid_amount) !== Number(tx.final_total),
-        paymentMethod: tx.payment_method || "Tunai",
+        cashTouched:
+          !isPendingPay &&
+          (tx.payment_method === "Campur" ||
+            Number(tx.paid_amount) !== Number(tx.final_total)),
+        paymentMethod: isPendingPay ? "Tunai" : tx.payment_method || "Tunai",
+        notes: isPendingPay ? "" : String(tx.notes || "").trim(),
         isPendingPayment: isPendingPay
       };
       this.showEditTxModal = true;
@@ -4663,6 +4803,14 @@ function kasirApp() {
         }
         const finalTotal = this.editTxEffectiveFinalTotal;
         const paidAmount = this.editTxEffectivePaidAmount;
+        const isPendingFlag = Boolean(f.isPendingPayment);
+        const effectiveMethod = isPendingFlag
+          ? "Tunai"
+          : f.paymentMethod || "Tunai";
+        const effectiveNotes =
+          !isPendingFlag && effectiveMethod === "Campur"
+            ? String(f.notes || "").trim()
+            : "";
         const updatedTx = buildSaleTransaction({
           clientTxId: f.clientTxId,
           txDate: f.txDate || this.stickyDate,
@@ -4671,16 +4819,16 @@ function kasirApp() {
           qty,
           finalTotalOverride: f.priceTouched ? finalTotal : null,
           paidAmount,
-          paymentMethod: f.paymentMethod || "Tunai",
-          paymentStatus: f.isPendingPayment ? "pending_payment" : "settled"
+          paymentMethod: effectiveMethod,
+          paymentStatus: isPendingFlag ? "pending_payment" : "settled"
         });
         const savedTx = {
           ...updatedTx,
+          notes: effectiveNotes,
           ...this.currentActorStamp,
           updated_at: new Date().toISOString()
         };
         // Tutup modal Edit INSTAN dulu baru tulis ke IndexedDB di frame berikutnya
-        const isPendingFlag = Boolean(f.isPendingPayment);
         this.closeEditTxModal();
         this.showToast(
           isPendingFlag
@@ -4716,21 +4864,38 @@ function kasirApp() {
     },
 
     removePendingTransaction(tx) {
+      if (!this.canModifyTx(tx)) {
+        this.showToast(
+          "Karyawan hanya dapat menghapus transaksi hari ini dan kemarin (H-1).",
+          "warning"
+        );
+        return;
+      }
       this.openConfirmDialog({
         title: "Hapus Transaksi Pending?",
         message: `Hapus transaksi ${tx.item_name} (${tx.customer_name || "-"}) senilai ${formatRupiah(tx.category === "Penjualan" ? tx.final_total : tx.paid_amount)} dari antrean lokal?`,
         confirmLabel: "Ya, Hapus",
         danger: true,
-        onConfirm: async () => {
+        onConfirm: () => {
           if (this.editingTxId === tx.client_tx_id) {
             this.cancelEdit();
           }
-          await deleteTransaction(tx.client_tx_id);
-          await enqueueOutboxOp("transactions", tx.client_tx_id, "delete");
-          this.removeLocalTxInState(tx.client_tx_id);
+          const txId = tx.client_tx_id;
+          this.removeLocalTxInState(txId);
           this.pendingOutboxCount += 1;
-          this.scheduleAutoSync();
           this.showToast("Transaksi dihapus.", "info");
+          setTimeout(async () => {
+            try {
+              await deleteTransaction(txId);
+              await enqueueOutboxOp("transactions", txId, "delete");
+              this.scheduleAutoSync();
+            } catch (persistErr) {
+              this.showToast(
+                persistErr.message || "Gagal menghapus transaksi dari lokal.",
+                "error"
+              );
+            }
+          }, 0);
         }
       });
     },
@@ -4977,26 +5142,6 @@ function kasirApp() {
           await clearPendingTransactions();
           await this.loadAllFromDb();
           this.showToast(`Seluruh ${count} transaksi pending dihapus.`, "info");
-        }
-      });
-    },
-
-    clearSyncedHistory() {
-      if (!this.isOwner) {
-        this.showToast("Hanya Owner yang boleh membersihkan riwayat.", "warning");
-        return;
-      }
-      const count = this.syncedTransactions.length;
-      if (count === 0) return;
-      this.openConfirmDialog({
-        title: "Hapus Riwayat Terkirim?",
-        message: `Bersihkan ${count} riwayat transaksi tersinkron dari cache lokal tablet? (Data di Supabase tidak ikut terhapus).`,
-        confirmLabel: "Ya, Bersihkan",
-        danger: true,
-        onConfirm: async () => {
-          await clearSyncedTransactions();
-          await this.loadAllFromDb();
-          this.showToast(`${count} riwayat terkirim dibersihkan.`, "info");
         }
       });
     },
@@ -5260,20 +5405,34 @@ function kasirApp() {
           `Otomatis membuat ${stockEntries.length} entri stok telur & ${priceEntries.length} entri modal ke antrean.`,
         confirmLabel: "✅ Ya, Simpan Sortir",
         danger: false,
-        onConfirm: async () => {
-          for (const se of stockEntries) {
-            await addStockLog({ ...se, ...this.currentActorStamp });
-          }
-          for (const pe of priceEntries) {
-            await addPriceHistoryLog({ ...pe, ...this.currentActorStamp });
-          }
-          await this.loadAllFromDb();
-          this.scheduleAutoSync();
+        onConfirm: () => {
+          const actor = { ...this.currentActorStamp };
+          const stampedStocks = stockEntries.map((se) => ({ ...se, ...actor }));
+          const stampedPrices = priceEntries.map((pe) => ({ ...pe, ...actor }));
+          this.stockLogs = [...stampedStocks, ...this.stockLogs];
+          this.priceHistoryLogs = [...stampedPrices, ...this.priceHistoryLogs];
           this.showStockModal = false;
+          this.refreshSwiperHeight(40);
           this.showToast(
             `Sortir Nota dicatat: ${stockEntries.length} entri stok telur & ${priceEntries.length} entri modal masuk antrean.`,
             "success"
           );
+          setTimeout(async () => {
+            try {
+              for (const se of stampedStocks) {
+                await addStockLog(se);
+              }
+              for (const pe of stampedPrices) {
+                await addPriceHistoryLog(pe);
+              }
+              this.scheduleAutoSync();
+            } catch (persistErr) {
+              this.showToast(
+                persistErr.message || "Gagal menyimpan hasil sortir ke lokal.",
+                "error"
+              );
+            }
+          }, 0);
         }
       });
     },
@@ -5487,54 +5646,93 @@ function kasirApp() {
         message: lines.join("\n"),
         confirmLabel: isEditing ? "💾 Ya, Update" : "✅ Ya, Simpan",
         danger: entry.status === "Keluar",
-        onConfirm: async () => {
-          if (isEditing) {
-            await updateStockLog(entry.client_stock_id, {
-              ...entry,
-              ...this.currentActorStamp
-            });
-          } else {
-            await addStockLog({ ...entry, ...this.currentActorStamp });
-          }
-
+        onConfirm: () => {
+          const actor = { ...this.currentActorStamp };
+          const savedStock = { ...entry, ...actor };
+          const overrideJualRak = this.stockForm.overrideJualRak;
+          const notaVal = this.stockForm.nota;
+          const editingPriceId = this.editingPriceId;
           let savedPriceEntry = null;
           if (isTelur && entry.status === "Masuk" && modalVal > 0) {
-            savedPriceEntry = buildPriceHistoryEntry({
-              clientPriceId: this.editingPriceId || undefined,
-              clientStockId: entry.client_stock_id,
-              tanggalBerlaku: entry.stock_date,
-              sku: entry.item_name,
-              qtyRak: formatRakDecimalFromButir(entry.qty),
-              modalRakBks: modalVal,
-              overrideJualRak: this.stockForm.overrideJualRak,
-              nota: this.stockForm.nota,
-              keterangan: entry.note
-            });
-            await addPriceHistoryLog({
-              ...savedPriceEntry,
-              ...this.currentActorStamp
-            });
-          } else if (this.editingPriceId) {
-            await deletePriceHistoryLog(this.editingPriceId);
+            savedPriceEntry = {
+              ...buildPriceHistoryEntry({
+                clientPriceId: editingPriceId || undefined,
+                clientStockId: entry.client_stock_id,
+                tanggalBerlaku: entry.stock_date,
+                sku: entry.item_name,
+                qtyRak: formatRakDecimalFromButir(entry.qty),
+                modalRakBks: modalVal,
+                overrideJualRak,
+                nota: notaVal,
+                keterangan: entry.note
+              }),
+              ...actor
+            };
           }
 
           if (isEditing) {
-            this.showToast(
-              `Mutasi stok diperbarui: ${entry.item_name} ${entry.status} ${entry.qty} ${entry.unit}${savedPriceEntry ? " + Modal Baru" : ""}.`,
-              "success"
+            const idx = this.stockLogs.findIndex(
+              (s) => s.client_stock_id === savedStock.client_stock_id
             );
+            if (idx >= 0) {
+              const copy = this.stockLogs.slice();
+              copy[idx] = { ...copy[idx], ...savedStock };
+              this.stockLogs = copy;
+            } else {
+              this.stockLogs = [savedStock, ...this.stockLogs];
+            }
           } else {
-            this.showToast(
-              `Stok ${entry.status} dicatat: ${entry.item_name} (${entry.qty} ${entry.unit})${savedPriceEntry ? " + antrean Referensi Harga" : ""}.`,
-              "success"
+            this.stockLogs = [savedStock, ...this.stockLogs];
+          }
+
+          if (savedPriceEntry) {
+            const pIdx = this.priceHistoryLogs.findIndex(
+              (p) => p.client_price_id === savedPriceEntry.client_price_id
+            );
+            if (pIdx >= 0) {
+              const copy = this.priceHistoryLogs.slice();
+              copy[pIdx] = { ...copy[pIdx], ...savedPriceEntry };
+              this.priceHistoryLogs = copy;
+            } else {
+              this.priceHistoryLogs = [savedPriceEntry, ...this.priceHistoryLogs];
+            }
+          } else if (editingPriceId) {
+            this.priceHistoryLogs = this.priceHistoryLogs.filter(
+              (p) => p.client_price_id !== editingPriceId
             );
           }
 
-          await this.loadAllFromDb();
-          this.scheduleAutoSync();
           this.showStockModal = false;
           this.editingStockId = null;
           this.editingPriceId = null;
+          this.refreshSwiperHeight(40);
+          this.showToast(
+            isEditing
+              ? `Mutasi stok diperbarui: ${entry.item_name} ${entry.status} ${entry.qty} ${entry.unit}${savedPriceEntry ? " + Modal Baru" : ""}.`
+              : `Stok ${entry.status} dicatat: ${entry.item_name} (${entry.qty} ${entry.unit})${savedPriceEntry ? " + antrean Referensi Harga" : ""}.`,
+            "success"
+          );
+
+          setTimeout(async () => {
+            try {
+              if (isEditing) {
+                await updateStockLog(savedStock.client_stock_id, savedStock);
+              } else {
+                await addStockLog(savedStock);
+              }
+              if (savedPriceEntry) {
+                await addPriceHistoryLog(savedPriceEntry);
+              } else if (editingPriceId) {
+                await deletePriceHistoryLog(editingPriceId);
+              }
+              this.scheduleAutoSync();
+            } catch (persistErr) {
+              this.showToast(
+                persistErr.message || "Gagal menyimpan catatan stok ke lokal.",
+                "error"
+              );
+            }
+          }, 0);
         }
       });
     },
@@ -5546,21 +5744,42 @@ function kasirApp() {
         message: `Hapus catatan stok ${log.status} ${log.item_name} (${log.qty} ${log.unit}) dari antrean lokal?`,
         confirmLabel: "Ya, Hapus",
         danger: true,
-        onConfirm: async () => {
-          await deleteStockLog(log.client_stock_id);
-          await enqueueOutboxOp("stock_logs", log.client_stock_id, "delete");
-          const linkedPrices = this.priceHistoryLogs.filter(
-            (p) =>
-              p.sync_status === "pending" &&
-              p.client_stock_id === log.client_stock_id
+        onConfirm: () => {
+          const stockId = log.client_stock_id;
+          const linkedPriceIds = this.priceHistoryLogs
+            .filter(
+              (p) =>
+                p.sync_status === "pending" && p.client_stock_id === stockId
+            )
+            .map((p) => p.client_price_id);
+          this.stockLogs = this.stockLogs.filter(
+            (s) => s.client_stock_id !== stockId
           );
-          for (const lp of linkedPrices) {
-            await deletePriceHistoryLog(lp.client_price_id);
-            await enqueueOutboxOp("price_history", lp.client_price_id, "delete");
+          if (linkedPriceIds.length > 0) {
+            const setIds = new Set(linkedPriceIds);
+            this.priceHistoryLogs = this.priceHistoryLogs.filter(
+              (p) => !setIds.has(p.client_price_id)
+            );
           }
-          await this.loadAllFromDb();
-          this.scheduleAutoSync();
+          this.pendingOutboxCount += 1 + linkedPriceIds.length;
+          this.refreshSwiperHeight(40);
           this.showToast("Catatan stok dihapus.", "info");
+          setTimeout(async () => {
+            try {
+              await deleteStockLog(stockId);
+              await enqueueOutboxOp("stock_logs", stockId, "delete");
+              for (const pid of linkedPriceIds) {
+                await deletePriceHistoryLog(pid);
+                await enqueueOutboxOp("price_history", pid, "delete");
+              }
+              this.scheduleAutoSync();
+            } catch (persistErr) {
+              this.showToast(
+                persistErr.message || "Gagal menghapus catatan stok dari lokal.",
+                "error"
+              );
+            }
+          }, 0);
         }
       });
     },
@@ -5572,12 +5791,26 @@ function kasirApp() {
         message: `Hapus catatan modal ${log.sku} (${formatRupiah(log.modalRakBks)}) tanggal ${formatIndonesianFullDate(log.tanggalBerlaku)} dari antrean lokal?`,
         confirmLabel: "Ya, Hapus",
         danger: true,
-        onConfirm: async () => {
-          await deletePriceHistoryLog(log.client_price_id);
-          await enqueueOutboxOp("price_history", log.client_price_id, "delete");
-          await this.loadAllFromDb();
-          this.scheduleAutoSync();
+        onConfirm: () => {
+          const priceId = log.client_price_id;
+          this.priceHistoryLogs = this.priceHistoryLogs.filter(
+            (p) => p.client_price_id !== priceId
+          );
+          this.pendingOutboxCount += 1;
+          this.refreshSwiperHeight(40);
           this.showToast("Antrean modal baru dihapus.", "info");
+          setTimeout(async () => {
+            try {
+              await deletePriceHistoryLog(priceId);
+              await enqueueOutboxOp("price_history", priceId, "delete");
+              this.scheduleAutoSync();
+            } catch (persistErr) {
+              this.showToast(
+                persistErr.message || "Gagal menghapus antrean modal dari lokal.",
+                "error"
+              );
+            }
+          }, 0);
         }
       });
     },
@@ -5852,34 +6085,61 @@ function kasirApp() {
           note: this.setorForm.note
         });
 
-        await this.saveDailyOpeningSilent();
-        await this.saveSupplierDefaults({
-          defaultRoundingMode:
-            this.setorForm.roundingMode === "custom"
-              ? this.activeSupplierConfig.defaultRoundingMode
-              : this.setorForm.roundingMode,
-          defaultCelengan: Number(this.setorForm.celengan) || 0
-        });
+        const savedEntry = {
+          ...entry,
+          ...this.currentActorStamp,
+          updated_at: new Date().toISOString()
+        };
+        const isUpdate = Boolean(targetId && sameDateSupExisting);
+        const roundingToSave =
+          this.setorForm.roundingMode === "custom"
+            ? this.activeSupplierConfig.defaultRoundingMode
+            : this.setorForm.roundingMode;
+        const celenganToSave = Number(this.setorForm.celengan) || 0;
 
-        if (targetId && sameDateSupExisting) {
-          await updateSetoranLog(targetId, {
-            ...entry,
-            ...this.currentActorStamp
-          });
-          this.showToast(
-            `Setoran ${supName} (${formatIndonesianFullDate(this.stickyDate)}) diperbarui → ${formatRupiah(entry.total_setor)}.`,
-            "success"
+        if (isUpdate) {
+          const idx = this.setoranLogs.findIndex(
+            (l) => l.client_setor_id === savedEntry.client_setor_id
           );
+          if (idx >= 0) {
+            const copy = this.setoranLogs.slice();
+            copy[idx] = { ...copy[idx], ...savedEntry };
+            this.setoranLogs = copy;
+          } else {
+            this.setoranLogs = [savedEntry, ...this.setoranLogs];
+          }
         } else {
-          await addSetoranLog({ ...entry, ...this.currentActorStamp });
-          this.showToast(
-            `Setoran ${supName} disimpan (${entry.tahu_terjual} bks → ${formatRupiah(entry.total_setor)}).`,
-            "success"
-          );
+          this.setoranLogs = [savedEntry, ...this.setoranLogs];
         }
         this.editingSetoranId = null;
-        await this.loadAllFromDb();
-        this.scheduleAutoSync();
+        this.refreshSwiperHeight(40);
+        this.showToast(
+          isUpdate
+            ? `Setoran ${supName} (${formatIndonesianFullDate(this.stickyDate)}) diperbarui → ${formatRupiah(savedEntry.total_setor)}.`
+            : `Setoran ${supName} disimpan (${savedEntry.tahu_terjual} bks → ${formatRupiah(savedEntry.total_setor)}).`,
+          "success"
+        );
+
+        setTimeout(async () => {
+          try {
+            await this.saveDailyOpeningSilent();
+            await this.saveSupplierDefaults({
+              defaultRoundingMode: roundingToSave,
+              defaultCelengan: celenganToSave
+            });
+            if (isUpdate) {
+              await updateSetoranLog(savedEntry.client_setor_id, savedEntry);
+            } else {
+              await addSetoranLog(savedEntry);
+            }
+            this.scheduleAutoSync();
+          } catch (persistErr) {
+            this.showToast(
+              persistErr.message || "Gagal menyimpan setoran tahu ke lokal.",
+              "error"
+            );
+          }
+        }, 0);
       } catch (err) {
         this.showToast(err.message || "Gagal menyimpan setoran tahu.", "error");
       }
@@ -5915,15 +6175,29 @@ function kasirApp() {
         message: `Hapus catatan setoran tahu ${supName} tanggal ${formatIndonesianFullDate(log.setor_date)} (${log.tahu_terjual} bks, ${formatRupiah(log.total_setor)}) dari antrean lokal?`,
         confirmLabel: "Ya, Hapus",
         danger: true,
-        onConfirm: async () => {
-          if (this.editingSetoranId === log.client_setor_id) {
+        onConfirm: () => {
+          const setorId = log.client_setor_id;
+          if (this.editingSetoranId === setorId) {
             this.cancelEditSetoran();
           }
-          await deleteSetoranLog(log.client_setor_id);
-          await enqueueOutboxOp("setoran_tahu", log.client_setor_id, "delete");
-          await this.loadAllFromDb();
-          this.scheduleAutoSync();
+          this.setoranLogs = this.setoranLogs.filter(
+            (l) => l.client_setor_id !== setorId
+          );
+          this.pendingOutboxCount += 1;
+          this.refreshSwiperHeight(40);
           this.showToast(`Catatan setoran ${supName} dihapus.`, "info");
+          setTimeout(async () => {
+            try {
+              await deleteSetoranLog(setorId);
+              await enqueueOutboxOp("setoran_tahu", setorId, "delete");
+              this.scheduleAutoSync();
+            } catch (persistErr) {
+              this.showToast(
+                persistErr.message || "Gagal menghapus catatan setoran dari lokal.",
+                "error"
+              );
+            }
+          }, 0);
         }
       });
     },
@@ -6019,28 +6293,35 @@ function kasirApp() {
         message: lines.join("\n"),
         confirmLabel: isEditing ? "💾 Ya, Update" : "✅ Ya, Simpan",
         danger: false,
-        onConfirm: async () => {
+        onConfirm: () => {
           const savedEntry = {
             ...entry,
             ...this.currentActorStamp,
             updated_at: new Date().toISOString()
           };
-          if (isEditing) {
-            await updatePengeluaranLog(savedEntry.client_tx_id, savedEntry);
-            this.showToast(
-              `Pengeluaran diperbarui: ${savedEntry.item} (${formatRupiah(savedEntry.amount)}).`,
-              "success"
-            );
-          } else {
-            await addPengeluaranLog(savedEntry);
-            this.showToast(
-              `Pengeluaran dicatat: ${savedEntry.item} (${formatRupiah(savedEntry.amount)} · ${savedEntry.payment_method}).`,
-              "success"
-            );
-          }
           this.upsertLocalPengeluaranInState(savedEntry);
           this.resetExpenseForm();
-          this.scheduleAutoSync();
+          this.showToast(
+            isEditing
+              ? `Pengeluaran diperbarui: ${savedEntry.item} (${formatRupiah(savedEntry.amount)}).`
+              : `Pengeluaran dicatat: ${savedEntry.item} (${formatRupiah(savedEntry.amount)} · ${savedEntry.payment_method}).`,
+            "success"
+          );
+          setTimeout(async () => {
+            try {
+              if (isEditing) {
+                await updatePengeluaranLog(savedEntry.client_tx_id, savedEntry);
+              } else {
+                await addPengeluaranLog(savedEntry);
+              }
+              this.scheduleAutoSync();
+            } catch (persistErr) {
+              this.showToast(
+                persistErr.message || "Gagal menyimpan pengeluaran ke lokal.",
+                "error"
+              );
+            }
+          }, 0);
         }
       });
     },
@@ -6072,15 +6353,29 @@ function kasirApp() {
         message: `Hapus pengeluaran "${log.item}" (${formatRupiah(log.amount)}) tanggal ${formatIndonesianFullDate(log.expense_date)} dari antrean lokal?`,
         confirmLabel: "Ya, Hapus",
         danger: true,
-        onConfirm: async () => {
-          if (this.editingPengeluaranId === log.client_tx_id) {
+        onConfirm: () => {
+          const expId = log.client_tx_id;
+          if (this.editingPengeluaranId === expId) {
             this.resetExpenseForm();
           }
-          await deletePengeluaranLog(log.client_tx_id);
-          await enqueueOutboxOp("cashflow_logs", log.client_tx_id, "delete");
-          await this.loadAllFromDb();
-          this.scheduleAutoSync();
+          this.pengeluaranLogs = this.pengeluaranLogs.filter(
+            (l) => l.client_tx_id !== expId
+          );
+          this.pendingOutboxCount += 1;
+          this.refreshSwiperHeight(40);
           this.showToast("Pengeluaran dihapus.", "info");
+          setTimeout(async () => {
+            try {
+              await deletePengeluaranLog(expId);
+              await enqueueOutboxOp("cashflow_logs", expId, "delete");
+              this.scheduleAutoSync();
+            } catch (persistErr) {
+              this.showToast(
+                persistErr.message || "Gagal menghapus pengeluaran dari lokal.",
+                "error"
+              );
+            }
+          }, 0);
         }
       });
     },

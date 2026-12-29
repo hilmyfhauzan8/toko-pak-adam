@@ -184,9 +184,13 @@ export async function pushPendingToSupabase(
     }
   }
 
-  // 7. Generic Outbox (deletes & upserts for orders, allocation_posts, customer_meta, daily_openings)
+  // 7. Generic Outbox (jalankan upsert dulu, lalu delete agar delete terakhir tidak pernah tertimpa upsert!)
+  const sortedOutbox = [...(outboxItems || [])].sort((a, b) => {
+    const rank = (o) => (o?.op === "delete" ? 1 : 0);
+    return rank(a) - rank(b);
+  });
   const completedKeys = [];
-  for (const opItem of outboxItems || []) {
+  for (const opItem of sortedOutbox) {
     if (!opItem || !opItem.table || !opItem.pk) continue;
     const pkCol = PK_BY_TABLE[opItem.table];
     if (!pkCol) {

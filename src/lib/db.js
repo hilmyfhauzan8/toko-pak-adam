@@ -770,20 +770,37 @@ export async function enqueueOutboxOp(table, pkValue, op = "delete", payload = n
   const cleanTable = String(table || "").trim();
   const cleanId = String(pkValue || "").trim();
   if (!cleanTable || !cleanId) return null;
+  const key = `${cleanTable}:${cleanId}`;
   const entry = {
-    key: `${cleanTable}:${op}:${cleanId}`,
+    key,
     table: cleanTable,
     pk: cleanId,
     op,
     payload: payload ? toPlainData(payload) : null,
     updated_at: new Date().toISOString()
   };
-  await db.syncOutbox.put(entry);
+  await db.transaction("rw", db.syncOutbox, async () => {
+    // Bersihkan kunci format lama (${table}:${op}:${pk}) jika masih tersisa agar tidak terjadi zombie record
+    await db.syncOutbox.delete(`${cleanTable}:upsert:${cleanId}`);
+    await db.syncOutbox.delete(`${cleanTable}:delete:${cleanId}`);
+    await db.syncOutbox.put(entry);
+  });
   return entry;
 }
 
 export async function getSyncOutbox() {
-  return db.syncOutbox.toArray();
+  const all = await db.syncOutbox.toArray();
+  // Deduplikasi per (table, pk) dengan menjaga timestamp terbaru
+  const latestMap = new Map();
+  for (const item of all) {
+    if (!item || !item.table || !item.pk) continue;
+    const mapKey = `${item.table}:${item.pk}`;
+    const prev = latestMap.get(mapKey);
+    if (!prev || String(item.updated_at || "") >= String(prev.updated_at || "")) {
+      latestMap.set(mapKey, item);
+    }
+  }
+  return Array.from(latestMap.values());
 }
 
 export async function removeSyncOutboxKeys(keys) {
@@ -1238,12 +1255,15 @@ export async function exportBackup({ includeSecret = false } = {}) {
     localCustomers,
     aliases,
     debts,
+    manualDebts,
     stocks,
     stockLogs,
     setoranLogs,
     pengeluaranLogs,
     customerOrders,
+    dailyProfits,
     dailyOpenings,
+    syncOutbox,
     settings
   ] = await Promise.all([
     db.transactions.toArray(),
@@ -1256,12 +1276,15 @@ export async function exportBackup({ includeSecret = false } = {}) {
     db.localCustomers.toArray(),
     db.aliases.toArray(),
     db.debts.toArray(),
+    db.manualDebts.toArray(),
     db.stocks.toArray(),
     db.stockLogs.toArray(),
     db.setoranLogs.toArray(),
     db.pengeluaranLogs.toArray(),
     db.customerOrders.toArray(),
+    db.dailyProfits.toArray(),
     db.dailyOpenings.toArray(),
+    db.syncOutbox.toArray(),
     getSettings()
   ]);
 
@@ -1272,7 +1295,7 @@ export async function exportBackup({ includeSecret = false } = {}) {
 
   return {
     app: "toko_pak_adam_pwa",
-    version: 6,
+    version: 7,
     exported_at: new Date().toISOString(),
     transactions,
     products,
@@ -1284,12 +1307,15 @@ export async function exportBackup({ includeSecret = false } = {}) {
     localCustomers,
     aliases,
     debts,
+    manualDebts,
     stocks,
     stockLogs,
     setoranLogs,
     pengeluaranLogs,
     customerOrders,
+    dailyProfits,
     dailyOpenings,
+    syncOutbox,
     settings: safeSettings
   };
 }
@@ -1449,6 +1475,15 @@ export async function importBackup(backupData) {
   }
   if (Array.isArray(backupData.customerOrders) && backupData.customerOrders.length > 0) {
     await db.customerOrders.bulkPut(toPlainData(backupData.customerOrders));
+  }
+  if (Array.isArray(backupData.manualDebts) && backupData.manualDebts.length > 0) {
+    await db.manualDebts.bulkPut(toPlainData(backupData.manualDebts));
+  }
+  if (Array.isArray(backupData.dailyProfits) && backupData.dailyProfits.length > 0) {
+    await db.dailyProfits.bulkPut(toPlainData(backupData.dailyProfits));
+  }
+  if (Array.isArray(backupData.syncOutbox) && backupData.syncOutbox.length > 0) {
+    await db.syncOutbox.bulkPut(toPlainData(backupData.syncOutbox));
   }
 
   if (backupData.settings && typeof backupData.settings === "object") {

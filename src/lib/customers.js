@@ -418,6 +418,7 @@ export function buildMergedCustomerProfiles({
   aliases = [],
   topThr = [],
   pendingTransactions = [],
+  allTransactions = [],
   referenceDateStr = ""
 }) {
   const map = new Map();
@@ -558,14 +559,29 @@ export function buildMergedCustomerProfiles({
       }
     } else if (tx.category === "Pelunasan Utang") {
       entry.pendingPayments += Number(tx.paid_amount) || 0;
-    } else if (tx.category === "Bonus") {
-      entry.bonusGivenLocal = true;
-      const bItem = String(tx.item_name || "").toLowerCase();
-      if (bItem.includes("tahu")) {
-        entry.bonusTahuGivenCount += 1;
-      } else if (bItem.includes("telur")) {
-        entry.bonusTelurGivenCount += 1;
-      }
+    }
+  }
+
+  // 6b. Hitung siklus Bonus dari SELURUH transaksi Bonus (pending + synced, deduplikasi client_tx_id)
+  // agar hitungan bonus tetap ter-reset ke 0/50 & 0/300 setelah upload ke Supabase.
+  const seenBonusIds = new Set();
+  const bonusCandidates = [...(allTransactions || []), ...(pendingTransactions || [])];
+  for (let i = 0; i < bonusCandidates.length; i++) {
+    const tx = bonusCandidates[i];
+    if (!tx || tx.category !== "Bonus") continue;
+    const dedupKey = tx.client_tx_id || `__idx_${i}_${tx.tx_date}_${tx.customer_name}_${tx.item_name}`;
+    if (seenBonusIds.has(dedupKey)) continue;
+    seenBonusIds.add(dedupKey);
+    const cust = String(tx.customer_name || "").trim();
+    if (!cust || cust === "-") continue;
+
+    const entry = ensureEntry(cust);
+    entry.bonusGivenLocal = true;
+    const bItem = String(tx.item_name || "").toLowerCase();
+    if (bItem.includes("tahu")) {
+      entry.bonusTahuGivenCount += 1;
+    } else if (bItem.includes("telur")) {
+      entry.bonusTelurGivenCount += 1;
     }
   }
 

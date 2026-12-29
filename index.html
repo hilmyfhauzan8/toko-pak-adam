@@ -1875,14 +1875,6 @@
           >
             🗑️ Hapus Semua Pending
           </button>
-          <button
-            type="button"
-            x-show="isOwner && historyTab === 'synced' && syncedTransactions.length > 0"
-            @click="clearSyncedHistory()"
-            class="min-h-[42px] shrink-0 rounded-xl border border-rose-300 bg-rose-50 px-3 text-xs font-bold text-rose-700 dark:border-rose-700/60 dark:bg-rose-950/50 dark:text-rose-300"
-          >
-            Hapus Riwayat Terkirim
-          </button>
         </div>
       </div>
 
@@ -2068,6 +2060,7 @@
                 </button>
                 <button
                   type="button"
+                  x-show="canModifyTx(tx)"
                   @click.stop="removePendingTransaction(tx)"
                   class="min-h-[40px] rounded-xl border border-rose-300 bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-700/60 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-900/60"
                   title="Hapus transaksi"
@@ -2076,12 +2069,19 @@
                 </button>
                 <button
                   type="button"
-                  x-show="tx.category !== 'Bonus'"
+                  x-show="tx.category !== 'Bonus' && canModifyTx(tx)"
                   @click.stop="editPendingTransaction(tx)"
                   class="min-h-[40px] rounded-xl border border-slate-300 bg-white/80 px-3 text-xs font-bold text-slate-800 hover:bg-white dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-100 dark:hover:bg-[#2c3144]"
                 >
                   ✏️ Edit
                 </button>
+                <span
+                  x-show="!canModifyTx(tx)"
+                  class="inline-flex min-h-[36px] items-center rounded-xl bg-slate-100 px-2.5 text-[11px] font-bold text-slate-500 dark:bg-[#212534] dark:text-slate-400"
+                  title="Transaksi lebih dari H-1 terkunci untuk akun Kasir"
+                >
+                  🔒 Terkunci
+                </span>
               </div>
             </div>
           </div>
@@ -5226,34 +5226,55 @@
             </div>
 
             <!-- Metode Bayar & Pending Bayar -->
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex gap-1.5">
+            <div class="space-y-2">
+              <div class="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                 <template x-for="m in paymentMethods" :key="'etx-m-' + m">
                   <button
                     type="button"
-                    @click="editTxForm.paymentMethod = m"
-                    class="min-h-[36px] rounded-xl border px-3 text-xs font-extrabold transition"
+                    @click="editTxForm.paymentMethod = m; editTxForm.notes = ''; editTxForm.isPendingPayment = false"
+                    class="min-h-[38px] rounded-xl border px-3 text-xs font-extrabold transition"
                     :class="
-                      editTxForm.paymentMethod === m
+                      !editTxForm.isPendingPayment && editTxForm.paymentMethod === m
                         ? 'border-blue-600 bg-blue-600 text-white dark:border-[#b8ccf8] dark:bg-[#b8ccf8] dark:text-[#172554]'
                         : 'border-slate-300 bg-slate-50 text-slate-700 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-300'
                     "
                     x-text="m"
                   ></button>
                 </template>
+                <button
+                  type="button"
+                  @click="openSplitPayForEditTx()"
+                  class="min-h-[38px] rounded-xl border px-3 text-xs font-extrabold transition"
+                  :class="
+                    !editTxForm.isPendingPayment && editTxForm.paymentMethod === 'Campur'
+                      ? 'border-indigo-600 bg-indigo-600 text-white dark:border-[#93b4f6] dark:bg-[#93b4f6] dark:text-[#172554]'
+                      : 'border-slate-300 bg-slate-50 text-slate-700 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-300'
+                  "
+                >
+                  🔀 Campur
+                </button>
               </div>
-              <button
-                type="button"
-                @click="editTxForm.isPendingPayment = !editTxForm.isPendingPayment"
-                class="min-h-[36px] rounded-xl border px-3 text-xs font-extrabold transition"
-                :class="
-                  editTxForm.isPendingPayment
-                    ? 'border-amber-500 bg-amber-400 text-slate-950'
-                    : 'border-slate-300 bg-slate-50 text-slate-700 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-300'
-                "
-              >
-                ⏳ Pending Bayar
-              </button>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  x-show="!editTxForm.isPendingPayment && editTxForm.paymentMethod === 'Campur' && editTxForm.notes"
+                  @click="openSplitPayForEditTx()"
+                  class="rounded-xl bg-indigo-50 px-2.5 py-1.5 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100 dark:bg-[#1d2538] dark:text-[#dbe7ff]"
+                  x-text="'🔀 ' + editTxForm.notes + ' (ketuk ubah)'"
+                ></button>
+                <button
+                  type="button"
+                  @click="editTxForm.isPendingPayment = !editTxForm.isPendingPayment; if (editTxForm.isPendingPayment) { editTxForm.paymentMethod = 'Tunai'; editTxForm.notes = ''; }"
+                  class="ml-auto min-h-[36px] rounded-xl border px-3 text-xs font-extrabold transition"
+                  :class="
+                    editTxForm.isPendingPayment
+                      ? 'border-amber-500 bg-amber-400 text-slate-950'
+                      : 'border-slate-300 bg-slate-50 text-slate-700 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-300'
+                  "
+                >
+                  ⏳ Pending Bayar
+                </button>
+              </div>
             </div>
           </div>
 
@@ -5787,7 +5808,13 @@
           >
             💰 Konfirmasi Pembayaran Masuk
           </button>
-          <div class="grid grid-cols-2 gap-2.5">
+          <div
+            x-show="!canModifyTx(selectedTxDetail)"
+            class="rounded-xl bg-slate-100 px-3 py-2 text-center text-xs font-bold text-slate-600 dark:bg-[#212534] dark:text-slate-300"
+          >
+            🔒 Transaksi lebih lama dari kemarin (H-1) tidak dapat diedit atau dihapus oleh akun Kasir.
+          </div>
+          <div class="grid grid-cols-2 gap-2.5" x-show="canModifyTx(selectedTxDetail)">
             <button
               type="button"
               @click="deleteFromTxDetail()"
@@ -7097,7 +7124,7 @@
         <div class="mb-4 grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-center text-xs dark:border-[#2a2e3e] dark:bg-[#12141c]">
           <div>
             <div class="font-bold uppercase text-slate-500 dark:text-slate-400">Total Belanja</div>
-            <div class="mt-0.5 font-mono text-base font-black text-blue-700 dark:text-[#9db7f5]" x-text="formatRupiah(basketTotals.finalTotal)"></div>
+            <div class="mt-0.5 font-mono text-base font-black text-blue-700 dark:text-[#9db7f5]" x-text="formatRupiah(splitPayTargetTotal)"></div>
           </div>
           <div>
             <div class="font-bold uppercase text-slate-500 dark:text-slate-400">Total Dibayar</div>
@@ -7164,7 +7191,7 @@
                     type="number"
                     min="0"
                     inputmode="numeric"
-                    :x-ref="'splitInput' + m"
+                    :data-split-input="m"
                     :disabled="!splitPayMethods[m].active"
                     x-model.number="splitPayMethods[m].amount"
                     @focus="activateSplitPayMethod(m)"

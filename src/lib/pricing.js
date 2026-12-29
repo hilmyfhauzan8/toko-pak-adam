@@ -622,6 +622,76 @@ export function buildCartSaleTransactions({
 }
 
 /**
+ * Alokasikan pembayaran Campur (split payment) ke daftar baris transaksi multi-item.
+ * Prioritas alokasi: baris Tahu didahulukan (karena selalu kelipatan Rp10.000),
+ * kemudian baris Telur. Baris yang tertutup penuh oleh 1 metode otomatis memakai
+ * metode tunggal tersebut tanpa catatan ganda; hanya baris yang benar-benar terpecah
+ * yang diberi `payment_method = "Campur"` dan rincian `notes`.
+ */
+export function allocateSplitPaymentAcrossRows(txList = [], splitParts = []) {
+  const validParts = (splitParts || [])
+    .map((p) => ({
+      method: PAYMENT_METHODS.includes(p?.method) ? p.method : "Tunai",
+      remaining: Math.max(0, Math.round(Number(p?.amount) || 0))
+    }))
+    .filter((p) => p.remaining > 0);
+
+  if (!Array.isArray(txList) || txList.length === 0 || validParts.length === 0) {
+    return txList;
+  }
+
+  const order = txList
+    .map((tx, idx) => ({
+      idx,
+      priority: isTahuItemName(tx?.item_name) ? 0 : 1
+    }))
+    .sort((a, b) => a.priority - b.priority || a.idx - b.idx);
+
+  const result = txList.map((tx) => ({ ...tx }));
+  const formatRp = (val) => `Rp${Math.round(Number(val) || 0).toLocaleString("id-ID")}`;
+
+  for (const { idx } of order) {
+    const tx = result[idx];
+    const rowTotal = Math.max(0, Math.round(Number(tx.final_total) || 0));
+    let needed = rowTotal;
+    const allocs = [];
+
+    for (const part of validParts) {
+      if (needed <= 0) break;
+      if (part.remaining <= 0) continue;
+      const take = Math.min(needed, part.remaining);
+      part.remaining -= take;
+      needed -= take;
+      allocs.push({ method: part.method, amount: take });
+    }
+
+    const rowPaid = rowTotal - needed;
+    const rowDebt = Math.max(0, rowTotal - rowPaid);
+
+    let rowMethod = validParts[0]?.method || "Tunai";
+    let rowNotes = "";
+    if (allocs.length === 1) {
+      rowMethod = allocs[0].method;
+      rowNotes = "";
+    } else if (allocs.length >= 2) {
+      rowMethod = "Campur";
+      rowNotes = allocs.map((a) => `${a.method} ${formatRp(a.amount)}`).join(" + ");
+    }
+
+    result[idx] = {
+      ...tx,
+      paid_amount: rowPaid,
+      remaining_debt: rowDebt,
+      payment_method: rowMethod,
+      notes: rowNotes,
+      status_label: rowDebt === 0 ? "✅ Lunas" : "⚠️ Belum Lunas"
+    };
+  }
+
+  return result;
+}
+
+/**
  * Konfirmasi pembayaran untuk transaksi yang sebelumnya berstatus Pending Pembayaran.
  * Mendukung pembayaran penuh (Lunas), lebih (dengan Kembalian), maupun sebagian/Rp0 (menjadi Utang).
  */
