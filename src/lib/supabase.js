@@ -99,6 +99,19 @@ export async function callManageStaff(action, payload = {}, client = getSupabase
   return data;
 }
 
+export async function callAutoBackup(action = "list", payload = {}, client = getSupabaseClient()) {
+  const { data, error } = await client.functions.invoke("auto-backup", {
+    body: { action, ...payload }
+  });
+  if (error) {
+    throw new Error(error.message || "Gagal memanggil layanan backup cloud.");
+  }
+  if (!data || data.ok === false) {
+    throw new Error(data?.error || "Operasi backup cloud ditolak.");
+  }
+  return data;
+}
+
 function cleanIsoDateOrNull(val) {
   const s = String(val || "").trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;

@@ -117,6 +117,7 @@ import {
   onAuthChange,
   fetchOwnAccessProfile,
   callManageStaff,
+  callAutoBackup,
   priceToRow
 } from "./lib/supabase.js";
 import {
@@ -527,6 +528,10 @@ function kasirApp() {
 
     // Backup State
     backupIncludeSecret: false,
+    cloudBackups: [],
+    isLoadingCloudBackups: false,
+    isRunningCloudBackup: false,
+    cloudBackupError: "",
 
     // Toast Notification
     toast: {
@@ -6433,6 +6438,78 @@ function kasirApp() {
     },
 
     // --- Backup & Restore ---
+    openBackupModal() {
+      this.showMenuDrawer = false;
+      this.showBackupModal = true;
+      if (this.isOwner && this.isOnline) {
+        this.loadCloudBackups();
+      }
+    },
+
+    formatFileSize(bytes) {
+      const n = Number(bytes) || 0;
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    },
+
+    async loadCloudBackups() {
+      if (!this.isOwner || !this.isOnline) return;
+      this.isLoadingCloudBackups = true;
+      this.cloudBackupError = "";
+      try {
+        const res = await callAutoBackup("list");
+        this.cloudBackups = Array.isArray(res.files) ? res.files : [];
+      } catch (err) {
+        this.cloudBackupError = err?.message || "Gagal memuat daftar backup cloud.";
+      } finally {
+        this.isLoadingCloudBackups = false;
+      }
+    },
+
+    async runManualCloudBackup() {
+      if (!this.isOwner) return;
+      if (!this.isOnline) {
+        this.showToast("Perlu koneksi internet untuk backup ke cloud.", "warning");
+        return;
+      }
+      this.isRunningCloudBackup = true;
+      this.cloudBackupError = "";
+      try {
+        const res = await callAutoBackup("backup", { trigger: "manual" });
+        this.showToast(
+          `Backup cloud tersimpan: ${res.file} (${this.formatFileSize(res.sizeBytes)}).`,
+          "success"
+        );
+        await this.loadCloudBackups();
+      } catch (err) {
+        this.cloudBackupError = err?.message || "Gagal membuat backup cloud.";
+        this.showToast(this.cloudBackupError, "error");
+      } finally {
+        this.isRunningCloudBackup = false;
+      }
+    },
+
+    async downloadCloudBackup(fileName) {
+      if (!this.isOwner || !fileName) return;
+      try {
+        const res = await callAutoBackup("download", { file: fileName });
+        if (res.url) {
+          const a = document.createElement("a");
+          a.href = res.url;
+          a.download = fileName;
+          a.target = "_blank";
+          a.rel = "noopener";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          this.showToast(`Mengunduh ${fileName}...`, "info");
+        }
+      } catch (err) {
+        this.showToast(err?.message || "Gagal mengunduh file backup.", "error");
+      }
+    },
+
     async downloadBackupJson() {
       const data = await exportBackup({
         includeSecret: this.backupIncludeSecret
