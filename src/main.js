@@ -2775,55 +2775,63 @@ function kasirApp() {
           }
         }
 
-        if (this.editingTxId) {
-          const savedTx = {
-            ...txList[0],
-            ...this.currentActorStamp,
-            updated_at: new Date().toISOString()
-          };
-          await updateTransaction(savedTx.client_tx_id, savedTx);
-          this.upsertLocalTxInState(savedTx);
+        const isEditing = Boolean(this.editingTxId);
+        const nowIso = new Date().toISOString();
+        const actor = { ...this.currentActorStamp };
+        const toPersist = isEditing
+          ? [{ ...txList[0], ...actor, updated_at: nowIso }]
+          : txList.map((tx) => ({ ...tx, ...actor, updated_at: nowIso }));
+
+        // 1. Tutup card & reset form INSTAN (sebelum tulis IndexedDB & hitung ulang state berat)
+        const totalFinal = txList.reduce((s, t) => s + t.final_total, 0);
+        const totalDebt = txList.reduce((s, t) => s + t.remaining_debt, 0);
+        const labelItems =
+          txList.length === 1 ? txList[0].item_name : `${txList.length} item`;
+
+        this.resetSaleState({ keepCustomer: keepSameCustomer });
+
+        if (isEditing) {
           this.showToast(
             pendingPayment
               ? "⏳ Transaksi diperbarui sebagai Pending Pembayaran."
               : "Transaksi diperbarui di antrean lokal.",
             pendingPayment ? "warning" : "success"
           );
+        } else if (pendingPayment) {
+          this.showToast(
+            `⏳ Pending Pembayaran: ${labelItems} — ${formatRupiah(totalFinal)}. Konfirmasi di tab Riwayat saat dibayar.`,
+            "warning"
+          );
         } else {
-          const nowIso = new Date().toISOString();
-          for (const tx of txList) {
-            const savedTx = {
-              ...tx,
-              ...this.currentActorStamp,
-              updated_at: nowIso
-            };
-            await addTransaction(savedTx);
-            this.upsertLocalTxInState(savedTx);
-          }
-          const totalFinal = txList.reduce((s, t) => s + t.final_total, 0);
-          const totalDebt = txList.reduce((s, t) => s + t.remaining_debt, 0);
-          const labelItems =
-            txList.length === 1 ? txList[0].item_name : `${txList.length} item`;
-          if (pendingPayment) {
-            this.showToast(
-              `⏳ Pending Pembayaran: ${labelItems} — ${formatRupiah(totalFinal)}. Konfirmasi di tab Riwayat saat dibayar.`,
-              "warning"
-            );
-          } else {
-            this.showToast(
-              totalDebt > 0
-                ? `Disimpan: ${labelItems} (Utang ${formatRupiah(totalDebt)})`
-                : `Disimpan: ${labelItems} — ${formatRupiah(totalFinal)}`,
-              totalDebt > 0 ? "warning" : "success"
-            );
-          }
+          this.showToast(
+            totalDebt > 0
+              ? `Disimpan: ${labelItems} (Utang ${formatRupiah(totalDebt)})`
+              : `Disimpan: ${labelItems} — ${formatRupiah(totalFinal)}`,
+            totalDebt > 0 ? "warning" : "success"
+          );
         }
 
-        this.scheduleAutoSync();
-        if (!this.stickyDateLocked) {
-          await this.setStickyToday();
-        }
-        this.resetSaleState({ keepCustomer: keepSameCustomer });
+        // 2. Simpan ke IndexedDB & perbarui state di frame berikutnya agar tidak ada lag saat card menutup
+        setTimeout(async () => {
+          try {
+            for (const savedTx of toPersist) {
+              if (isEditing) {
+                await updateTransaction(savedTx.client_tx_id, savedTx);
+              } else {
+                await addTransaction(savedTx);
+              }
+              this.upsertLocalTxInState(savedTx);
+            }
+            if (!this.stickyDateLocked) {
+              await this.setStickyToday();
+            }
+          } catch (persistErr) {
+            this.showToast(
+              persistErr.message || "Gagal menyimpan transaksi ke lokal.",
+              "error"
+            );
+          }
+        }, 0);
       } catch (err) {
         this.showToast(err.message || "Gagal menyimpan transaksi.", "error");
       }
@@ -4308,16 +4316,26 @@ function kasirApp() {
           ...this.currentActorStamp,
           updated_at: new Date().toISOString()
         };
-        await updateTransaction(f.clientTxId, savedTx);
-        this.upsertLocalTxInState(savedTx);
-        this.scheduleAutoSync();
+        // Tutup modal Edit INSTAN dulu baru tulis ke IndexedDB di frame berikutnya
+        const isPendingFlag = Boolean(f.isPendingPayment);
         this.closeEditTxModal();
         this.showToast(
-          f.isPendingPayment
+          isPendingFlag
             ? "⏳ Transaksi diperbarui sebagai Pending Pembayaran."
             : "Transaksi berhasil diperbarui.",
-          f.isPendingPayment ? "warning" : "success"
+          isPendingFlag ? "warning" : "success"
         );
+        setTimeout(async () => {
+          try {
+            await updateTransaction(savedTx.client_tx_id, savedTx);
+            this.upsertLocalTxInState(savedTx);
+          } catch (persistErr) {
+            this.showToast(
+              persistErr.message || "Gagal memperbarui transaksi di lokal.",
+              "error"
+            );
+          }
+        }, 0);
       } catch (err) {
         this.showToast(err.message || "Gagal memperbarui transaksi.", "error");
       }
@@ -4524,9 +4542,7 @@ function kasirApp() {
           ...this.currentActorStamp,
           updated_at: new Date().toISOString()
         };
-        await updateTransaction(existing.client_tx_id, savedTx);
-        this.upsertLocalTxInState(savedTx);
-        this.scheduleAutoSync();
+        // Tutup modal Konfirmasi Bayar INSTAN dulu
         this.showSettlePaymentModal = false;
 
         if (remainingDebt > 0) {
@@ -4545,6 +4561,18 @@ function kasirApp() {
             "success"
           );
         }
+
+        setTimeout(async () => {
+          try {
+            await updateTransaction(savedTx.client_tx_id, savedTx);
+            this.upsertLocalTxInState(savedTx);
+          } catch (persistErr) {
+            this.showToast(
+              persistErr.message || "Gagal menyimpan pembayaran ke lokal.",
+              "error"
+            );
+          }
+        }, 0);
       } catch (err) {
         this.showToast(
           err.message || "Gagal mengonfirmasi pembayaran.",
