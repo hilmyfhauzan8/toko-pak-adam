@@ -236,12 +236,14 @@ function kasirApp() {
     showCustomerDetailModal: false,
     showAliasModal: false,
     aliasSearchQuery: "",
+    showModalAliasSuggestions: false,
     aliasForm: {
       lama: "",
       resmi: "",
       catatan: "",
       editingLama: ""
     },
+    showDetailAliasSuggestions: false,
     detailAliasForm: {
       lama: "",
       catatan: ""
@@ -330,7 +332,10 @@ function kasirApp() {
       whatsapp: ""
     },
     selectedCustomerDetailKey: "",
+    showDetailRenameForm: false,
     detailEditForm: {
+      nama: "",
+      saveOldAsAlias: true,
       aliasNote: "",
       whatsapp: "",
       bonusGivenLocal: false
@@ -3284,13 +3289,67 @@ function kasirApp() {
     openCustomerDetail(entry) {
       if (!entry) return;
       this.selectedCustomerDetailKey = entry.id;
+      this.showDetailRenameForm = false;
+      this.showDetailAliasSuggestions = false;
       this.detailEditForm = {
+        nama: entry.nama || "",
+        saveOldAsAlias: true,
         aliasNote: entry.aliasNote || "",
         whatsapp: entry.whatsapp || "",
         bonusGivenLocal: Boolean(entry.bonusGivenLocal)
       };
       this.detailAliasForm = { lama: "", catatan: "" };
       this.showCustomerDetailModal = true;
+    },
+
+    countAliasMergeableRecords(aliasLama) {
+      const oldKey = String(aliasLama || "").trim().toLowerCase();
+      if (!oldKey) return 0;
+      let count = 0;
+      for (const t of this.allTransactions || []) {
+        if (String(t?.customer_name || "").trim().toLowerCase() === oldKey) count++;
+      }
+      for (const d of this.manualDebts || []) {
+        if (String(d?.customer_name || "").trim().toLowerCase() === oldKey) count++;
+      }
+      for (const o of this.customerOrders || []) {
+        if (String(o?.customer_name || "").trim().toLowerCase() === oldKey) count++;
+      }
+      return count;
+    },
+
+    buildAliasCandidateSuggestions(query, excludeName = "") {
+      const q = String(query || "").trim().toLowerCase();
+      const exKey = String(excludeName || "").trim().toLowerCase();
+      const candidates = (this.mergedCustomerProfiles || []).filter((p) => {
+        if (!p || !p.nama) return false;
+        const pKey = String(p.nama).trim().toLowerCase();
+        if (pKey === exKey) return false;
+        if (!q) return true;
+        return (
+          pKey.includes(q) ||
+          String(p.aliasNote || "").toLowerCase().includes(q)
+        );
+      });
+      return candidates.slice(0, 8).map((p) => ({
+        nama: p.nama,
+        recordCount: this.countAliasMergeableRecords(p.nama),
+        omzet: Number(p.totalOmzet) || 0
+      }));
+    },
+
+    get detailAliasSuggestions() {
+      return this.buildAliasCandidateSuggestions(
+        this.detailAliasForm.lama,
+        this.selectedCustomerDetail?.nama || ""
+      );
+    },
+
+    get modalAliasSuggestions() {
+      return this.buildAliasCandidateSuggestions(
+        this.aliasForm.lama,
+        this.aliasForm.resmi || ""
+      );
     },
 
     get filteredAliasesList() {
@@ -3403,6 +3462,7 @@ function kasirApp() {
           catatan: this.detailAliasForm.catatan
         });
         this.detailAliasForm = { lama: "", catatan: "" };
+        this.showDetailAliasSuggestions = false;
         this.showToast(
           `Alias "${saved.lama}" ditambahkan untuk "${saved.resmi}".`,
           "success"
@@ -3525,17 +3585,142 @@ function kasirApp() {
     async saveCustomerDetailLocal() {
       const entry = this.selectedCustomerDetail;
       if (!entry) return;
-      const savedMeta = await upsertLocalCustomer({
-        id: entry.id,
-        nama: entry.nama,
+      const oldName = String(entry.nama || "").trim();
+      const oldKey = oldName.toLowerCase();
+      const newName = String(this.detailEditForm.nama || oldName).trim();
+
+      if (!newName || newName === "-") {
+        this.showToast("Nama pelanggan tidak boleh kosong atau '-'.", "warning");
+        return;
+      }
+
+      const newKey = newName.toLowerCase();
+      const metaFields = {
         aliasNote: this.detailEditForm.aliasNote,
         whatsapp: this.detailEditForm.whatsapp,
         bonusGivenLocal: this.detailEditForm.bonusGivenLocal
+      };
+
+      const saveMetaOnly = async (targetName, targetKey) => {
+        const savedMeta = await upsertLocalCustomer({
+          id: targetKey,
+          nama: targetName,
+          ...metaFields
+        });
+        await enqueueOutboxOp("customer_meta", savedMeta.id, "upsert", savedMeta);
+        this.selectedCustomerDetailKey = savedMeta.id;
+        this.showDetailRenameForm = false;
+        await this.loadAllFromDb();
+        this.scheduleAutoSync();
+      };
+
+      if (newName === oldName) {
+        await saveMetaOnly(oldName, oldKey);
+        this.showToast("Data pelanggan diperbarui.", "success");
+        return;
+      }
+
+      const matchingTx = this.allTransactions.filter(
+        (t) => String(t.customer_name || "").trim().toLowerCase() === oldKey
+      );
+      const matchingDebts = this.manualDebts.filter(
+        (d) => String(d.customer_name || "").trim().toLowerCase() === oldKey
+      );
+      const matchingOrders = (this.customerOrders || []).filter(
+        (o) => String(o?.customer_name || "").trim().toLowerCase() === oldKey
+      );
+      const targetExists = (this.mergedCustomerProfiles || []).some(
+        (p) => p.id === newKey && p.id !== oldKey
+      );
+
+      const parts = [
+        matchingTx.length > 0 ? `${matchingTx.length} transaksi` : "",
+        matchingDebts.length > 0 ? `${matchingDebts.length} utang manual` : "",
+        matchingOrders.length > 0 ? `${matchingOrders.length} pesanan pre-order` : ""
+      ].filter(Boolean);
+
+      this.openConfirmDialog({
+        title: `Ubah Nama "${oldName}" → "${newName}"?`,
+        message:
+          (parts.length > 0
+            ? `Sebanyak ${parts.join(", ")} akan ikut diperbarui ke "${newName}" dan masuk antrean Upload ke Database.`
+            : `Nama pelanggan akan diubah menjadi "${newName}".`) +
+          (targetExists
+            ? `\n\n⚠️ Nama "${newName}" sudah ada — riwayat keduanya akan digabung.`
+            : ""),
+        confirmLabel: "💾 Ya, Update Nama",
+        danger: false,
+        onConfirm: async () => {
+          const nowIso = new Date().toISOString();
+          if (matchingTx.length > 0) {
+            const updatedTxList = matchingTx.map((t) => ({
+              ...t,
+              customer_name: newName,
+              sync_status: "pending",
+              updated_at: nowIso
+            }));
+            await bulkUpdateTransactions(updatedTxList);
+            const mapUpd = new Map(updatedTxList.map((t) => [t.client_tx_id, t]));
+            this.allTransactions = this.allTransactions.map(
+              (t) => mapUpd.get(t.client_tx_id) || t
+            );
+          }
+          if (matchingDebts.length > 0) {
+            for (const md of matchingDebts) {
+              await addManualDebt({
+                ...md,
+                customer_name: newName,
+                sync_status: "pending",
+                updated_at: nowIso
+              });
+            }
+            this.manualDebts = await getManualDebts();
+          }
+          if (matchingOrders.length > 0) {
+            const updOrdMap = new Map();
+            for (const ord of matchingOrders) {
+              const updOrd = { ...ord, customer_name: newName, updated_at: nowIso };
+              await updateCustomerOrder(ord.id, updOrd);
+              await enqueueOutboxOp("customer_orders", ord.id, "upsert", updOrd);
+              updOrdMap.set(ord.id, updOrd);
+            }
+            this.customerOrders = this.customerOrders.map(
+              (o) => updOrdMap.get(o.id) || o
+            );
+          }
+
+          // Pindahkan alias lama yang sebelumnya mengarah ke oldName -> newName
+          const aliasesToMove = (this.aliases || []).filter(
+            (a) => String(a?.resmi || "").trim().toLowerCase() === oldKey
+          );
+          for (const a of aliasesToMove) {
+            const updAl = await upsertAlias({
+              lama: a.lama,
+              resmi: newName,
+              catatan: a.catatan || ""
+            });
+            await enqueueOutboxOp("customer_aliases", updAl.lama, "upsert", updAl);
+          }
+
+          if (this.detailEditForm.saveOldAsAlias && newKey !== oldKey) {
+            try {
+              await this.saveAliasCore({
+                lama: oldName,
+                resmi: newName,
+                catatan: ""
+              });
+            } catch {
+              // Abaikan jika alias identik
+            }
+          }
+
+          await saveMetaOnly(newName, newKey);
+          this.showToast(
+            `Pelanggan diperbarui menjadi "${newName}". Tekan Upload ke Database untuk sinkron.`,
+            "success"
+          );
+        }
       });
-      await enqueueOutboxOp("customer_meta", savedMeta.id, "upsert", savedMeta);
-      await this.loadAllFromDb();
-      this.scheduleAutoSync();
-      this.showToast("Catatan pelanggan disimpan & disinkronkan.", "success");
     },
 
     get bonusTelurSkuOptions() {
