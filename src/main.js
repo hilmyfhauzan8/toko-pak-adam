@@ -2131,11 +2131,15 @@ function kasirApp() {
     get syncedTransactions() {
       return this.allTransactions
         .filter((t) => t.sync_status === "synced")
-        .sort((a, b) =>
-          String(b.synced_at || b.created_at || "").localeCompare(
-            String(a.synced_at || a.created_at || "")
-          )
-        );
+        .sort((a, b) => {
+          const dateCmp = String(b?.tx_date || "").localeCompare(String(a?.tx_date || ""));
+          if (dateCmp !== 0) return dateCmp;
+          const timeCmp = String(b?.synced_at || b?.created_at || "").localeCompare(
+            String(a?.synced_at || a?.created_at || "")
+          );
+          if (timeCmp !== 0) return timeCmp;
+          return String(b?.client_tx_id || "").localeCompare(String(a?.client_tx_id || ""));
+        });
     },
 
     get filteredHistoryList() {

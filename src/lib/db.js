@@ -708,11 +708,19 @@ export async function deleteTransaction(clientTxId) {
   await db.transactions.delete(clientTxId);
 }
 
+function compareTxByDateDesc(a, b) {
+  const dateCmp = String(b?.tx_date || "").localeCompare(String(a?.tx_date || ""));
+  if (dateCmp !== 0) return dateCmp;
+  const timeCmp = String(b?.synced_at || b?.created_at || "").localeCompare(
+    String(a?.synced_at || a?.created_at || "")
+  );
+  if (timeCmp !== 0) return timeCmp;
+  return String(b?.client_tx_id || "").localeCompare(String(a?.client_tx_id || ""));
+}
+
 export async function getAllTransactions() {
   const rows = await db.transactions.toArray();
-  return rows.sort((a, b) =>
-    String(b.created_at || "").localeCompare(String(a.created_at || ""))
-  );
+  return rows.sort(compareTxByDateDesc);
 }
 
 export async function getPendingTransactions() {
@@ -731,11 +739,7 @@ export async function getSyncedTransactions() {
     .where("sync_status")
     .equals("synced")
     .toArray();
-  return rows.sort((a, b) =>
-    String(b.synced_at || b.created_at || "").localeCompare(
-      String(a.synced_at || a.created_at || "")
-    )
-  );
+  return rows.sort(compareTxByDateDesc);
 }
 
 export async function markTransactionsSynced(clientTxIds, syncedAt = new Date().toISOString()) {
