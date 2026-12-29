@@ -1977,6 +1977,7 @@
                   class="rounded-md px-2 py-0.5 text-[11px] font-extrabold"
                   :class="{
                     'bg-amber-400 text-slate-950': isPendingPaymentTx(tx),
+                    'bg-pink-500 text-white dark:bg-pink-500/80 dark:text-white': !isPendingPaymentTx(tx) && tx.category === 'Bonus',
                     'bg-purple-200 text-purple-900 dark:bg-purple-500/30 dark:text-purple-200': !isPendingPaymentTx(tx) && tx.category === 'Pelunasan Utang',
                     'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300': !isPendingPaymentTx(tx) && tx.category === 'Penjualan' && tx.remaining_debt > 0,
                     'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300': !isPendingPaymentTx(tx) && tx.category === 'Penjualan' && tx.remaining_debt === 0
@@ -1984,11 +1985,13 @@
                   x-text="
                     isPendingPaymentTx(tx)
                       ? '⏳ Pending Bayar'
-                      : tx.category === 'Pelunasan Utang'
-                        ? 'Pelunasan'
-                        : tx.remaining_debt > 0
-                          ? 'Utang'
-                          : 'Lunas'
+                      : tx.category === 'Bonus'
+                        ? '🎁 BONUS ' + tx.item_name + ' (' + tx.qty + ' ' + tx.unit + ')'
+                        : tx.category === 'Pelunasan Utang'
+                          ? 'Pelunasan'
+                          : tx.remaining_debt > 0
+                            ? 'Utang'
+                            : 'Lunas'
                   "
                 ></span>
                 <span
@@ -2023,6 +2026,9 @@
                 </template>
                 <template x-if="tx.category === 'Pelunasan Utang'">
                   <span>Pelunasan Utang · <span x-text="tx.payment_method"></span></span>
+                </template>
+                <template x-if="tx.category === 'Bonus'">
+                  <span class="font-extrabold text-pink-700 dark:text-pink-300" x-text="'🎁 BONUS ' + tx.item_name + ' · ' + tx.qty + ' ' + tx.unit"></span>
                 </template>
               </div>
             </div>
@@ -6423,7 +6429,7 @@
         <div class="mb-3.5 grid grid-cols-2 gap-2">
           <button
             type="button"
-            @click="stockForm.status = 'Masuk'"
+            @click="setStockFormStatus('Masuk')"
             class="min-h-[46px] rounded-xl border text-xs font-black transition"
             :class="
               stockForm.status === 'Masuk'
@@ -6435,7 +6441,7 @@
           </button>
           <button
             type="button"
-            @click="stockForm.status = 'Keluar'"
+            @click="setStockFormStatus('Keluar')"
             class="min-h-[46px] rounded-xl border text-xs font-black transition"
             :class="
               stockForm.status === 'Keluar'

@@ -452,7 +452,9 @@ export function buildMergedCustomerProfiles({
         aliasList: [],
         aliasNote: "",
         whatsapp: "",
-        bonusGivenLocal: false
+        bonusGivenLocal: false,
+        bonusTelurGivenCount: 0,
+        bonusTahuGivenCount: 0
       });
     }
     return map.get(key);
@@ -558,12 +560,26 @@ export function buildMergedCustomerProfiles({
       entry.pendingPayments += Number(tx.paid_amount) || 0;
     } else if (tx.category === "Bonus") {
       entry.bonusGivenLocal = true;
+      const bItem = String(tx.item_name || "").toLowerCase();
+      if (bItem.includes("tahu")) {
+        entry.bonusTahuGivenCount += 1;
+      } else if (bItem.includes("telur")) {
+        entry.bonusTelurGivenCount += 1;
+      }
     }
   }
 
-  // 7. Finalisasi metrik turunan
+  // 7. Finalisasi metrik turunan (reset hitungan bonus ke 0 setelah bonus diberikan)
   return Array.from(map.values()).map((entry) => {
-    const bonus = computeBonusProgress(entry.totalTelur, entry.totalTahu);
+    const netTelurForBonus = Math.max(
+      0,
+      entry.totalTelur - entry.bonusTelurGivenCount * 300
+    );
+    const netTahuForBonus = Math.max(
+      0,
+      entry.totalTahu - entry.bonusTahuGivenCount * 50
+    );
+    const bonus = computeBonusProgress(netTelurForBonus, netTahuForBonus);
     const sisaUtang = Math.max(
       0,
       entry.syncedDebt + entry.pendingDebt - entry.pendingPayments
@@ -577,7 +593,8 @@ export function buildMergedCustomerProfiles({
       : Math.max(entry.frekuensiHari, entry.pendingDates.size);
 
     const isBonusGiven =
-      entry.statusPemberianBonus.startsWith("✅") || entry.bonusGivenLocal;
+      entry.statusPemberianBonus.startsWith("✅") ||
+      (entry.bonusGivenLocal && !bonus.isEligibleBonus);
     const isEligibleNotGiven = bonus.isEligibleBonus && !isBonusGiven;
 
     const daysSinceLast = referenceDateStr

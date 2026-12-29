@@ -1146,6 +1146,19 @@ function kasirApp() {
       for (const k of heightWatchKeys) {
         this.$watch(k, () => this.refreshSwiperHeight(40));
       }
+
+      // Pantau perubahan tinggi seluruh isi tab secara otomatis (cegah scroll mentok / overscroll di SEMUA tab)
+      if (typeof ResizeObserver !== "undefined" && !this._swiperResizeObserver) {
+        this._swiperResizeObserver = new ResizeObserver(() => {
+          if (this._swiperRafId) return;
+          this._swiperRafId = requestAnimationFrame(() => {
+            this._swiperRafId = null;
+            this.tabSwiper?.updateAutoHeight(0);
+          });
+        });
+        const slides = el.querySelectorAll(".swiper-slide > *");
+        slides.forEach((child) => this._swiperResizeObserver.observe(child));
+      }
     },
 
     refreshSwiperHeight(delayMs = 0) {
@@ -4416,6 +4429,9 @@ function kasirApp() {
       if (this.isPendingPaymentTx(tx)) {
         return "border-2 border-amber-400 border-l-[6px] border-l-amber-500 bg-amber-50/90 hover:border-amber-500 dark:border-amber-500/80 dark:border-l-amber-400 dark:bg-amber-950/35 dark:hover:border-amber-400";
       }
+      if (tx?.category === "Bonus") {
+        return "border border-pink-300 border-l-[5px] border-l-pink-500 bg-pink-50/80 hover:border-pink-500 dark:border-pink-500/40 dark:border-l-pink-400 dark:bg-pink-950/30 dark:hover:border-pink-400";
+      }
       if (tx?.category === "Pelunasan Utang") {
         return "border border-purple-300 border-l-[5px] border-l-purple-500 bg-purple-50/60 hover:border-purple-500 dark:border-purple-500/40 dark:border-l-purple-400 dark:bg-purple-950/20 dark:hover:border-purple-400";
       }
@@ -4738,6 +4754,13 @@ function kasirApp() {
         : itemName || "Telur (K)";
       const defaultSupplier =
         normalizedItem === "Tahu Kotak" ? "Pak Amir" : this.stockTahuSuppliers[0] || "Anny";
+      const defaultNote =
+        normalizedItem === "Tahu Segitiga" &&
+        String(defaultSupplier).toLowerCase() === "anny"
+          ? status === "Keluar"
+            ? "Tahu pulang"
+            : "Tahu yang dibawa ke pasar"
+          : "";
       this.stockForm = {
         itemName: normalizedItem,
         supplierName: defaultSupplier,
@@ -4749,7 +4772,7 @@ function kasirApp() {
         nota: "",
         modalRak: 0,
         overrideJualRak: "",
-        note: ""
+        note: defaultNote
       };
       const defaultSk =
         this.productsForStickyDate.find((p) => p.name === "Telur (SK)")?.modalRakBks || 34000;
@@ -4864,6 +4887,33 @@ function kasirApp() {
       });
     },
 
+    applyDefaultTahuStockNote() {
+      const curNote = String(this.stockForm.note || "").trim();
+      const isAutoDefault =
+        curNote === "" ||
+        curNote === "Tahu yang dibawa ke pasar" ||
+        curNote === "Tahu pulang";
+      if (!isAutoDefault) return;
+
+      const isAnnySegitiga =
+        this.stockForm.itemName === "Tahu Segitiga" &&
+        String(this.stockForm.supplierName || "").trim().toLowerCase() === "anny";
+
+      if (isAnnySegitiga) {
+        this.stockForm.note =
+          this.stockForm.status === "Keluar"
+            ? "Tahu pulang"
+            : "Tahu yang dibawa ke pasar";
+      } else if (curNote === "Tahu yang dibawa ke pasar" || curNote === "Tahu pulang") {
+        this.stockForm.note = "";
+      }
+    },
+
+    setStockFormStatus(status) {
+      this.stockForm.status = status === "Keluar" ? "Keluar" : "Masuk";
+      this.applyDefaultTahuStockNote();
+    },
+
     switchStockModalTab(tab) {
       if (tab === "sortir") {
         this.stockModalMode = "sortir";
@@ -4880,8 +4930,10 @@ function kasirApp() {
         this.stockForm.modalRak = 0;
         this.stockForm.nota = "";
         this.stockForm.overrideJualRak = "";
+        this.applyDefaultTahuStockNote();
       } else if (!isEggItemName(this.stockForm.itemName)) {
         this.stockForm.itemName = "Telur (K)";
+        this.applyDefaultTahuStockNote();
       }
     },
 
@@ -4892,6 +4944,7 @@ function kasirApp() {
       } else if (name === "Anny") {
         this.stockForm.itemName = "Tahu Segitiga";
       }
+      this.applyDefaultTahuStockNote();
     },
 
     async addCustomStockTahuSupplier() {
