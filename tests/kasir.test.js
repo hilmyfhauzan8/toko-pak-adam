@@ -32,7 +32,7 @@ import {
   findSimilarCustomers,
   buildMergedCustomerProfiles
 } from "../src/lib/customers.js";
-import { fetchAllPaginated } from "../src/lib/sync.js";
+import { fetchAllPaginated, pushPendingToSupabase } from "../src/lib/sync.js";
 import {
   PENGELUARAN_CATEGORIES,
   formatPengeluaranKeterangan,
@@ -71,7 +71,7 @@ import {
   customerProfileRowToLocal,
   customerDebtRowToLocal
 } from "../src/lib/supabase.js";
-import { fetchAllPaginated } from "../src/lib/sync.js";
+import { fetchAllPaginated, pushPendingToSupabase } from "../src/lib/sync.js";
 import {
   mergeDailyProfits,
   aggregateProfitByPeriod
@@ -1750,5 +1750,59 @@ describe("Supabase Row Mappers & Pagination", () => {
     expect(matchesCustomerQueryWithAliases("Rizal", "bang rizal", fromOfficial)).toBe(true);
     expect(matchesCustomerQueryWithAliases("Bang Rizal", "jupiter", fromNote)).toBe(true);
     expect(matchesCustomerQueryWithAliases("Dg. Lau", "rizal", fromOld)).toBe(false);
+  });
+
+  it("pushPendingToSupabase melewati transaksi pending_payment agar tetap lokal", async () => {
+    const uploadedRows = [];
+    const confirmedIds = [];
+    const mockClient = {
+      from: () => ({
+        upsert: async (chunk) => {
+          uploadedRows.push(...chunk);
+          return { error: null };
+        }
+      })
+    };
+
+    const res = await pushPendingToSupabase(mockClient, {
+      pendingTransactions: [
+        {
+          client_tx_id: "tx-settled-1",
+          tx_date: "2026-12-29",
+          category: "Penjualan",
+          customer_name: "Dg. Lau",
+          item_name: "Tahu (B)",
+          qty: 2,
+          unit: "Bungkus",
+          final_total: 20000,
+          paid_amount: 20000,
+          remaining_debt: 0,
+          payment_method: "Tunai",
+          payment_status: "settled"
+        },
+        {
+          client_tx_id: "tx-pending-pay-1",
+          tx_date: "2026-12-29",
+          category: "Penjualan",
+          customer_name: "Mas Bsr",
+          item_name: "Tahu (K)",
+          qty: 2,
+          unit: "Bungkus",
+          final_total: 20000,
+          paid_amount: 0,
+          remaining_debt: 0,
+          payment_method: "Tunai",
+          payment_status: "pending_payment"
+        }
+      ],
+      onConfirmed: {
+        transactions: async (ids) => confirmedIds.push(...ids)
+      }
+    });
+
+    expect(res.transactions).toBe(1);
+    expect(uploadedRows).toHaveLength(1);
+    expect(uploadedRows[0].client_tx_id).toBe("tx-settled-1");
+    expect(confirmedIds).toEqual(["tx-settled-1"]);
   });
 });

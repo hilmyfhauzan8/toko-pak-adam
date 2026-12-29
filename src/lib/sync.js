@@ -114,13 +114,17 @@ export async function pushPendingToSupabase(
     totalPushed: 0
   };
 
-  // 1. Transactions (termasuk pending_payment — view SQL sudah memfilter payment_status='paid')
+  // 1. Transactions — lewati transaksi yang masih berstatus "pending_payment" (tetap lokal sampai dibayar)
   if (pendingTransactions.length > 0) {
-    const rows = pendingTransactions.filter((t) => t?.client_tx_id).map(txToRow);
-    const ids = await upsertInChunks(client, "transactions", rows, "client_tx_id");
-    summary.transactions = ids.length;
-    if (ids.length > 0 && typeof onConfirmed.transactions === "function") {
-      await onConfirmed.transactions(ids);
+    const rows = pendingTransactions
+      .filter((t) => t?.client_tx_id && t.payment_status !== "pending_payment")
+      .map(txToRow);
+    if (rows.length > 0) {
+      const ids = await upsertInChunks(client, "transactions", rows, "client_tx_id");
+      summary.transactions = ids.length;
+      if (ids.length > 0 && typeof onConfirmed.transactions === "function") {
+        await onConfirmed.transactions(ids);
+      }
     }
   }
 

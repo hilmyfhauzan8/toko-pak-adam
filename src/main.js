@@ -980,10 +980,14 @@ function kasirApp() {
 
       try {
         const client = getSupabaseClient();
-        const [pendingTx, outboxItems] = await Promise.all([
+        const [rawPendingTx, outboxItems] = await Promise.all([
           getPendingTransactions(),
           getSyncOutbox()
         ]);
+        // Transaksi Pending Bayar tetap disimpan lokal sampai pembayaran dikonfirmasi selesai
+        const pendingTx = rawPendingTx.filter(
+          (t) => t && t.payment_status !== "pending_payment"
+        );
         const pendingStock = this.stockLogs.filter((l) => l.sync_status === "pending");
         const pendingPrice = this.priceHistoryLogs.filter((l) => l.sync_status === "pending");
         const pendingSetoran = this.setoranLogs.filter((l) => l.sync_status === "pending");
@@ -1864,9 +1868,15 @@ function kasirApp() {
         );
     },
 
+    get uploadablePendingTransactions() {
+      return this.pendingTransactions.filter(
+        (t) => t.payment_status !== "pending_payment"
+      );
+    },
+
     get totalPendingUploadCount() {
       return (
-        this.pendingTransactions.length +
+        this.uploadablePendingTransactions.length +
         this.pendingStockLogs.length +
         this.pendingSetoranLogs.length +
         this.pendingPengeluaranLogs.length +
