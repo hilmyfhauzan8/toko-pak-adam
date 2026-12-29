@@ -4434,7 +4434,33 @@
             <div class="flex items-start justify-between border-b border-slate-200 pb-3 dark:border-[#2a2e3e]">
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2">
-                  <h3 class="text-lg font-black text-slate-900 dark:text-white" x-text="selectedCustomerDetail.nama"></h3>
+                  <h3 class="text-2xl font-black leading-tight tracking-tight text-slate-900 dark:text-white" x-text="selectedCustomerDetail.nama"></h3>
+                  <span
+                    x-show="selectedCustomerDetail.thrRank !== null"
+                    class="rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-black text-indigo-800 dark:bg-[#324a7d] dark:text-[#dbe7ff]"
+                    x-text="'🏆 Top THR #' + selectedCustomerDetail.thrRank"
+                  ></span>
+                </div>
+                <div
+                  x-show="selectedCustomerDetail.aliasNote || selectedCustomerDetail.whatsapp"
+                  class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                >
+                  <span x-show="selectedCustomerDetail.aliasNote" class="inline-flex items-center gap-1">
+                    <span>📝</span>
+                    <span x-text="selectedCustomerDetail.aliasNote"></span>
+                  </span>
+                  <span x-show="selectedCustomerDetail.whatsapp" class="inline-flex items-center gap-1 font-mono">
+                    <span>📞</span>
+                    <span x-text="selectedCustomerDetail.whatsapp"></span>
+                  </span>
+                </div>
+                <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span class="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-[#11131a] dark:text-slate-300" x-text="selectedCustomerDetail.statusLoyalitas"></span>
+                  <span
+                    x-show="selectedCustomerDetail.sisaUtang > 0"
+                    class="rounded bg-rose-100 px-2 py-0.5 font-mono text-[11px] font-black text-rose-700 dark:bg-rose-950/70 dark:text-[#e57373]"
+                    x-text="'Sisa Utang: ' + formatRupiah(selectedCustomerDetail.sisaUtang)"
+                  ></span>
                   <button
                     type="button"
                     @click="showDetailRenameForm = !showDetailRenameForm; if (showDetailRenameForm) { showDetailMergeIntoForm = false; detailEditForm.nama = selectedCustomerDetail.nama; }"
@@ -4451,11 +4477,6 @@
                   >
                     🔀 Gabung ke...
                   </button>
-                  <span
-                    x-show="selectedCustomerDetail.thrRank !== null"
-                    class="rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-black text-indigo-800 dark:bg-[#324a7d] dark:text-[#dbe7ff]"
-                    x-text="'🏆 Top THR #' + selectedCustomerDetail.thrRank"
-                  ></span>
                 </div>
                 <div x-show="showDetailMergeIntoForm" x-cloak class="mt-2 space-y-1.5 rounded-xl border border-amber-300 bg-amber-50/70 p-2.5 dark:border-amber-500/40 dark:bg-amber-950/25">
                   <div class="text-[11px] font-bold text-amber-950 dark:text-amber-200">
@@ -4504,25 +4525,26 @@
                   </div>
                 </div>
                 <div x-show="showDetailRenameForm" x-cloak class="mt-2 space-y-1.5 rounded-xl border border-blue-200 bg-blue-50/60 p-2.5 dark:border-[#324a7d] dark:bg-[#161c2c]">
-                  <input
-                    type="text"
-                    x-model="detailEditForm.nama"
-                    @keydown.enter.prevent="saveCustomerDetailLocal()"
-                    placeholder="Nama resmi baru pelanggan"
-                    class="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
-                  />
+                  <div class="flex flex-wrap gap-1.5 sm:flex-nowrap">
+                    <input
+                      type="text"
+                      x-model="detailEditForm.nama"
+                      @keydown.enter.prevent="saveCustomerDetailLocal()"
+                      placeholder="Nama resmi baru pelanggan"
+                      class="min-h-[38px] min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      @click="saveCustomerDetailLocal()"
+                      class="min-h-[38px] shrink-0 rounded-lg bg-blue-600 px-3 text-xs font-black text-white hover:bg-blue-700 dark:bg-[#b8ccf8] dark:text-[#172554]"
+                    >
+                      💾 Simpan Nama Baru
+                    </button>
+                  </div>
                   <label class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                     <input type="checkbox" x-model="detailEditForm.saveOldAsAlias" class="h-3.5 w-3.5 rounded" />
                     Simpan nama lama sebagai alias pencarian
                   </label>
-                </div>
-                <div class="mt-1 flex flex-wrap gap-1.5 text-xs">
-                  <span class="rounded bg-slate-100 px-2 py-0.5 font-bold text-slate-700 dark:bg-[#11131a] dark:text-slate-300" x-text="selectedCustomerDetail.statusLoyalitas"></span>
-                  <span
-                    x-show="selectedCustomerDetail.sisaUtang > 0"
-                    class="rounded bg-rose-100 px-2 py-0.5 font-mono font-black text-rose-700 dark:bg-rose-950/70 dark:text-[#e57373]"
-                    x-text="'Sisa Utang: ' + formatRupiah(selectedCustomerDetail.sisaUtang)"
-                  ></span>
                 </div>
               </div>
               <button
@@ -4697,32 +4719,36 @@
 
             <!-- Nomor WA & Catatan Lokal -->
             <div class="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-[#2a2e3e] dark:bg-[#12141c]">
-              <div class="text-xs font-extrabold uppercase text-slate-500 dark:text-slate-400">Catatan &amp; Nomor WA</div>
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-xs font-extrabold uppercase text-slate-500 dark:text-slate-400">Catatan &amp; Nomor WA</div>
+                <button
+                  type="button"
+                  @click="saveCustomerMetaOnly()"
+                  class="min-h-[34px] rounded-xl bg-slate-800 px-3.5 text-xs font-black text-white hover:bg-slate-700 dark:bg-[#324a7d] dark:hover:bg-[#3c5691]"
+                >
+                  💾 Simpan
+                </button>
+              </div>
               <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <input
                   type="text"
                   x-model="detailEditForm.aliasNote"
+                  @keydown.enter.prevent="saveCustomerMetaOnly()"
                   placeholder="Ciri fisik / catatan lokal"
                   class="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
                 />
                 <input
                   type="tel"
                   x-model="detailEditForm.whatsapp"
+                  @keydown.enter.prevent="saveCustomerMetaOnly()"
                   placeholder="Nomor WA (opsional)"
                   class="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
                 />
               </div>
             </div>
 
-            <!-- Tombol Aksi Langsung -->
-            <div class="flex flex-wrap gap-2">
-              <button
-                type="button"
-                @click="saveCustomerDetailLocal()"
-                class="min-h-[48px] flex-1 rounded-2xl bg-blue-600 px-4 text-sm font-black text-white shadow hover:bg-blue-700 dark:bg-[#b8ccf8] dark:text-[#172554]"
-              >
-                💾 Update Pelanggan
-              </button>
+            <!-- Tombol Aksi Langsung (muncul hanya jika ada utang) -->
+            <div x-show="selectedCustomerDetail.sisaUtang > 0" class="flex flex-wrap gap-2">
               <button
                 type="button"
                 x-show="selectedCustomerDetail.sisaUtang > 0"
@@ -7956,6 +7982,81 @@
             </label>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- ==================== FLOATING ACTION BAR (CARI, REFRESH, ATAS/BAWAH) ==================== -->
+    <div
+      x-show="showFloatingActionBar"
+      x-cloak
+      class="fixed bottom-4 right-4 z-30 flex items-center gap-2"
+    >
+      <!-- Search Expandable Pill -->
+      <div
+        x-show="activeFloatingSearchScreen && floatingSearchExpanded"
+        x-transition
+        @click.outside="if (!floatingSearchQuery) floatingSearchExpanded = false"
+        class="relative flex items-center"
+      >
+        <input
+          type="text"
+          x-ref="floatingSearchInput"
+          x-model="floatingSearchQuery"
+          @keydown.escape.stop="floatingSearchExpanded = false"
+          :placeholder="floatingSearchPlaceholder"
+          class="h-11 w-56 rounded-full border-2 border-blue-500 bg-white pl-4 pr-9 text-xs font-bold text-slate-900 shadow-2xl focus:outline-none dark:border-[#93b4f6] dark:bg-[#181b26] dark:text-white sm:w-64"
+        />
+        <button
+          type="button"
+          @click="clearOrCloseFloatingSearch()"
+          aria-label="Hapus atau tutup pencarian"
+          class="absolute right-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-xs font-black text-slate-700 hover:bg-slate-200 dark:bg-[#252a3a] dark:text-slate-200"
+        >
+          ✕
+        </button>
+      </div>
+
+      <button
+        type="button"
+        x-show="activeFloatingSearchScreen && !floatingSearchExpanded"
+        @click="openFloatingSearch()"
+        title="Cari"
+        aria-label="Buka pencarian"
+        class="flex h-11 w-11 items-center justify-center rounded-full border border-slate-300 bg-white/95 text-base shadow-xl backdrop-blur transition hover:bg-blue-50 active:scale-95 dark:border-[#32374a] dark:bg-[#1d2230]/95 dark:text-white"
+      >
+        🔍
+      </button>
+
+      <button
+        type="button"
+        @click="syncWithSupabase({ fullPull: true, silent: false })"
+        :disabled="isSyncingMaster || !isOnline"
+        title="Refresh data dari Supabase"
+        aria-label="Refresh data"
+        class="flex h-11 w-11 items-center justify-center rounded-full border border-slate-300 bg-white/95 text-base shadow-xl backdrop-blur transition hover:bg-blue-50 active:scale-95 disabled:opacity-50 dark:border-[#32374a] dark:bg-[#1d2230]/95 dark:text-white"
+      >
+        <span :class="isSyncingMaster ? 'inline-block animate-spin' : ''">🔄</span>
+      </button>
+
+      <div class="flex flex-col gap-1.5">
+        <button
+          type="button"
+          @click="scrollPageTop()"
+          title="Ke paling atas"
+          aria-label="Scroll ke atas"
+          class="flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white/95 text-sm font-black text-slate-800 shadow-xl backdrop-blur transition hover:bg-slate-100 active:scale-95 dark:border-[#32374a] dark:bg-[#1d2230]/95 dark:text-white"
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          @click="scrollPageBottom()"
+          title="Ke paling bawah"
+          aria-label="Scroll ke bawah"
+          class="flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white/95 text-sm font-black text-slate-800 shadow-xl backdrop-blur transition hover:bg-slate-100 active:scale-95 dark:border-[#32374a] dark:bg-[#1d2230]/95 dark:text-white"
+        >
+          ↓
+        </button>
       </div>
     </div>
   </body>
