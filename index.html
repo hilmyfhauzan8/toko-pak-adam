@@ -4437,17 +4437,71 @@
                   <h3 class="text-lg font-black text-slate-900 dark:text-white" x-text="selectedCustomerDetail.nama"></h3>
                   <button
                     type="button"
-                    @click="showDetailRenameForm = !showDetailRenameForm; if (showDetailRenameForm) detailEditForm.nama = selectedCustomerDetail.nama"
+                    @click="showDetailRenameForm = !showDetailRenameForm; if (showDetailRenameForm) { showDetailMergeIntoForm = false; detailEditForm.nama = selectedCustomerDetail.nama; }"
                     class="rounded-lg border border-slate-300 bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-200 dark:border-[#32374a] dark:bg-[#212534] dark:text-slate-200"
                     title="Ubah nama pelanggan"
                   >
                     ✏️ Edit Nama
+                  </button>
+                  <button
+                    type="button"
+                    @click="showDetailMergeIntoForm = !showDetailMergeIntoForm; if (showDetailMergeIntoForm) { showDetailRenameForm = false; detailMergeTargetName = ''; showDetailMergeTargetSuggestions = true; }"
+                    class="rounded-lg border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-extrabold text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200"
+                    title="Jadikan nama ini sebagai alias dari pelanggan resmi lain"
+                  >
+                    🔀 Gabung ke...
                   </button>
                   <span
                     x-show="selectedCustomerDetail.thrRank !== null"
                     class="rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-black text-indigo-800 dark:bg-[#324a7d] dark:text-[#dbe7ff]"
                     x-text="'🏆 Top THR #' + selectedCustomerDetail.thrRank"
                   ></span>
+                </div>
+                <div x-show="showDetailMergeIntoForm" x-cloak class="mt-2 space-y-1.5 rounded-xl border border-amber-300 bg-amber-50/70 p-2.5 dark:border-amber-500/40 dark:bg-amber-950/25">
+                  <div class="text-[11px] font-bold text-amber-950 dark:text-amber-200">
+                    Jadikan <strong x-text="selectedCustomerDetail.nama"></strong> sebagai alias &amp; pindahkan semua riwayatnya ke:
+                  </div>
+                  <div class="flex gap-1.5">
+                    <div class="relative flex-1">
+                      <input
+                        type="text"
+                        x-model="detailMergeTargetName"
+                        @focus="showDetailMergeTargetSuggestions = true"
+                        @input="showDetailMergeTargetSuggestions = true"
+                        @keydown.escape.stop="showDetailMergeTargetSuggestions = false"
+                        @keydown.enter.prevent="mergeCurrentCustomerInto()"
+                        placeholder="Cari nama resmi tujuan (mis. Bang Asrul)"
+                        class="min-h-[38px] w-full rounded-lg border border-amber-300 bg-white px-3 text-xs font-bold text-slate-900 focus:border-amber-500 focus:outline-none dark:border-amber-500/50 dark:bg-[#11131a] dark:text-white"
+                      />
+                      <div
+                        x-show="showDetailMergeTargetSuggestions && detailMergeTargetSuggestions.length > 0"
+                        x-cloak
+                        @click.outside="showDetailMergeTargetSuggestions = false"
+                        class="absolute left-0 right-0 top-full z-30 mt-1 max-h-44 overflow-y-auto rounded-xl border border-amber-300 bg-white shadow-2xl dark:border-amber-500/40 dark:bg-[#1a1d2a]"
+                      >
+                        <template x-for="sug in detailMergeTargetSuggestions" :key="'dmtsug-' + sug.nama">
+                          <button
+                            type="button"
+                            @click="detailMergeTargetName = sug.nama; showDetailMergeTargetSuggestions = false"
+                            class="flex min-h-[38px] w-full items-center justify-between border-b border-slate-100 px-3 py-1.5 text-left text-xs font-extrabold text-slate-900 hover:bg-amber-50 dark:border-[#252938] dark:text-white dark:hover:bg-[#2a241b]"
+                          >
+                            <span x-text="sug.nama"></span>
+                            <span
+                              class="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-[#252a3a] dark:text-slate-300"
+                              x-text="sug.recordCount > 0 ? sug.recordCount + ' data' : 'Belum ada transaksi'"
+                            ></span>
+                          </button>
+                        </template>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      @click="mergeCurrentCustomerInto()"
+                      class="min-h-[38px] shrink-0 rounded-lg bg-amber-500 px-3 text-xs font-black text-slate-950 hover:bg-amber-400"
+                    >
+                      Gabung
+                    </button>
+                  </div>
                 </div>
                 <div x-show="showDetailRenameForm" x-cloak class="mt-2 space-y-1.5 rounded-xl border border-blue-200 bg-blue-50/60 p-2.5 dark:border-[#324a7d] dark:bg-[#161c2c]">
                   <input

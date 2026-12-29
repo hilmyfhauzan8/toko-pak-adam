@@ -333,6 +333,9 @@ function kasirApp() {
     },
     selectedCustomerDetailKey: "",
     showDetailRenameForm: false,
+    showDetailMergeIntoForm: false,
+    detailMergeTargetName: "",
+    showDetailMergeTargetSuggestions: false,
     detailEditForm: {
       nama: "",
       saveOldAsAlias: true,
@@ -3290,6 +3293,9 @@ function kasirApp() {
       if (!entry) return;
       this.selectedCustomerDetailKey = entry.id;
       this.showDetailRenameForm = false;
+      this.showDetailMergeIntoForm = false;
+      this.detailMergeTargetName = "";
+      this.showDetailMergeTargetSuggestions = false;
       this.showDetailAliasSuggestions = false;
       this.detailEditForm = {
         nama: entry.nama || "",
@@ -3350,6 +3356,31 @@ function kasirApp() {
         this.aliasForm.lama,
         this.aliasForm.resmi || ""
       );
+    },
+
+    get detailMergeTargetSuggestions() {
+      return this.buildAliasCandidateSuggestions(
+        this.detailMergeTargetName,
+        this.selectedCustomerDetail?.nama || ""
+      );
+    },
+
+    mergeCurrentCustomerInto(targetName) {
+      const cleanTarget = String(targetName || this.detailMergeTargetName || "").trim();
+      const entry = this.selectedCustomerDetail;
+      if (!entry || !cleanTarget) {
+        this.showToast("Pilih nama pelanggan resmi tujuan terlebih dahulu.", "warning");
+        return;
+      }
+      if (cleanTarget.toLowerCase() === String(entry.nama || "").trim().toLowerCase()) {
+        this.showToast("Pilih pelanggan lain sebagai tujuan penggabungan.", "warning");
+        return;
+      }
+      this.showDetailMergeTargetSuggestions = false;
+      this.showDetailMergeIntoForm = false;
+      this.detailEditForm.nama = cleanTarget;
+      this.detailEditForm.saveOldAsAlias = true;
+      this.saveCustomerDetailLocal();
     },
 
     get filteredAliasesList() {
@@ -3602,14 +3633,26 @@ function kasirApp() {
       };
 
       const saveMetaOnly = async (targetName, targetKey) => {
+        const existingTargetMeta = (this.localCustomers || []).find(
+          (lc) => lc && String(lc.id || "").toLowerCase() === targetKey
+        );
         const savedMeta = await upsertLocalCustomer({
           id: targetKey,
           nama: targetName,
-          ...metaFields
+          aliasNote:
+            this.detailEditForm.aliasNote || existingTargetMeta?.aliasNote || "",
+          whatsapp:
+            this.detailEditForm.whatsapp || existingTargetMeta?.whatsapp || "",
+          bonusGivenLocal: Boolean(
+            this.detailEditForm.bonusGivenLocal ||
+              existingTargetMeta?.bonusGivenLocal
+          )
         });
         await enqueueOutboxOp("customer_meta", savedMeta.id, "upsert", savedMeta);
         this.selectedCustomerDetailKey = savedMeta.id;
         this.showDetailRenameForm = false;
+        this.showDetailMergeIntoForm = false;
+        this.detailMergeTargetName = "";
         await this.loadAllFromDb();
         this.scheduleAutoSync();
       };
