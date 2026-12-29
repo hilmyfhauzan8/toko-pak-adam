@@ -24,6 +24,8 @@ import {
 } from "../src/lib/pricing.js";
 import {
   searchCustomerSuggestions,
+  buildAliasMatchSet,
+  matchesCustomerQueryWithAliases,
   aggregateCustomerDebts,
   buildManualDebtEntry,
   computeBonusProgress,
@@ -1734,5 +1736,19 @@ describe("Supabase Row Mappers & Pagination", () => {
     expect(pTelur.remaining_debt).toBe(32000);
     expect(pTelur.status_label).toBe("⚠️ Belum Lunas");
     expect(pTelur.notes).toBe("QRIS Rp5.000 + Tunai Rp15.000");
+  });
+
+  it("buildAliasMatchSet & matchesCustomerQueryWithAliases cocok dua arah dan lewat catatan", () => {
+    const aliases = [
+      { lama: "Rizal", resmi: "Bang Rizal", catatan: "Jupiter Merah" }
+    ];
+    const fromOld = buildAliasMatchSet("rizal", aliases);
+    const fromOfficial = buildAliasMatchSet("bang rizal", aliases);
+    const fromNote = buildAliasMatchSet("jupiter", aliases);
+
+    expect(matchesCustomerQueryWithAliases("Bang Rizal", "rizal", fromOld)).toBe(true);
+    expect(matchesCustomerQueryWithAliases("Rizal", "bang rizal", fromOfficial)).toBe(true);
+    expect(matchesCustomerQueryWithAliases("Bang Rizal", "jupiter", fromNote)).toBe(true);
+    expect(matchesCustomerQueryWithAliases("Dg. Lau", "rizal", fromOld)).toBe(false);
   });
 });

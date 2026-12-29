@@ -149,6 +149,8 @@ import {
 } from "./lib/setoran.js";
 import {
   searchCustomerSuggestions,
+  buildAliasMatchSet,
+  matchesCustomerQueryWithAliases,
   aggregateCustomerDebts,
   buildManualDebtEntry,
   findSimilarCustomers,
@@ -1636,7 +1638,12 @@ function kasirApp() {
       let list = this.mergedCustomerProfiles;
 
       if (q) {
-        list = list.filter((p) => p.searchBlob.includes(q));
+        const aliasMatched = buildAliasMatchSet(q, this.aliases);
+        list = list.filter(
+          (p) =>
+            p.searchBlob.includes(q) ||
+            matchesCustomerQueryWithAliases(p.nama, q, aliasMatched)
+        );
       }
 
       if (this.pelangganFilter === "bonus") {
@@ -2160,9 +2167,10 @@ function kasirApp() {
       const q = String(this.historySearch || "").trim().toLowerCase();
       if (!q) return byPay;
 
+      const aliasMatched = buildAliasMatchSet(q, this.aliases);
       return byPay.filter((t) => {
         return (
-          String(t.customer_name || "").toLowerCase().includes(q) ||
+          matchesCustomerQueryWithAliases(t.customer_name, q, aliasMatched) ||
           String(t.item_name || "").toLowerCase().includes(q) ||
           String(t.payment_method || "").toLowerCase().includes(q) ||
           String(t.status_label || "").toLowerCase().includes(q) ||
@@ -3425,18 +3433,31 @@ function kasirApp() {
       const matchingDebts = this.manualDebts.filter(
         (d) => String(d.customer_name || "").trim().toLowerCase() === oldKey
       );
+      const matchingOrders = (this.customerOrders || []).filter(
+        (o) => String(o?.customer_name || "").trim().toLowerCase() === oldKey
+      );
 
-      if (matchingTx.length === 0 && matchingDebts.length === 0) {
+      if (
+        matchingTx.length === 0 &&
+        matchingDebts.length === 0 &&
+        matchingOrders.length === 0
+      ) {
         this.showToast(
-          `Tidak ada riwayat transaksi atau utang manual atas nama "${alias.lama}".`,
+          `Tidak ada riwayat transaksi, utang manual, atau pesanan atas nama "${alias.lama}".`,
           "info"
         );
         return;
       }
 
+      const detailParts = [
+        matchingTx.length > 0 ? `${matchingTx.length} transaksi` : "",
+        matchingDebts.length > 0 ? `${matchingDebts.length} utang manual` : "",
+        matchingOrders.length > 0 ? `${matchingOrders.length} pesanan pre-order` : ""
+      ].filter(Boolean);
+
       this.openConfirmDialog({
         title: `Gabungkan Riwayat "${alias.lama}" → "${targetName}"?`,
-        message: `Ditemukan ${matchingTx.length} transaksi${matchingDebts.length > 0 ? ` dan ${matchingDebts.length} utang manual` : ""} atas nama "${alias.lama}". Semua akan diganti menjadi "${targetName}" dan masuk antrean Pending Upload.`,
+        message: `Ditemukan ${detailParts.join(", ")} atas nama "${alias.lama}". Semua akan diganti menjadi "${targetName}" dan masuk antrean Pending Upload.`,
         confirmLabel: "🔀 Ya, Gabungkan",
         danger: false,
         onConfirm: async () => {
@@ -3466,8 +3487,25 @@ function kasirApp() {
             }
             this.manualDebts = await getManualDebts();
           }
+          if (matchingOrders.length > 0) {
+            const updatedOrdersMap = new Map();
+            for (const ord of matchingOrders) {
+              const updOrd = {
+                ...ord,
+                customer_name: targetName,
+                updated_at: nowIso
+              };
+              await updateCustomerOrder(ord.id, updOrd);
+              await enqueueOutboxOp("customer_orders", ord.id, "upsert", updOrd);
+              updatedOrdersMap.set(ord.id, updOrd);
+            }
+            this.customerOrders = this.customerOrders.map(
+              (o) => updatedOrdersMap.get(o.id) || o
+            );
+            this.pendingOutboxCount = (await getSyncOutbox()).length;
+          }
           this.showToast(
-            `Berhasil menggabungkan ${matchingTx.length} transaksi${matchingDebts.length > 0 ? ` + ${matchingDebts.length} utang` : ""} ke "${targetName}". Tekan Upload ke Database untuk sinkron.`,
+            `Berhasil menggabungkan ${detailParts.join(" + ")} ke "${targetName}". Tekan Upload ke Database untuk sinkron.`,
             "success"
           );
         }
@@ -3708,7 +3746,11 @@ function kasirApp() {
     useManualDebtCustomer() {
       const q = String(this.debtSearchQuery || "").trim();
       if (!q) return;
-      this.selectedDebtCustomer = q;
+      const qLow = q.toLowerCase();
+      const aliasHit = (this.aliases || []).find(
+        (a) => String(a?.lama || "").trim().toLowerCase() === qLow
+      );
+      this.selectedDebtCustomer = aliasHit?.resmi || q;
       this.debtPayAmount = 0;
       this.debtPaymentMethod = "Tunai";
       this.debtPanelMode = "pay";

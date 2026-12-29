@@ -1,6 +1,50 @@
 import { generateUUID, normalizeDateString } from "./pricing.js";
 
 /**
+ * Bangun himpunan nama (lowercase) yang terhubung melalui Kamus Alias
+ * berdasarkan query pencarian (mencocokkan nama lama, nama resmi, & catatan).
+ */
+export function buildAliasMatchSet(query, aliases = []) {
+  const q = String(query || "").trim().toLowerCase();
+  const matched = new Set();
+  if (!q) return matched;
+
+  for (const a of aliases || []) {
+    const lama = String(a?.lama || "").trim().toLowerCase();
+    const resmi = String(a?.resmi || "").trim().toLowerCase();
+    const catatan = String(a?.catatan || "").trim().toLowerCase();
+    if (!lama && !resmi) continue;
+
+    if (
+      (lama && lama.includes(q)) ||
+      (resmi && resmi.includes(q)) ||
+      (catatan && catatan.includes(q))
+    ) {
+      if (lama) matched.add(lama);
+      if (resmi) matched.add(resmi);
+    }
+  }
+  return matched;
+}
+
+/**
+ * Cek apakah nama pelanggan cocok dengan query secara langsung atau via Kamus Alias.
+ */
+export function matchesCustomerQueryWithAliases(customerName, query, aliasMatchSet) {
+  const q = String(query || "").trim().toLowerCase();
+  if (!q) return true;
+  const lowerName = String(customerName || "").trim().toLowerCase();
+  if (!lowerName) return false;
+  if (lowerName.includes(q)) return true;
+  if (aliasMatchSet && aliasMatchSet.size > 0) {
+    for (const term of aliasMatchSet) {
+      if (lowerName.includes(term)) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Pencarian pelanggan cerdas berbasis Nama Resmi, Pelanggan Lokal, & Kamus Alias.
  */
 export function searchCustomerSuggestions(
@@ -224,24 +268,10 @@ export function aggregateCustomerDebts(
 
   const q = String(query || "").trim().toLowerCase();
   if (q) {
-    const aliasMatchedOfficials = new Set();
-    for (const a of aliases) {
-      const lama = String(a.lama || "").toLowerCase();
-      const resmi = String(a.resmi || "").toLowerCase();
-      if (lama.includes(q) || resmi.includes(q)) {
-        if (resmi) aliasMatchedOfficials.add(resmi);
-        if (lama) aliasMatchedOfficials.add(lama);
-      }
-    }
-
-    list = list.filter((entry) => {
-      const lowerName = entry.nama.toLowerCase();
-      if (lowerName.includes(q)) return true;
-      for (const term of aliasMatchedOfficials) {
-        if (lowerName.includes(term)) return true;
-      }
-      return false;
-    });
+    const aliasMatchedOfficials = buildAliasMatchSet(q, aliases);
+    list = list.filter((entry) =>
+      matchesCustomerQueryWithAliases(entry.nama, q, aliasMatchedOfficials)
+    );
   }
 
   if (sortBy === "terkecil") {
