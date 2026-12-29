@@ -47,6 +47,8 @@ import {
   mergeRemoteCustomerMeta,
   getAliases,
   replaceAliases,
+  upsertAlias,
+  deleteAliasByLama,
   getDebts,
   replaceDebts,
   getStocks,
@@ -228,6 +230,18 @@ function kasirApp() {
     showBackupModal: false,
     showNewCustomerModal: false,
     showCustomerDetailModal: false,
+    showAliasModal: false,
+    aliasSearchQuery: "",
+    aliasForm: {
+      lama: "",
+      resmi: "",
+      catatan: "",
+      editingLama: ""
+    },
+    detailAliasForm: {
+      lama: "",
+      catatan: ""
+    },
     showTxDetailModal: false,
     selectedTxDetail: null,
     showSettlePaymentModal: false,
@@ -3167,7 +3181,207 @@ function kasirApp() {
         whatsapp: entry.whatsapp || "",
         bonusGivenLocal: Boolean(entry.bonusGivenLocal)
       };
+      this.detailAliasForm = { lama: "", catatan: "" };
       this.showCustomerDetailModal = true;
+    },
+
+    get filteredAliasesList() {
+      const q = String(this.aliasSearchQuery || "").trim().toLowerCase();
+      const sorted = [...(this.aliases || [])].sort((a, b) =>
+        String(a.resmi || "").localeCompare(String(b.resmi || ""), "id") ||
+        String(a.lama || "").localeCompare(String(b.lama || ""), "id")
+      );
+      if (!q) return sorted;
+      return sorted.filter(
+        (a) =>
+          String(a.lama || "").toLowerCase().includes(q) ||
+          String(a.resmi || "").toLowerCase().includes(q) ||
+          String(a.catatan || "").toLowerCase().includes(q)
+      );
+    },
+
+    openAliasModal(defaultResmi = "") {
+      this.aliasSearchQuery = "";
+      this.aliasForm = {
+        lama: "",
+        resmi: String(defaultResmi || "").trim(),
+        catatan: "",
+        editingLama: ""
+      };
+      this.showAliasModal = true;
+    },
+
+    editAliasEntry(alias) {
+      if (!alias) return;
+      this.aliasForm = {
+        lama: String(alias.lama || "").trim(),
+        resmi: String(alias.resmi || "").trim(),
+        catatan: String(alias.catatan || "").trim(),
+        editingLama: String(alias.lama || "").trim()
+      };
+    },
+
+    resetAliasForm() {
+      this.aliasForm = {
+        lama: "",
+        resmi: "",
+        catatan: "",
+        editingLama: ""
+      };
+    },
+
+    async saveAliasCore({ lama, resmi, catatan = "", editingLama = "" }) {
+      const cleanLama = String(lama || "").trim();
+      const cleanResmi = String(resmi || "").trim();
+      const cleanCat = String(catatan || "").trim();
+      const oldLama = String(editingLama || "").trim();
+
+      if (!cleanLama || !cleanResmi) {
+        throw new Error("Nama alias dan nama resmi pelanggan wajib diisi.");
+      }
+      if (cleanLama.toLowerCase() === cleanResmi.toLowerCase()) {
+        throw new Error("Nama alias tidak boleh sama persis dengan nama resmi.");
+      }
+
+      const existing = (this.aliases || []).find(
+        (a) => String(a.lama || "").trim().toLowerCase() === cleanLama.toLowerCase()
+      );
+      if (
+        existing &&
+        existing.resmi.toLowerCase() !== cleanResmi.toLowerCase() &&
+        oldLama.toLowerCase() !== cleanLama.toLowerCase()
+      ) {
+        throw new Error(
+          `Alias "${cleanLama}" sudah dipakai oleh "${existing.resmi}". Hapus atau edit dulu alias tersebut.`
+        );
+      }
+
+      if (oldLama && oldLama.toLowerCase() !== cleanLama.toLowerCase()) {
+        await deleteAliasByLama(oldLama);
+        await enqueueOutboxOp("customer_aliases", oldLama, "delete");
+      }
+
+      const saved = await upsertAlias({
+        lama: cleanLama,
+        resmi: cleanResmi,
+        catatan: cleanCat
+      });
+      await enqueueOutboxOp("customer_aliases", cleanLama, "upsert", saved);
+      this.aliases = await getAliases();
+      this.pendingOutboxCount = (await getSyncOutbox()).length;
+      return saved;
+    },
+
+    async saveAliasFromModal() {
+      try {
+        const saved = await this.saveAliasCore(this.aliasForm);
+        this.resetAliasForm();
+        this.showToast(
+          `Alias "${saved.lama}" → "${saved.resmi}" disimpan. Tekan Upload ke Database untuk sinkron.`,
+          "success"
+        );
+      } catch (err) {
+        this.showToast(err?.message || "Gagal menyimpan alias.", "warning");
+      }
+    },
+
+    async addAliasFromDetail() {
+      const entry = this.selectedCustomerDetail;
+      if (!entry) return;
+      try {
+        const saved = await this.saveAliasCore({
+          lama: this.detailAliasForm.lama,
+          resmi: entry.nama,
+          catatan: this.detailAliasForm.catatan
+        });
+        this.detailAliasForm = { lama: "", catatan: "" };
+        this.showToast(
+          `Alias "${saved.lama}" ditambahkan untuk "${saved.resmi}".`,
+          "success"
+        );
+      } catch (err) {
+        this.showToast(err?.message || "Gagal menambah alias.", "warning");
+      }
+    },
+
+    removeAliasEntry(alias) {
+      if (!alias?.lama) return;
+      this.openConfirmDialog({
+        title: "Hapus Alias Pelanggan?",
+        message: `Hapus alias "${alias.lama}" → "${alias.resmi}"? (Riwayat transaksi tidak akan terhapus.)`,
+        confirmLabel: "Ya, Hapus",
+        danger: true,
+        onConfirm: async () => {
+          await deleteAliasByLama(alias.lama);
+          await enqueueOutboxOp("customer_aliases", alias.lama, "delete");
+          this.aliases = await getAliases();
+          this.pendingOutboxCount = (await getSyncOutbox()).length;
+          if (this.aliasForm.editingLama === alias.lama) {
+            this.resetAliasForm();
+          }
+          this.showToast(`Alias "${alias.lama}" dihapus.`, "info");
+        }
+      });
+    },
+
+    mergeAliasHistory(alias) {
+      if (!alias?.lama || !alias?.resmi) return;
+      const oldKey = String(alias.lama).trim().toLowerCase();
+      const targetName = String(alias.resmi).trim();
+
+      const matchingTx = this.allTransactions.filter(
+        (t) => String(t.customer_name || "").trim().toLowerCase() === oldKey
+      );
+      const matchingDebts = this.manualDebts.filter(
+        (d) => String(d.customer_name || "").trim().toLowerCase() === oldKey
+      );
+
+      if (matchingTx.length === 0 && matchingDebts.length === 0) {
+        this.showToast(
+          `Tidak ada riwayat transaksi atau utang manual atas nama "${alias.lama}".`,
+          "info"
+        );
+        return;
+      }
+
+      this.openConfirmDialog({
+        title: `Gabungkan Riwayat "${alias.lama}" → "${targetName}"?`,
+        message: `Ditemukan ${matchingTx.length} transaksi${matchingDebts.length > 0 ? ` dan ${matchingDebts.length} utang manual` : ""} atas nama "${alias.lama}". Semua akan diganti menjadi "${targetName}" dan masuk antrean Pending Upload.`,
+        confirmLabel: "🔀 Ya, Gabungkan",
+        danger: false,
+        onConfirm: async () => {
+          const nowIso = new Date().toISOString();
+          if (matchingTx.length > 0) {
+            const updatedTxList = matchingTx.map((t) => ({
+              ...t,
+              customer_name: targetName,
+              sync_status: "pending",
+              updated_at: nowIso
+            }));
+            await bulkUpdateTransactions(updatedTxList);
+            const mapUpd = new Map(updatedTxList.map((t) => [t.client_tx_id, t]));
+            this.allTransactions = this.allTransactions.map(
+              (t) => mapUpd.get(t.client_tx_id) || t
+            );
+          }
+          if (matchingDebts.length > 0) {
+            for (const md of matchingDebts) {
+              const updMd = {
+                ...md,
+                customer_name: targetName,
+                sync_status: "pending",
+                updated_at: nowIso
+              };
+              await addManualDebt(updMd);
+            }
+            this.manualDebts = await getManualDebts();
+          }
+          this.showToast(
+            `Berhasil menggabungkan ${matchingTx.length} transaksi${matchingDebts.length > 0 ? ` + ${matchingDebts.length} utang` : ""} ke "${targetName}". Tekan Upload ke Database untuk sinkron.`,
+            "success"
+          );
+        }
+      });
     },
 
     async saveCustomerDetailLocal() {

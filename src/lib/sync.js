@@ -209,6 +209,14 @@ export async function pushPendingToSupabase(
       else if (opItem.table === "allocation_posts") row = allocationPostToRow(row);
       else if (opItem.table === "customer_meta") row = customerMetaToRow(row);
       else if (opItem.table === "daily_openings") row = dailyOpeningToRow(row);
+      else if (opItem.table === "customer_aliases") {
+        row = {
+          lama: String(row.lama || "").trim(),
+          resmi: String(row.resmi || "").trim(),
+          catatan: String(row.catatan || "").trim(),
+          updated_at: new Date().toISOString()
+        };
+      }
       const { error } = await client
         .from(opItem.table)
         .upsert(row, { onConflict: pkCol });

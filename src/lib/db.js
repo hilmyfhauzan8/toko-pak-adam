@@ -507,6 +507,38 @@ export async function replaceAliases(aliases) {
   });
 }
 
+export async function upsertAlias(alias) {
+  const lama = String(alias?.lama || "").trim();
+  const resmi = String(alias?.resmi || "").trim();
+  const catatan = String(alias?.catatan || "").trim();
+  if (!lama || !resmi) {
+    throw new Error("Nama alias dan nama resmi pelanggan wajib diisi.");
+  }
+  await db.transaction("rw", db.aliases, async () => {
+    const matches = await db.aliases
+      .filter((a) => String(a.lama || "").trim().toLowerCase() === lama.toLowerCase())
+      .toArray();
+    for (const m of matches) {
+      await db.aliases.delete(m.id);
+    }
+    await db.aliases.add({ lama, resmi, catatan });
+  });
+  return { lama, resmi, catatan };
+}
+
+export async function deleteAliasByLama(lama) {
+  const target = String(lama || "").trim().toLowerCase();
+  if (!target) return;
+  await db.transaction("rw", db.aliases, async () => {
+    const matches = await db.aliases
+      .filter((a) => String(a.lama || "").trim().toLowerCase() === target)
+      .toArray();
+    for (const m of matches) {
+      await db.aliases.delete(m.id);
+    }
+  });
+}
+
 export async function getDebts() {
   return db.debts.toArray();
 }
