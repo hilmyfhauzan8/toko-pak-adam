@@ -168,6 +168,47 @@ import {
 
 const DUAL_SKU_CODES = ["Telur (P)", "Tahu (G)"];
 
+function fastCmpAsc(a, b) {
+  const sa = String(a || "");
+  const sb = String(b || "");
+  return sa < sb ? -1 : sa > sb ? 1 : 0;
+}
+
+function fastCmpDesc(a, b) {
+  const sa = String(a || "");
+  const sb = String(b || "");
+  return sa > sb ? -1 : sa < sb ? 1 : 0;
+}
+
+function unwrapRaw(val) {
+  return Alpine.raw ? Alpine.raw(val) : val;
+}
+
+// Cache non-reaktif di luar Proxy Alpine agar 8.000+ transaksi tidak di-loop berulang
+const _perfCache = {
+  pendingTx: { txRef: null, result: [] },
+  pendingTxChrono: { txRef: null, result: [] },
+  syncedTx: { txRef: null, result: [] },
+  aliasCounts: { txRef: null, mdRef: null, ordRef: null, result: new Map() },
+  mergedProfiles: {
+    cpRef: null,
+    debtsRef: null,
+    lcRef: null,
+    alRef: null,
+    thrRef: null,
+    txRef: null,
+    date: "",
+    result: []
+  },
+  filteredHistory: {
+    key: "",
+    txRef: null,
+    alRef: null,
+    result: []
+  },
+  dailySummary: { txRef: null, date: "", result: null }
+};
+
 function kasirApp() {
   return {
     // Status sistem & jaringan
@@ -352,6 +393,8 @@ function kasirApp() {
     historyTypeFilter: "all", // "all" | "telur" | "tahu" | "pelunasan" | "bonus"
     historyPayFilter: "all", // "all" | "debt" | "tunai" | "transfer" | "qris"
     historySearch: "",
+    historySortOrder: "newest", // "newest" | "oldest"
+    historyVisibleLimit: 50,
     showSoldTelurDetail: false,
     showSoldTahuDetail: false,
     showTxCountDetail: false,
@@ -1634,16 +1677,44 @@ function kasirApp() {
     },
 
     get mergedCustomerProfiles() {
-      return buildMergedCustomerProfiles({
-        customerProfiles: this.customerProfiles,
-        syncedDebts: this.debts,
-        localCustomers: this.localCustomers,
-        aliases: this.aliases,
-        topThr: this.topThr,
+      const cpRaw = unwrapRaw(this.customerProfiles);
+      const debtsRaw = unwrapRaw(this.debts);
+      const lcRaw = unwrapRaw(this.localCustomers);
+      const alRaw = unwrapRaw(this.aliases);
+      const thrRaw = unwrapRaw(this.topThr);
+      const txRaw = unwrapRaw(this.allTransactions);
+      const refDate = this.stickyDate || getTodayDateString();
+      const c = _perfCache.mergedProfiles;
+      if (
+        c.cpRef === cpRaw &&
+        c.debtsRef === debtsRaw &&
+        c.lcRef === lcRaw &&
+        c.alRef === alRaw &&
+        c.thrRef === thrRaw &&
+        c.txRef === txRaw &&
+        c.date === refDate
+      ) {
+        return c.result;
+      }
+      const res = buildMergedCustomerProfiles({
+        customerProfiles: cpRaw,
+        syncedDebts: debtsRaw,
+        localCustomers: lcRaw,
+        aliases: alRaw,
+        topThr: thrRaw,
         pendingTransactions: this.pendingTransactionsChronological,
-        allTransactions: this.allTransactions,
-        referenceDateStr: this.stickyDate || getTodayDateString()
+        allTransactions: txRaw,
+        referenceDateStr: refDate
       });
+      c.cpRef = cpRaw;
+      c.debtsRef = debtsRaw;
+      c.lcRef = lcRaw;
+      c.alRef = alRaw;
+      c.thrRef = thrRaw;
+      c.txRef = txRaw;
+      c.date = refDate;
+      c.result = res;
+      return res;
     },
 
     get filteredCustomerProfiles() {
@@ -1709,21 +1780,29 @@ function kasirApp() {
       );
     },
 
-    // --- Computed Getters: Riwayat & Hutang ---
+    // --- Computed Getters: Riwayat & Hutang (Di-cache + tanpa Proxy loop) ---
     get pendingTransactions() {
-      return this.allTransactions
+      const rawTx = unwrapRaw(this.allTransactions);
+      if (_perfCache.pendingTx.txRef === rawTx) {
+        return _perfCache.pendingTx.result;
+      }
+      const res = rawTx
         .filter((t) => t.sync_status === "pending")
-        .sort((a, b) =>
-          String(b.created_at || "").localeCompare(String(a.created_at || ""))
-        );
+        .sort((a, b) => fastCmpDesc(a.created_at, b.created_at));
+      _perfCache.pendingTx = { txRef: rawTx, result: res };
+      return res;
     },
 
     get pendingTransactionsChronological() {
-      return this.allTransactions
+      const rawTx = unwrapRaw(this.allTransactions);
+      if (_perfCache.pendingTxChrono.txRef === rawTx) {
+        return _perfCache.pendingTxChrono.result;
+      }
+      const res = rawTx
         .filter((t) => t.sync_status === "pending")
-        .sort((a, b) =>
-          String(a.created_at || "").localeCompare(String(b.created_at || ""))
-        );
+        .sort((a, b) => fastCmpAsc(a.created_at, b.created_at));
+      _perfCache.pendingTxChrono = { txRef: rawTx, result: res };
+      return res;
     },
 
     get pendingPaymentTransactions() {
@@ -2129,20 +2208,36 @@ function kasirApp() {
     },
 
     get syncedTransactions() {
-      return this.allTransactions
+      const rawTx = unwrapRaw(this.allTransactions);
+      if (_perfCache.syncedTx.txRef === rawTx) {
+        return _perfCache.syncedTx.result;
+      }
+      const res = rawTx
         .filter((t) => t.sync_status === "synced")
         .sort((a, b) => {
-          const dateCmp = String(b?.tx_date || "").localeCompare(String(a?.tx_date || ""));
+          const dateCmp = fastCmpDesc(a?.tx_date, b?.tx_date);
           if (dateCmp !== 0) return dateCmp;
-          const timeCmp = String(b?.synced_at || b?.created_at || "").localeCompare(
-            String(a?.synced_at || a?.created_at || "")
+          const timeCmp = fastCmpDesc(
+            a?.synced_at || a?.created_at,
+            b?.synced_at || b?.created_at
           );
           if (timeCmp !== 0) return timeCmp;
-          return String(b?.client_tx_id || "").localeCompare(String(a?.client_tx_id || ""));
+          return fastCmpDesc(a?.client_tx_id, b?.client_tx_id);
         });
+      _perfCache.syncedTx = { txRef: rawTx, result: res };
+      return res;
     },
 
     get filteredHistoryList() {
+      const rawTx = unwrapRaw(this.allTransactions);
+      const rawAl = unwrapRaw(this.aliases);
+      const q = String(this.historySearch || "").trim().toLowerCase();
+      const cacheKey = `${this.historyTab}|${this.historyFilter}|${this.historyStatusFilter}|${this.historyTypeFilter}|${this.historyPayFilter}|${this.historySortOrder}|${this.stickyDate}|${q}`;
+      const c = _perfCache.filteredHistory;
+      if (c.key === cacheKey && c.txRef === rawTx && c.alRef === rawAl) {
+        return c.result;
+      }
+
       const base =
         this.historyTab === "pending"
           ? this.pendingTransactions
@@ -2159,53 +2254,89 @@ function kasirApp() {
           ? byDate.filter((t) => t.payment_status === "pending_payment")
           : byDate;
 
-      const byType = byStatus.filter((t) => {
-        if (this.historyTypeFilter === "all") return true;
-        if (this.historyTypeFilter === "telur") {
-          return t.category === "Penjualan" && isEggItemName(t.item_name);
-        }
-        if (this.historyTypeFilter === "tahu") {
-          return t.category === "Penjualan" && isTahuItemName(t.item_name);
-        }
-        if (this.historyTypeFilter === "pelunasan") {
-          return t.category === "Pelunasan Utang";
-        }
-        if (this.historyTypeFilter === "bonus") {
-          return t.category === "Bonus";
-        }
-        return true;
-      });
+      const byType =
+        this.historyTypeFilter === "all"
+          ? byStatus
+          : byStatus.filter((t) => {
+              if (this.historyTypeFilter === "telur") {
+                return t.category === "Penjualan" && isEggItemName(t.item_name);
+              }
+              if (this.historyTypeFilter === "tahu") {
+                return t.category === "Penjualan" && isTahuItemName(t.item_name);
+              }
+              if (this.historyTypeFilter === "pelunasan") {
+                return t.category === "Pelunasan Utang";
+              }
+              if (this.historyTypeFilter === "bonus") {
+                return t.category === "Bonus";
+              }
+              return true;
+            });
 
-      const byPay = byType.filter((t) => {
-        if (this.historyPayFilter === "all") return true;
-        if (this.historyPayFilter === "debt") {
-          return Number(t.remaining_debt) > 0;
-        }
-        return (
-          String(t.payment_method || "Tunai").toLowerCase() ===
-          this.historyPayFilter
-        );
-      });
+      const byPay =
+        this.historyPayFilter === "all"
+          ? byType
+          : byType.filter((t) => {
+              if (this.historyPayFilter === "debt") {
+                return Number(t.remaining_debt) > 0;
+              }
+              return (
+                String(t.payment_method || "Tunai").toLowerCase() ===
+                this.historyPayFilter
+              );
+            });
 
-      const q = String(this.historySearch || "").trim().toLowerCase();
-      if (!q) return byPay;
+      let filtered = byPay;
+      if (q) {
+        const aliasMatched = buildAliasMatchSet(q, rawAl);
+        filtered = byPay.filter((t) => {
+          return (
+            matchesCustomerQueryWithAliases(t.customer_name, q, aliasMatched) ||
+            String(t.item_name || "").toLowerCase().includes(q) ||
+            String(t.payment_method || "").toLowerCase().includes(q) ||
+            String(t.status_label || "").toLowerCase().includes(q) ||
+            String(t.tx_date || "").toLowerCase().includes(q)
+          );
+        });
+      }
 
-      const aliasMatched = buildAliasMatchSet(q, this.aliases);
-      return byPay.filter((t) => {
-        return (
-          matchesCustomerQueryWithAliases(t.customer_name, q, aliasMatched) ||
-          String(t.item_name || "").toLowerCase().includes(q) ||
-          String(t.payment_method || "").toLowerCase().includes(q) ||
-          String(t.status_label || "").toLowerCase().includes(q) ||
-          String(t.tx_date || "").toLowerCase().includes(q)
-        );
-      });
+      const finalRes =
+        this.historySortOrder === "oldest"
+          ? filtered.slice().reverse()
+          : filtered;
+
+      c.key = cacheKey;
+      c.txRef = rawTx;
+      c.alRef = rawAl;
+      c.result = finalRes;
+      return finalRes;
+    },
+
+    get paginatedHistoryList() {
+      return this.filteredHistoryList.slice(0, this.historyVisibleLimit);
+    },
+
+    get remainingHistoryCount() {
+      return Math.max(0, this.filteredHistoryList.length - this.historyVisibleLimit);
+    },
+
+    showMoreHistory() {
+      this.historyVisibleLimit += 50;
+      this.refreshSwiperHeight(40);
+    },
+
+    resetHistoryLimit() {
+      this.historyVisibleLimit = 50;
     },
 
     get dailySummary() {
-      const todayRows = this.allTransactions.filter(
-        (t) => t.tx_date === this.stickyDate
-      );
+      const rawTx = unwrapRaw(this.allTransactions);
+      const dateStr = this.stickyDate;
+      const c = _perfCache.dailySummary;
+      if (c.txRef === rawTx && c.date === dateStr && c.result) {
+        return c.result;
+      }
+      const todayRows = rawTx.filter((t) => t.tx_date === dateStr);
       let omzet = 0;
       let uangMasuk = 0;
       let utangBaru = 0;
@@ -2236,7 +2367,7 @@ function kasirApp() {
         uangMasuk += Number(tx.paid_amount) || 0;
       }
 
-      return {
+      const summaryRes = {
         count: todayRows.length,
         telurTxCount,
         tahuTxCount,
@@ -2248,6 +2379,10 @@ function kasirApp() {
         pendingPaymentCount,
         pendingPaymentTotal
       };
+      c.txRef = rawTx;
+      c.date = dateStr;
+      c.result = summaryRes;
+      return summaryRes;
     },
 
     get manualDebtCustomerSuggestions() {
@@ -3380,15 +3515,26 @@ function kasirApp() {
     },
 
     get aliasMergeableCountsMap() {
+      const txRaw = unwrapRaw(this.allTransactions) || [];
+      const mdRaw = unwrapRaw(this.manualDebts) || [];
+      const ordRaw = unwrapRaw(this.customerOrders) || [];
+      const c = _perfCache.aliasCounts;
+      if (c.txRef === txRaw && c.mdRef === mdRaw && c.ordRef === ordRaw) {
+        return c.result;
+      }
       const map = new Map();
       const bump = (name) => {
         const key = String(name || "").trim().toLowerCase();
         if (!key) return;
         map.set(key, (map.get(key) || 0) + 1);
       };
-      for (const t of this.allTransactions || []) bump(t?.customer_name);
-      for (const d of this.manualDebts || []) bump(d?.customer_name);
-      for (const o of this.customerOrders || []) bump(o?.customer_name);
+      for (const t of txRaw) bump(t?.customer_name);
+      for (const d of mdRaw) bump(d?.customer_name);
+      for (const o of ordRaw) bump(o?.customer_name);
+      c.txRef = txRaw;
+      c.mdRef = mdRaw;
+      c.ordRef = ordRaw;
+      c.result = map;
       return map;
     },
 
