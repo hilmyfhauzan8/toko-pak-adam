@@ -85,32 +85,77 @@ export function searchCustomerSuggestions(
     }
   }
 
-  // 2. Cek pelanggan lokal (termasuk catatan ciri lokal)
+  // 2. Cek metadata pelanggan (termasuk catatan ciri)
+  const localMetaMap = new Map();
   for (const lc of localCustomers) {
     const clean = String(lc?.nama || "").trim();
     if (!clean) continue;
     const key = clean.toLowerCase();
+    if (!localMetaMap.has(key)) localMetaMap.set(key, lc);
+    if (!q) continue; // Saat query kosong, gabung & urutkan alfabetis bersama daftar resmi
     if (seen.has(key)) continue;
     const note = String(lc.aliasNote || "").trim();
-    if (!q || key.includes(q) || note.toLowerCase().includes(q)) {
+    if (key.includes(q) || note.toLowerCase().includes(q)) {
       seen.add(key);
       results.push({
         name: clean,
-        aliasHint: note ? `Ciri: ${note}` : "Pelanggan Lokal",
+        aliasHint: note ? `Ciri: ${note}` : "",
         note: lc.whatsapp || "",
-        source: "local"
+        source: "customer"
       });
     }
   }
 
-  // 3. Cek daftar Nama Resmi dari Monitoring_Loyalitas
+  // 3. Cek daftar Nama Resmi (+ semua nama saat query kosong, diurutkan alfabetis tanpa memprioritaskan metadata)
+  if (!q) {
+    const allNames = [];
+    for (const lc of localCustomers) {
+      const clean = String(lc?.nama || "").trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const note = String(lc.aliasNote || "").trim();
+      allNames.push({
+        name: clean,
+        aliasHint: note ? `Ciri: ${note}` : "",
+        note: lc.whatsapp || "",
+        source: "customer"
+      });
+    }
+    for (const name of customers) {
+      const clean = String(name || "").trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const relatedAlias = aliases.find(
+        (a) => String(a.resmi || "").trim().toLowerCase() === key
+      );
+      const meta = localMetaMap.get(key);
+      const note = String(meta?.aliasNote || "").trim();
+      allNames.push({
+        name: clean,
+        aliasHint: relatedAlias
+          ? `Alias: ${relatedAlias.lama}`
+          : note
+            ? `Ciri: ${note}`
+            : "",
+        note: relatedAlias?.catatan || meta?.whatsapp || "",
+        source: "customer"
+      });
+    }
+    allNames.sort((a, b) => a.name.localeCompare(b.name, "id"));
+    return allNames.slice(0, limit);
+  }
+
   for (const name of customers) {
     const clean = String(name || "").trim();
     if (!clean) continue;
     const key = clean.toLowerCase();
     if (seen.has(key)) continue;
 
-    if (!q || key.includes(q)) {
+    if (key.includes(q)) {
       seen.add(key);
       const relatedAlias = aliases.find(
         (a) => String(a.resmi || "").trim().toLowerCase() === key

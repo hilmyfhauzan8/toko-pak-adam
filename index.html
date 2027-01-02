@@ -4712,11 +4712,19 @@
                   </button>
                   <button
                     type="button"
-                    @click="showDetailMergeIntoForm = !showDetailMergeIntoForm; if (showDetailMergeIntoForm) { showDetailRenameForm = false; detailMergeTargetName = ''; showDetailMergeTargetSuggestions = true; }"
+                    @click="showDetailMergeIntoForm = !showDetailMergeIntoForm; if (showDetailMergeIntoForm) { showDetailRenameForm = false; detailMergeTargetName = ''; showDetailMergeTargetSuggestions = true; $nextTick(() => { $refs.detailMergeTargetInput?.focus(); }); }"
                     class="rounded-lg border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-extrabold text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200"
                     title="Jadikan nama ini sebagai alias dari pelanggan resmi lain"
                   >
                     🔀 Gabung ke...
+                  </button>
+                  <button
+                    type="button"
+                    @click="deleteCustomerNameToGeneral()"
+                    class="rounded-lg border border-rose-300 bg-rose-50 px-2 py-0.5 text-[11px] font-extrabold text-rose-700 hover:bg-rose-100 dark:border-rose-700/60 dark:bg-rose-950/40 dark:text-rose-300"
+                    title="Hapus nama pelanggan (transaksi diubah jadi Pelanggan Umum)"
+                  >
+                    🗑️ Hapus Nama
                   </button>
                 </div>
                 <div x-show="showDetailMergeIntoForm" x-cloak class="mt-2 space-y-1.5 rounded-xl border border-amber-300 bg-amber-50/70 p-2.5 dark:border-amber-500/40 dark:bg-amber-950/25">
@@ -4727,6 +4735,7 @@
                     <div class="relative flex-1">
                       <input
                         type="text"
+                        x-ref="detailMergeTargetInput"
                         x-model="detailMergeTargetName"
                         @focus="showDetailMergeTargetSuggestions = true"
                         @input="showDetailMergeTargetSuggestions = true"
@@ -5300,10 +5309,10 @@
         </div>
 
         <div class="space-y-3">
-          <!-- 1. Nama Pos -->
+          <!-- Nama Pos -->
           <div>
             <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-              1. Nama Pos <span class="text-rose-600">*</span>
+              Nama Pos <span class="text-rose-600">*</span>
             </label>
             <input
               type="text"
@@ -5337,10 +5346,10 @@
             </div>
           </div>
 
-          <!-- 2. Target Total (khusus Target Harian) -->
+          <!-- Target Total (khusus Target Harian) -->
           <div x-show="allocationForm.type === 'daily_target'">
             <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-              2. Target Total (Rp)
+              Target Total (Rp)
             </label>
             <input
               type="number"
@@ -5354,11 +5363,11 @@
             />
           </div>
 
-          <!-- 3. Rentang Tanggal (Mulai Berlaku - Deadline) -->
+          <!-- Rentang Tanggal (Mulai Berlaku - Deadline) -->
           <div class="grid grid-cols-2 gap-2.5">
             <div>
               <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-                3. Mulai Berlaku
+                Mulai Berlaku
               </label>
               <input
                 type="date"
@@ -5380,10 +5389,10 @@
             </div>
           </div>
 
-          <!-- 4. Target Harian (Otomatis dari 2 & 3, tetap bisa diedit manual) -->
+          <!-- Target Harian (Otomatis dari Target Total & Tanggal, tetap bisa diedit manual) -->
           <div>
             <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-              <span x-text="allocationForm.type === 'daily_target' ? '4. Target Harian (Rp / hari)' : '4. Porsi (%)'"></span>
+              <span x-text="allocationForm.type === 'daily_target' ? 'Target Harian (Rp / hari)' : 'Porsi (%)'"></span>
             </label>
             <input
               type="number"
@@ -5404,10 +5413,10 @@
             ></div>
           </div>
 
-          <!-- 5. Catatan Rincian -->
+          <!-- Catatan Rincian -->
           <div>
             <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-              5. Catatan Rincian (Opsional)
+              Catatan Rincian (Opsional)
             </label>
             <input
               type="text"

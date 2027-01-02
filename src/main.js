@@ -3628,7 +3628,109 @@ function kasirApp() {
       this.showDetailMergeIntoForm = false;
       this.detailEditForm.nama = cleanTarget;
       this.detailEditForm.saveOldAsAlias = true;
-      this.saveCustomerDetailLocal();
+      this.saveCustomerDetailLocal({ isMergeInto: true });
+    },
+
+    deleteCustomerNameToGeneral() {
+      const entry = this.selectedCustomerDetail;
+      if (!entry || !entry.nama) return;
+      const oldName = String(entry.nama || "").trim();
+      const oldKey = oldName.toLowerCase();
+      const rawTx = unwrapRaw(this.allTransactions) || [];
+      const matchingTx = rawTx.filter(
+        (t) => String(t?.customer_name || "").trim().toLowerCase() === oldKey
+      );
+      const matchingOrders = (unwrapRaw(this.customerOrders) || []).filter(
+        (o) => String(o?.customer_name || "").trim().toLowerCase() === oldKey
+      );
+      const matchingDebts = (unwrapRaw(this.manualDebts) || []).filter(
+        (d) => String(d?.customer_name || "").trim().toLowerCase() === oldKey
+      );
+      const hasDebtWarning =
+        (Number(entry.sisaUtang) || 0) > 0 || matchingDebts.length > 0;
+
+      this.openConfirmDialog({
+        title: `Hapus Nama Pelanggan "${oldName}"?`,
+        message:
+          `Semua ${matchingTx.length} transaksi` +
+          (matchingOrders.length > 0 ? ` dan ${matchingOrders.length} pesanan` : "") +
+          ` tetap tersimpan aman, hanya namanya yang diubah menjadi Pelanggan Umum (-).` +
+          (hasDebtWarning
+            ? `\n\n⚠️ Perhatian: pelanggan ini tercatat memiliki sisa utang ${formatRupiah(entry.sisaUtang || 0)}. Pastikan utangnya sudah beres sebelum menghapus namanya.`
+            : ""),
+        confirmLabel: "🗑️ Ya, Hapus Nama",
+        danger: true,
+        onConfirm: () => {
+          this.showCustomerDetailModal = false;
+          this.showDetailRenameForm = false;
+          this.showDetailMergeIntoForm = false;
+          this.showToast(
+            `Menghapus nama "${oldName}" (diubah ke Pelanggan Umum)...`,
+            "info"
+          );
+
+          setTimeout(() => {
+            const nowIso = new Date().toISOString();
+            const updatedTxList = matchingTx.map((t) => ({
+              ...t,
+              customer_name: "-",
+              sync_status: "pending",
+              updated_at: nowIso
+            }));
+            const updatedOrdersList = matchingOrders.map((ord) => ({
+              ...ord,
+              customer_name: "-",
+              updated_at: nowIso
+            }));
+
+            if (updatedTxList.length > 0) {
+              const mapUpd = new Map(updatedTxList.map((t) => [t.client_tx_id, t]));
+              this.allTransactions = this.allTransactions.map(
+                (t) => mapUpd.get(t.client_tx_id) || t
+              );
+            }
+            if (updatedOrdersList.length > 0) {
+              const mapOrd = new Map(updatedOrdersList.map((o) => [o.id, o]));
+              this.customerOrders = this.customerOrders.map(
+                (o) => mapOrd.get(o.id) || o
+              );
+            }
+            this.localCustomers = this.localCustomers.filter(
+              (c) => String(c?.id || "").toLowerCase() !== oldKey
+            );
+            this.aliases = this.aliases.filter(
+              (a) =>
+                String(a?.lama || "").trim().toLowerCase() !== oldKey &&
+                String(a?.resmi || "").trim().toLowerCase() !== oldKey
+            );
+            this.pendingOutboxCount += updatedOrdersList.length + 1;
+            this.refreshSwiperHeight(40);
+            this.showToast(
+              `Nama "${oldName}" dihapus. ${updatedTxList.length} transaksi kini tercatat sebagai Pelanggan Umum (-).`,
+              "success"
+            );
+
+            setTimeout(async () => {
+              try {
+                if (updatedTxList.length > 0) {
+                  await bulkUpdateTransactions(updatedTxList);
+                }
+                for (const updOrd of updatedOrdersList) {
+                  await updateCustomerOrder(updOrd.id, updOrd);
+                  await enqueueOutboxOp("customer_orders", updOrd.id, "upsert", updOrd);
+                }
+                await enqueueOutboxOp("customer_meta", oldKey, "delete");
+                this.scheduleAutoSync();
+              } catch (persistErr) {
+                this.showToast(
+                  persistErr.message || "Gagal menghapus nama pelanggan dari lokal.",
+                  "error"
+                );
+              }
+            }, 0);
+          }, 0);
+        }
+      });
     },
 
     get filteredAliasesList() {
@@ -3944,7 +4046,7 @@ function kasirApp() {
       }, 0);
     },
 
-    saveCustomerDetailLocal() {
+    saveCustomerDetailLocal({ isMergeInto = false } = {}) {
       const entry = this.selectedCustomerDetail;
       if (!entry) return;
       const oldName = String(entry.nama || "").trim();
@@ -3989,15 +4091,20 @@ function kasirApp() {
       ].filter(Boolean);
 
       this.openConfirmDialog({
-        title: `Ubah Nama "${oldName}" → "${newName}"?`,
+        title: isMergeInto
+          ? `Gabungkan "${oldName}" ke "${newName}"?`
+          : `Ubah Nama "${oldName}" → "${newName}"?`,
         message:
           (parts.length > 0
-            ? `Sebanyak ${parts.join(", ")} akan ikut diperbarui ke "${newName}" dan masuk antrean Upload ke Database.`
+            ? `Sebanyak ${parts.join(", ")} atas nama "${oldName}" akan dipindahkan ke "${newName}" dan masuk antrean Upload ke Database.`
             : `Nama pelanggan akan diubah menjadi "${newName}".`) +
-          (targetExists
+          (saveOldAsAliasFlag
+            ? `\n\nNama "${oldName}" otomatis disimpan sebagai alias dari "${newName}".`
+            : "") +
+          (targetExists && !isMergeInto
             ? `\n\n⚠️ Nama "${newName}" sudah ada — riwayat keduanya akan digabung.`
             : ""),
-        confirmLabel: "💾 Ya, Simpan Nama Baru",
+        confirmLabel: isMergeInto ? "🔀 Ya, Gabungkan" : "💾 Ya, Simpan Nama Baru",
         danger: false,
         onConfirm: () => {
           // 1. Tutup form & tampilkan toast pada frame pertama (0 ms lag!)
