@@ -3791,6 +3791,18 @@ function kasirApp() {
         throw new Error("Nama alias tidak boleh sama persis dengan nama resmi.");
       }
 
+      // Cegah alias melingkar (A -> B dan B -> A sekaligus)
+      const reverseAlias = (this.aliases || []).find(
+        (a) =>
+          String(a.lama || "").trim().toLowerCase() === cleanResmi.toLowerCase() &&
+          String(a.resmi || "").trim().toLowerCase() === cleanLama.toLowerCase()
+      );
+      if (reverseAlias) {
+        throw new Error(
+          `Arah terbalik sudah ada: "${reverseAlias.lama}" → "${reverseAlias.resmi}". Hapus dulu alias itu jika ingin membalik arah.`
+        );
+      }
+
       const existing = (this.aliases || []).find(
         (a) => String(a.lama || "").trim().toLowerCase() === cleanLama.toLowerCase()
       );
@@ -3907,8 +3919,8 @@ function kasirApp() {
       ].filter(Boolean);
 
       this.openConfirmDialog({
-        title: `Gabungkan Riwayat "${alias.lama}" → "${targetName}"?`,
-        message: `Ditemukan ${detailParts.join(", ")} atas nama "${alias.lama}". Semua akan diganti menjadi "${targetName}" dan masuk antrean Pending Upload.`,
+        title: `Tarik "${alias.lama}" masuk ke "${targetName}"?`,
+        message: `Ditemukan ${detailParts.join(", ")} atas nama "${alias.lama}". Semua akan dipindahkan ke "${targetName}" dan masuk antrean Pending Upload.`,
         confirmLabel: "🔀 Ya, Gabungkan",
         danger: false,
         onConfirm: () => {
