@@ -4,6 +4,30 @@ export function cloneDefaultAllocationPosts() {
   return DEFAULT_ALLOCATION_POSTS.map((p) => ({ ...p }));
 }
 
+/**
+ * Hitung target harian otomatis dari Target Total & rentang tanggal (inklusif hari mulai - deadline).
+ * Pembulatan ke atas ke kelipatan Rp1.000 (mis. Rp17.755 -> Rp18.000).
+ */
+export function computeAutoDailyTarget(totalTarget, startDate, dueDate) {
+  const cleanTotal = Math.max(0, Math.round(Number(totalTarget) || 0));
+  if (cleanTotal <= 0) return { days: 0, rawDaily: 0, roundedDaily: 0 };
+
+  const parseIso = (s) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || "").trim());
+    if (!m) return null;
+    return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  };
+  const sMs = parseIso(startDate);
+  const dMs = parseIso(dueDate);
+  if (sMs === null || dMs === null || dMs < sMs) {
+    return { days: 0, rawDaily: 0, roundedDaily: 0 };
+  }
+  const days = Math.floor((dMs - sMs) / 86400000) + 1;
+  const rawDaily = Math.ceil(cleanTotal / days);
+  const roundedDaily = Math.ceil(rawDaily / 1000) * 1000;
+  return { days, rawDaily, roundedDaily };
+}
+
 export function validateAllocationPercentTotal(posts = []) {
   const activePercentPosts = (posts || []).filter(
     (p) => p && p.active !== false && p.type === "percent_remainder"

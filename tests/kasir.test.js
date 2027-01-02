@@ -54,6 +54,7 @@ import {
 } from "../src/lib/stock.js";
 import {
   DEFAULT_ALLOCATION_POSTS,
+  computeAutoDailyTarget,
   validateAllocationPercentTotal,
   calculateWaterfallAllocation
 } from "../src/lib/allocation.js";
@@ -1826,5 +1827,16 @@ describe("Supabase Row Mappers & Pagination", () => {
     const monthly = computeProfitPageOffsetForDate(days, "monthly", "2026-12-05", 6);
     expect(monthly.pageOffset).toBe(0);
     expect(monthly.bucketKey).toBe("2026-12");
+  });
+
+  it("computeAutoDailyTarget membulatkan ke atas kelipatan Rp1.000 (Rp17.755 -> Rp18.000)", () => {
+    const res = computeAutoDailyTarget(355100, "2027-01-01", "2027-01-20");
+    expect(res.days).toBe(20);
+    expect(res.rawDaily).toBe(17755);
+    expect(res.roundedDaily).toBe(18000);
+
+    const invalid = computeAutoDailyTarget(500000, "2027-01-20", "2027-01-01");
+    expect(invalid.days).toBe(0);
+    expect(invalid.roundedDaily).toBe(0);
   });
 });

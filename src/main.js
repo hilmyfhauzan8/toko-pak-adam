@@ -163,6 +163,7 @@ import {
 } from "./lib/analytics.js";
 import {
   cloneDefaultAllocationPosts,
+  computeAutoDailyTarget,
   validateAllocationPercentTotal,
   calculateWaterfallAllocation
 } from "./lib/allocation.js";
@@ -425,6 +426,8 @@ function kasirApp() {
     myPayableNote: "",
     showCashSummaryDetails: false,
     allocationPosts: [],
+    allocationExtras: {}, // { [postId]: { totalTarget, startDate, rawDaily } }
+    allocationSavedMap: {}, // { [postId]: { [bucketKey]: amount } }
     allocationDayMode: "active_days", // "active_days" | "single_day" | "thirty_days"
     allocationSource: "selected_bar", // "selected_bar" | "period"
     showAllocationModal: false,
@@ -432,8 +435,12 @@ function kasirApp() {
     allocationForm: {
       name: "",
       type: "daily_target",
-      amount: 0,
+      totalTarget: 0,
+      startDate: getTodayDateString(),
       dueDate: "",
+      amount: 0,
+      rawDaily: 0,
+      calcDays: 0,
       note: "",
       active: true
     },
@@ -641,6 +648,14 @@ function kasirApp() {
       this.cashOnHandAmount = Number(settings.cashOnHandAmount) || 0;
       this.myPayableAmount = Number(settings.myPayableAmount) || 0;
       this.myPayableNote = String(settings.myPayableNote || "");
+      this.allocationExtras =
+        settings.allocationExtras && typeof settings.allocationExtras === "object"
+          ? settings.allocationExtras
+          : {};
+      this.allocationSavedMap =
+        settings.allocationSavedMap && typeof settings.allocationSavedMap === "object"
+          ? settings.allocationSavedMap
+          : {};
       this.applyTheme(settings.theme === "light" ? "light" : "dark");
 
       // Pastikan default Anny, Pak Amir, dan Ika selalu tersedia
@@ -4499,16 +4514,30 @@ function kasirApp() {
       };
     },
 
-    async saveCashPositionInputs() {
-      this.cashOnHandAmount = Math.max(0, Math.round(Number(this.cashOnHandAmount) || 0));
-      this.myPayableAmount = Math.max(0, Math.round(Number(this.myPayableAmount) || 0));
-      this.myPayableNote = String(this.myPayableNote || "").trim();
-      await saveSettings({
-        cashOnHandAmount: this.cashOnHandAmount,
-        myPayableAmount: this.myPayableAmount,
-        myPayableNote: this.myPayableNote
+    saveCashPositionInputs() {
+      const nextCash = Math.max(0, Math.round(Number(this.cashOnHandAmount) || 0));
+      const nextPayable = Math.max(0, Math.round(Number(this.myPayableAmount) || 0));
+      const nextNote = String(this.myPayableNote || "").trim();
+      this.openConfirmDialog({
+        title: "Simpan Rangkuman Posisi Uang?",
+        message:
+          `Uang Dipegang: ${formatRupiah(nextCash)}\n` +
+          `Utang Kita ke Orang: ${formatRupiah(nextPayable)}` +
+          (nextNote ? `\nCatatan: ${nextNote}` : ""),
+        confirmLabel: "💾 Ya, Simpan",
+        danger: false,
+        onConfirm: async () => {
+          this.cashOnHandAmount = nextCash;
+          this.myPayableAmount = nextPayable;
+          this.myPayableNote = nextNote;
+          await saveSettings({
+            cashOnHandAmount: nextCash,
+            myPayableAmount: nextPayable,
+            myPayableNote: nextNote
+          });
+          this.showToast("Catatan uang dipegang & utang kita disimpan.", "success");
+        }
       });
-      this.showToast("Catatan uang dipegang & utang kita disimpan.", "success");
     },
 
     goToProfitDate(isoDate) {
@@ -4686,13 +4715,96 @@ function kasirApp() {
       return validateAllocationPercentTotal(this.allocationPosts);
     },
 
+    get allocationActiveKey() {
+      if (this.allocationSource === "selected_bar" && this.selectedProfitBucket?.key) {
+        return `bar:${this.profitPeriod}:${this.selectedProfitBucket.key}`;
+      }
+      return `period:${this.profitPeriod}:off${this.profitPageOffset}`;
+    },
+
+    getAllocationExtra(postId) {
+      return this.allocationExtras?.[postId] || {};
+    },
+
+    isAllocationSaved(postId) {
+      const k = this.allocationActiveKey;
+      return Boolean(this.allocationSavedMap?.[postId]?.[k]);
+    },
+
+    getAllocationSavedAmount(postId) {
+      const k = this.allocationActiveKey;
+      return Number(this.allocationSavedMap?.[postId]?.[k]) || 0;
+    },
+
+    toggleAllocationSaved(item) {
+      if (!item || !item.id) return;
+      const key = this.allocationActiveKey;
+      const currentlySaved = this.isAllocationSaved(item.id);
+      const labelPeriod =
+        this.allocationSource === "selected_bar" && this.selectedProfitBucket
+          ? this.selectedProfitBucket.fullLabel
+          : "periode aktif";
+
+      if (currentlySaved) {
+        this.openConfirmDialog({
+          title: "Batalkan Status 'Sudah Disisihkan'?",
+          message: `Hapus tanda sudah disisihkan untuk pos "${item.name}" pada ${labelPeriod}?`,
+          confirmLabel: "Ya, Batalkan",
+          danger: true,
+          onConfirm: async () => {
+            const copy = { ...(this.allocationSavedMap || {}) };
+            const postMap = { ...(copy[item.id] || {}) };
+            delete postMap[key];
+            copy[item.id] = postMap;
+            this.allocationSavedMap = copy;
+            await saveSettings({ allocationSavedMap: copy });
+            this.showToast(`Status disisihkan "${item.name}" dibatalkan.`, "info");
+          }
+        });
+        return;
+      }
+
+      const amt = Math.max(0, Math.round(Number(item.allocated) || 0));
+      this.openConfirmDialog({
+        title: "Tandai Sudah Disisihkan?",
+        message: `Konfirmasi bahwa ${formatRupiah(amt)} untuk pos "${item.name}" (${labelPeriod}) sudah dimasukkan ke celengan / rekening khusus?`,
+        confirmLabel: "✅ Ya, Sudah Disisihkan",
+        danger: false,
+        onConfirm: async () => {
+          const copy = { ...(this.allocationSavedMap || {}) };
+          copy[item.id] = { ...(copy[item.id] || {}), [key]: amt };
+          this.allocationSavedMap = copy;
+          await saveSettings({ allocationSavedMap: copy });
+          this.showToast(`Pos "${item.name}" ditandai sudah disisihkan.`, "success");
+        }
+      });
+    },
+
+    recalcAllocationDailyTarget() {
+      if (this.allocationForm.type !== "daily_target") return;
+      const res = computeAutoDailyTarget(
+        this.allocationForm.totalTarget,
+        this.allocationForm.startDate,
+        this.allocationForm.dueDate
+      );
+      this.allocationForm.calcDays = res.days;
+      this.allocationForm.rawDaily = res.rawDaily;
+      if (res.roundedDaily > 0) {
+        this.allocationForm.amount = res.roundedDaily;
+      }
+    },
+
     openNewAllocationPost() {
       this.editingAllocationId = null;
       this.allocationForm = {
         name: "",
         type: "daily_target",
-        amount: 0,
+        totalTarget: 0,
+        startDate: getTodayDateString(),
         dueDate: "",
+        amount: 0,
+        rawDaily: 0,
+        calcDays: 0,
         note: "",
         active: true
       };
@@ -4701,19 +4813,24 @@ function kasirApp() {
 
     editAllocationPost(post) {
       if (!post) return;
+      const extra = this.getAllocationExtra(post.id);
       this.editingAllocationId = post.id;
       this.allocationForm = {
         name: post.name || "",
         type: post.type === "percent_remainder" ? "percent_remainder" : "daily_target",
-        amount: Number(post.amount) || 0,
+        totalTarget: Number(extra.totalTarget) || 0,
+        startDate: extra.startDate || getTodayDateString(),
         dueDate: post.dueDate || "",
+        amount: Number(post.amount) || 0,
+        rawDaily: Number(extra.rawDaily) || 0,
+        calcDays: Number(extra.calcDays) || 0,
         note: post.note || "",
         active: post.active !== false
       };
       this.showAllocationModal = true;
     },
 
-    async saveAllocationPost() {
+    saveAllocationPost() {
       const f = this.allocationForm;
       const cleanName = String(f.name || "").trim();
       if (!cleanName) {
@@ -4730,10 +4847,15 @@ function kasirApp() {
         return;
       }
 
+      const isEditing = Boolean(this.editingAllocationId);
+      const targetId =
+        this.editingAllocationId ||
+        `pos-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
       let nextPosts;
-      if (this.editingAllocationId) {
+      if (isEditing) {
         nextPosts = this.allocationPosts.map((p) =>
-          p.id === this.editingAllocationId
+          p.id === targetId
             ? {
                 ...p,
                 name: cleanName,
@@ -4753,7 +4875,7 @@ function kasirApp() {
         nextPosts = [
           ...this.allocationPosts,
           {
-            id: `pos-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            id: targetId,
             name: cleanName,
             type: f.type,
             amount: cleanAmount,
@@ -4774,14 +4896,54 @@ function kasirApp() {
         return;
       }
 
-      this.allocationPosts = nextPosts;
-      await saveSettings({ allocationPosts: nextPosts });
-      for (const p of nextPosts) {
-        await enqueueOutboxOp("allocation_posts", p.id, "upsert", p);
-      }
-      this.scheduleAutoSync();
-      this.showAllocationModal = false;
-      this.showToast("Pos pembagian keuangan disimpan.", "success");
+      const extraSnapshot =
+        f.type === "daily_target"
+          ? {
+              totalTarget: Math.max(0, Math.round(Number(f.totalTarget) || 0)),
+              startDate: String(f.startDate || "").trim(),
+              rawDaily: Math.max(0, Math.round(Number(f.rawDaily) || 0)),
+              calcDays: Math.max(0, Math.round(Number(f.calcDays) || 0))
+            }
+          : {};
+
+      const descTarget =
+        f.type === "daily_target"
+          ? `${formatRupiah(cleanAmount)}/hari` +
+            (extraSnapshot.totalTarget > 0
+              ? ` (Target Total: ${formatRupiah(extraSnapshot.totalTarget)})`
+              : "")
+          : `${cleanAmount}% dari sisa laba`;
+
+      this.openConfirmDialog({
+        title: isEditing ? "Simpan Perubahan Pos?" : "Simpan Pos Pembagian Baru?",
+        message:
+          `Nama Pos: ${cleanName}\n` +
+          `Nilai: ${descTarget}` +
+          (f.startDate || f.dueDate
+            ? `\nPeriode: ${f.startDate || "-"} s/d ${f.dueDate || "-"}`
+            : "") +
+          (f.note ? `\nCatatan: ${f.note}` : ""),
+        confirmLabel: "💾 Ya, Simpan",
+        danger: false,
+        onConfirm: async () => {
+          const nextExtras = {
+            ...(this.allocationExtras || {}),
+            [targetId]: extraSnapshot
+          };
+          this.allocationPosts = nextPosts;
+          this.allocationExtras = nextExtras;
+          this.showAllocationModal = false;
+          this.showToast("Pos pembagian keuangan disimpan.", "success");
+          await saveSettings({
+            allocationPosts: nextPosts,
+            allocationExtras: nextExtras
+          });
+          for (const p of nextPosts) {
+            await enqueueOutboxOp("allocation_posts", p.id, "upsert", p);
+          }
+          this.scheduleAutoSync();
+        }
+      });
     },
 
     async toggleAllocationPostActive(post) {

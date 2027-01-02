@@ -1091,9 +1091,20 @@
                             x-text="item.type === 'daily_target' ? 'Target Harian' : 'Persentase Sisa'"
                           ></span>
                           <span
-                            x-show="item.dueDate"
+                            x-show="getAllocationExtra(item.id).startDate || item.dueDate"
                             class="rounded-md bg-slate-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 dark:bg-[#252a3a] dark:text-slate-300"
-                            x-text="'Jatuh tempo: ' + item.dueDate"
+                            x-text="
+                              getAllocationExtra(item.id).startDate && item.dueDate
+                                ? getAllocationExtra(item.id).startDate + ' → ' + item.dueDate
+                                : item.dueDate
+                                  ? 'Deadline: ' + item.dueDate
+                                  : 'Mulai: ' + getAllocationExtra(item.id).startDate
+                            "
+                          ></span>
+                          <span
+                            x-show="getAllocationExtra(item.id).totalTarget > 0"
+                            class="rounded-md bg-indigo-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-800 dark:bg-[#2a3859] dark:text-[#b8ccf8]"
+                            x-text="'Target Total: ' + formatRupiah(getAllocationExtra(item.id).totalTarget)"
                           ></span>
                           <span
                             x-show="item.status === 'partial' || item.status === 'unmet'"
@@ -1120,7 +1131,19 @@
                             x-text="item.type === 'daily_target' ? 'Target: ' + formatRupiah(item.target) + ' (' + formatRupiah(item.amount) + '/hr)' : 'Porsi: ' + item.amount + '%'"
                           ></div>
                         </div>
-                        <div class="flex items-center gap-1">
+                        <div class="flex flex-wrap items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            x-show="item.active !== false && item.allocated > 0"
+                            @click="toggleAllocationSaved(item)"
+                            class="rounded-lg border px-2 py-1 text-[10px] font-black transition"
+                            :class="
+                              isAllocationSaved(item.id)
+                                ? 'border-emerald-500 bg-emerald-500 text-white'
+                                : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-600/60 dark:bg-emerald-950/40 dark:text-emerald-300'
+                            "
+                            x-text="isAllocationSaved(item.id) ? '✅ Sudah Disisihkan' : '💰 Sudah Disisihkan?'"
+                          ></button>
                           <button type="button" @click="moveAllocationPost(item, -1)" class="rounded-lg bg-slate-200 px-2 py-1 text-[10px] font-black text-slate-800 dark:bg-[#252a3a] dark:text-slate-200" title="Naikkan prioritas">↑</button>
                           <button type="button" @click="moveAllocationPost(item, 1)" class="rounded-lg bg-slate-200 px-2 py-1 text-[10px] font-black text-slate-800 dark:bg-[#252a3a] dark:text-slate-200" title="Turunkan prioritas">↓</button>
                           <button
@@ -5242,9 +5265,10 @@
         </div>
 
         <div class="space-y-3">
+          <!-- 1. Nama Pos -->
           <div>
             <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-              Nama Pos <span class="text-rose-600">*</span>
+              1. Nama Pos <span class="text-rose-600">*</span>
             </label>
             <input
               type="text"
@@ -5261,7 +5285,7 @@
             <div class="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                @click="allocationForm.type = 'daily_target'"
+                @click="allocationForm.type = 'daily_target'; recalcAllocationDailyTarget()"
                 class="min-h-[42px] rounded-xl border px-3 text-xs font-black transition"
                 :class="allocationForm.type === 'daily_target' ? 'border-amber-500 bg-amber-400 text-slate-950' : 'border-slate-300 bg-slate-50 text-slate-700 dark:border-[#2e3242] dark:bg-[#11131a] dark:text-slate-300'"
               >
@@ -5278,35 +5302,77 @@
             </div>
           </div>
 
+          <!-- 2. Target Total (khusus Target Harian) -->
+          <div x-show="allocationForm.type === 'daily_target'">
+            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+              2. Target Total (Rp)
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="1000"
+              inputmode="numeric"
+              x-model.number="allocationForm.totalTarget"
+              @input="recalcAllocationDailyTarget()"
+              placeholder="Mis. 500000"
+              class="min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 font-mono text-lg font-black text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+            />
+          </div>
+
+          <!-- 3. Rentang Tanggal (Mulai Berlaku - Deadline) -->
           <div class="grid grid-cols-2 gap-2.5">
             <div>
               <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-                <span x-text="allocationForm.type === 'daily_target' ? 'Target (Rp / hari)' : 'Porsi (%)'"></span>
+                3. Mulai Berlaku
               </label>
               <input
-                type="number"
-                min="0"
-                step="1"
-                inputmode="numeric"
-                x-model.number="allocationForm.amount"
-                class="min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3 font-mono text-lg font-black text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+                type="date"
+                x-model="allocationForm.startDate"
+                @change="recalcAllocationDailyTarget()"
+                class="min-h-[44px] w-full rounded-xl border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
               />
             </div>
             <div>
               <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-                Jatuh Tempo (Opsional)
+                Deadline / Jatuh Tempo
               </label>
               <input
                 type="date"
                 x-model="allocationForm.dueDate"
-                class="min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+                @change="recalcAllocationDailyTarget()"
+                class="min-h-[44px] w-full rounded-xl border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
               />
             </div>
           </div>
 
+          <!-- 4. Target Harian (Otomatis dari 2 & 3, tetap bisa diedit manual) -->
           <div>
             <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
-              Catatan Rincian (Opsional)
+              <span x-text="allocationForm.type === 'daily_target' ? '4. Target Harian (Rp / hari)' : '4. Porsi (%)'"></span>
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              inputmode="numeric"
+              x-model.number="allocationForm.amount"
+              class="min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 font-mono text-lg font-black text-slate-900 focus:border-blue-600 focus:outline-none dark:border-[#2e3242] dark:bg-[#11131a] dark:text-white"
+            />
+            <div
+              x-show="allocationForm.type === 'daily_target' && allocationForm.calcDays > 0 && allocationForm.rawDaily > 0"
+              class="mt-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800 dark:bg-[#1d2538] dark:text-[#b8ccf8]"
+              x-text="
+                allocationForm.rawDaily !== allocationForm.amount
+                  ? 'Hitungan otomatis (' + allocationForm.calcDays + ' hari): ' + formatRupiah(allocationForm.rawDaily) + ' → dibulatkan ' + formatRupiah(Math.ceil(allocationForm.rawDaily / 1000) * 1000) + '/hari'
+                  : 'Hitungan otomatis (' + allocationForm.calcDays + ' hari): ' + formatRupiah(allocationForm.rawDaily) + '/hari'
+              "
+            ></div>
+          </div>
+
+          <!-- 5. Catatan Rincian -->
+          <div>
+            <label class="mb-1 block text-xs font-extrabold uppercase text-slate-700 dark:text-slate-300">
+              5. Catatan Rincian (Opsional)
             </label>
             <input
               type="text"
