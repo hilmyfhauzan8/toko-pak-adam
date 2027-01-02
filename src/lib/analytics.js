@@ -64,9 +64,15 @@ function formatMonthLabel(ym) {
   return `${SHORT_MONTHS_ID[idx]} ${m[1].slice(2)}`;
 }
 
+function fastStrCmp(a, b) {
+  const sa = String(a || "");
+  const sb = String(b || "");
+  return sa < sb ? -1 : sa > sb ? 1 : 0;
+}
+
 /**
- * Gabungkan rekap harian dari Google Sheets (Input_Harian!B3:M) dengan transaksi pending lokal
- * (atau seluruh transaksi lokal jika Sheets belum pernah disinkron).
+ * Gabungkan rekap harian dari Supabase (`v_daily_profits`) dengan transaksi pending lokal
+ * (atau seluruh transaksi lokal jika ringkasan server belum tersedia).
  */
 export function mergeDailyProfits(syncedDailyProfits = [], localTransactions = []) {
   const map = new Map();
@@ -138,7 +144,58 @@ export function mergeDailyProfits(syncedDailyProfits = [], localTransactions = [
       labaTahu: Math.round(d.labaTahu * 100) / 100,
       labaTotal: Math.round(d.labaTotal * 100) / 100
     }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+    .sort((a, b) => fastStrCmp(a.date, b.date));
+}
+
+function buildProfitBucketKey(isoDate, period) {
+  if (period === "weekly") return getMondayKey(isoDate);
+  if (period === "monthly") return String(isoDate || "").slice(0, 7);
+  if (period === "yearly") return String(isoDate || "").slice(0, 4);
+  return String(isoDate || "");
+}
+
+/**
+ * Hitung `pageOffset` agar `targetIsoDate` masuk ke jendela grafik periode aktif.
+ */
+export function computeProfitPageOffsetForDate(
+  dailySummaries = [],
+  period = "daily",
+  targetIsoDate = "",
+  windowSize = 10
+) {
+  const targetKey = buildProfitBucketKey(targetIsoDate, period);
+  if (!targetKey) return { pageOffset: 0, bucketKey: null, exactMatch: false };
+
+  const keySet = new Set();
+  for (const d of dailySummaries || []) {
+    if (!d || !d.date) continue;
+    const k = buildProfitBucketKey(d.date, period);
+    if (k) keySet.add(k);
+  }
+  const sortedKeys = Array.from(keySet).sort(fastStrCmp);
+  if (sortedKeys.length === 0) {
+    return { pageOffset: 0, bucketKey: null, exactMatch: false };
+  }
+
+  let idx = sortedKeys.indexOf(targetKey);
+  const exactMatch = idx >= 0;
+  if (idx < 0) {
+    // Cari bucket terdekat (<= targetKey lebih diutamakan)
+    idx = 0;
+    for (let i = 0; i < sortedKeys.length; i++) {
+      if (sortedKeys[i] <= targetKey) idx = i;
+      else break;
+    }
+  }
+
+  const size = Math.max(1, Math.round(Number(windowSize) || 10));
+  const fromEnd = sortedKeys.length - 1 - idx;
+  const pageOffset = Math.floor(fromEnd / size);
+  return {
+    pageOffset: Math.max(0, pageOffset),
+    bucketKey: sortedKeys[idx],
+    exactMatch
+  };
 }
 
 /**
@@ -207,7 +264,7 @@ export function aggregateProfitByPeriod(
       labaTahu: Math.round(b.labaTahu),
       labaTotal: Math.round(b.labaTotal)
     }))
-    .sort((a, b) => a.key.localeCompare(b.key));
+    .sort((a, b) => fastStrCmp(a.key, b.key));
 
   const size = Math.max(1, Math.round(Number(windowSize) || 14));
   const safeOffset = Math.max(0, Math.round(Number(pageOffset) || 0));

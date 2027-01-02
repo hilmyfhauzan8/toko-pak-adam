@@ -158,7 +158,8 @@ import {
 } from "./lib/customers.js";
 import {
   mergeDailyProfits,
-  aggregateProfitByPeriod
+  aggregateProfitByPeriod,
+  computeProfitPageOffsetForDate
 } from "./lib/analytics.js";
 import {
   cloneDefaultAllocationPosts,
@@ -206,7 +207,10 @@ const _perfCache = {
     alRef: null,
     result: []
   },
-  dailySummary: { txRef: null, date: "", result: null }
+  dailySummary: { txRef: null, date: "", result: null },
+  mergedDailyProfits: { dpRef: null, pendingRef: null, txRef: null, result: [] },
+  profitDashboard: { mpRef: null, period: "", offset: -1, size: 0, result: null },
+  cashPosition: { txRef: null, expRef: null, result: null }
 };
 
 function kasirApp() {
@@ -414,7 +418,12 @@ function kasirApp() {
     profitPeriod: "daily", // "daily" | "weekly" | "monthly" | "yearly"
     profitChartType: "bar", // "bar" | "line" | "omzet_laba"
     profitPageOffset: 0,
+    profitJumpDate: getTodayDateString(),
     selectedProfitBucketKey: null,
+    cashOnHandAmount: 0,
+    myPayableAmount: 0,
+    myPayableNote: "",
+    showCashSummaryDetails: false,
     allocationPosts: [],
     allocationDayMode: "active_days", // "active_days" | "single_day" | "thirty_days"
     allocationSource: "selected_bar", // "selected_bar" | "period"
@@ -629,6 +638,9 @@ function kasirApp() {
       this.stickyDateLocked = settings.stickyDateLocked !== false;
       this.pelangganViewMode =
         settings.pelangganViewMode === "card" ? "card" : "list";
+      this.cashOnHandAmount = Number(settings.cashOnHandAmount) || 0;
+      this.myPayableAmount = Number(settings.myPayableAmount) || 0;
+      this.myPayableNote = String(settings.myPayableNote || "");
       this.applyTheme(settings.theme === "light" ? "light" : "dark");
 
       // Pastikan default Anny, Pak Amir, dan Ika selalu tersedia
@@ -4390,19 +4402,144 @@ function kasirApp() {
       return this.manualDebtSelectedIsTelur ? "RAK" : "+5";
     },
 
+    get profitWindowSize() {
+      if (this.profitPeriod === "daily") return 10;
+      if (this.profitPeriod === "weekly") return 8;
+      if (this.profitPeriod === "monthly") return 6;
+      return 5;
+    },
+
     get mergedDailyProfits() {
-      if (this.hasFullLocalTransactions && this.allTransactions.length > 0) {
-        return mergeDailyProfits([], this.allTransactions);
+      const dpRaw = unwrapRaw(this.dailyProfits) || [];
+      const txRaw = unwrapRaw(this.allTransactions) || [];
+      const hasServerSummary = dpRaw.length > 0;
+      const pendingRef = hasServerSummary ? this.pendingTransactionsChronological : null;
+      const c = _perfCache.mergedDailyProfits;
+      if (
+        hasServerSummary
+          ? c.dpRef === dpRaw && c.pendingRef === pendingRef
+          : c.dpRef === dpRaw && c.txRef === txRaw
+      ) {
+        return c.result;
       }
-      return mergeDailyProfits(this.dailyProfits, this.allTransactions);
+      const res = hasServerSummary
+        ? mergeDailyProfits(dpRaw, pendingRef)
+        : mergeDailyProfits([], txRaw);
+      c.dpRef = dpRaw;
+      c.pendingRef = pendingRef;
+      c.txRef = txRaw;
+      c.result = res;
+      return res;
     },
 
     get profitDashboardData() {
-      const windowSize = this.profitPeriod === "daily" ? 14 : 12;
-      return aggregateProfitByPeriod(this.mergedDailyProfits, this.profitPeriod, {
-        pageOffset: this.profitPageOffset,
-        windowSize
+      const mp = this.mergedDailyProfits;
+      const period = this.profitPeriod;
+      const offset = this.profitPageOffset;
+      const size = this.profitWindowSize;
+      const c = _perfCache.profitDashboard;
+      if (c.mpRef === mp && c.period === period && c.offset === offset && c.size === size && c.result) {
+        return c.result;
+      }
+      const res = aggregateProfitByPeriod(mp, period, {
+        pageOffset: offset,
+        windowSize: size
       });
+      c.mpRef = mp;
+      c.period = period;
+      c.offset = offset;
+      c.size = size;
+      c.result = res;
+      return res;
+    },
+
+    get cashPositionSummary() {
+      const txRaw = unwrapRaw(this.allTransactions) || [];
+      const expRaw = unwrapRaw(this.pengeluaranLogs) || [];
+      const c = _perfCache.cashPosition;
+      if (c.txRef !== txRaw || c.expRef !== expRaw || !c.result) {
+        let totalTxPaidIn = 0;
+        for (const tx of txRaw) {
+          if (!tx || tx.payment_status === "pending_payment") continue;
+          if (tx.category === "Penjualan" || tx.category === "Pelunasan Utang") {
+            totalTxPaidIn += Number(tx.paid_amount) || 0;
+          }
+        }
+        let totalCashflowOut = 0;
+        let totalCashflowIn = 0;
+        for (const e of expRaw) {
+          if (!e) continue;
+          const amt = Number(e.amount) || 0;
+          const tipe = String(e.tipe || "Keluar").trim();
+          if (tipe === "Masuk") totalCashflowIn += amt;
+          else totalCashflowOut += amt;
+        }
+        const computed = {
+          totalTxPaidIn: Math.round(totalTxPaidIn),
+          totalCashflowIn: Math.round(totalCashflowIn),
+          totalCashflowOut: Math.round(totalCashflowOut),
+          estimatedSystemCash: Math.round(totalTxPaidIn + totalCashflowIn - totalCashflowOut)
+        };
+        c.txRef = txRaw;
+        c.expRef = expRaw;
+        c.result = computed;
+      }
+
+      const base = c.result;
+      const receivables = Math.round(Number(this.totalReceivableAmount) || 0);
+      const cashOnHand = Math.round(Number(this.cashOnHandAmount) || 0);
+      const myPayable = Math.round(Number(this.myPayableAmount) || 0);
+      return {
+        ...base,
+        receivables,
+        cashOnHand,
+        myPayable,
+        netWorth: cashOnHand + receivables - myPayable,
+        diffVsSystem: cashOnHand - base.estimatedSystemCash
+      };
+    },
+
+    async saveCashPositionInputs() {
+      this.cashOnHandAmount = Math.max(0, Math.round(Number(this.cashOnHandAmount) || 0));
+      this.myPayableAmount = Math.max(0, Math.round(Number(this.myPayableAmount) || 0));
+      this.myPayableNote = String(this.myPayableNote || "").trim();
+      await saveSettings({
+        cashOnHandAmount: this.cashOnHandAmount,
+        myPayableAmount: this.myPayableAmount,
+        myPayableNote: this.myPayableNote
+      });
+      this.showToast("Catatan uang dipegang & utang kita disimpan.", "success");
+    },
+
+    goToProfitDate(isoDate) {
+      const target = String(isoDate || this.profitJumpDate || "").trim();
+      if (!target) return;
+      this.profitJumpDate = target;
+      const res = computeProfitPageOffsetForDate(
+        this.mergedDailyProfits,
+        this.profitPeriod,
+        target,
+        this.profitWindowSize
+      );
+      if (!res.bucketKey) {
+        this.showToast("Belum ada data penjualan untuk tanggal tersebut.", "warning");
+        return;
+      }
+      this.profitPageOffset = res.pageOffset;
+      this.selectedProfitBucketKey = res.bucketKey;
+      if (!res.exactMatch) {
+        this.showToast(
+          `Tanggal ${formatIndonesianFullDate(target)} belum ada transaksi — menampilkan periode terdekat.`,
+          "info"
+        );
+      }
+    },
+
+    goToProfitToday() {
+      const today = getTodayDateString();
+      this.profitJumpDate = today;
+      this.profitPageOffset = 0;
+      this.selectedProfitBucketKey = null;
     },
 
     get selectedProfitBucket() {

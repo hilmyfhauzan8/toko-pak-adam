@@ -74,7 +74,8 @@ import {
 import { fetchAllPaginated, pushPendingToSupabase } from "../src/lib/sync.js";
 import {
   mergeDailyProfits,
-  aggregateProfitByPeriod
+  aggregateProfitByPeriod,
+  computeProfitPageOffsetForDate
 } from "../src/lib/analytics.js";
 import {
   DEFAULT_TAHU_SUPPLIERS,
@@ -1804,5 +1805,26 @@ describe("Supabase Row Mappers & Pagination", () => {
     expect(uploadedRows).toHaveLength(1);
     expect(uploadedRows[0].client_tx_id).toBe("tx-settled-1");
     expect(confirmedIds).toEqual(["tx-settled-1"]);
+  });
+
+  it("computeProfitPageOffsetForDate menemukan offset & bucket untuk tanggal tujuan", () => {
+    const days = Array.from({ length: 25 }, (_, i) => ({
+      date: `2026-12-${String(i + 1).padStart(2, "0")}`,
+      omzet: 100000,
+      labaTotal: 15000
+    }));
+    const latest = computeProfitPageOffsetForDate(days, "daily", "2026-12-25", 10);
+    expect(latest.pageOffset).toBe(0);
+    expect(latest.bucketKey).toBe("2026-12-25");
+    expect(latest.exactMatch).toBe(true);
+
+    const middle = computeProfitPageOffsetForDate(days, "daily", "2026-12-10", 10);
+    expect(middle.pageOffset).toBe(1);
+    expect(middle.bucketKey).toBe("2026-12-10");
+    expect(middle.exactMatch).toBe(true);
+
+    const monthly = computeProfitPageOffsetForDate(days, "monthly", "2026-12-05", 6);
+    expect(monthly.pageOffset).toBe(0);
+    expect(monthly.bucketKey).toBe("2026-12");
   });
 });
