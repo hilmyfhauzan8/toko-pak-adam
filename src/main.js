@@ -418,6 +418,7 @@ function kasirApp() {
     dailyProfits: [],
     profitPeriod: "daily", // "daily" | "weekly" | "monthly" | "yearly"
     profitChartType: "bar", // "bar" | "line" | "omzet_laba"
+    profitExtremeMode: "best", // "best" | "worst"
     profitPageOffset: 0,
     profitJumpDate: getTodayDateString(),
     selectedProfitBucketKey: null,
@@ -4421,7 +4422,7 @@ function kasirApp() {
       if (this.profitPeriod === "daily") return 10;
       if (this.profitPeriod === "weekly") return 8;
       if (this.profitPeriod === "monthly") return 6;
-      return 5;
+      return 15;
     },
 
     get mergedDailyProfits() {

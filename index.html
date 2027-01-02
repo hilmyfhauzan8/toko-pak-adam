@@ -712,7 +712,10 @@
             <!-- 4 KPI Ringkasan -->
             <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <div class="rounded-2xl border border-emerald-300 bg-emerald-50/70 p-3.5 dark:border-emerald-500/40 dark:bg-emerald-950/25">
-                <div class="text-[11px] font-extrabold uppercase text-emerald-800 dark:text-emerald-300">Total Laba Bersih</div>
+                <div class="flex items-center justify-between gap-1 text-[11px] font-extrabold uppercase text-emerald-800 dark:text-emerald-300">
+                  <span>Total Laba Bersih</span>
+                  <span x-show="profitDashboardData.summaryScopeLabel" class="rounded bg-emerald-200/70 px-1.5 py-0.5 text-[9px] font-black normal-case text-emerald-900 dark:bg-emerald-900/60 dark:text-emerald-200" x-text="profitDashboardData.summaryScopeLabel"></span>
+                </div>
                 <div class="mt-1 font-mono text-xl font-black text-emerald-700 dark:text-emerald-400" x-text="formatRupiah(profitDashboardData.totalLaba)"></div>
                 <div class="mt-0.5 text-[11px] font-bold text-slate-600 dark:text-slate-400" x-text="'Rata-rata: ' + formatRupiah(profitDashboardData.avgLabaPerDay) + '/hari'"></div>
               </div>
@@ -738,11 +741,43 @@
                 <div class="mt-0.5 text-[11px] font-bold text-slate-500 dark:text-slate-400" x-text="profitDashboardData.totalActiveDays + ' hari aktif jualan'"></div>
               </div>
 
-              <div class="rounded-2xl border border-amber-300 bg-amber-50/70 p-3.5 dark:border-amber-500/40 dark:bg-amber-950/20">
-                <div class="text-[11px] font-extrabold uppercase text-amber-800 dark:text-amber-300">Paling Untung</div>
-                <div class="mt-1 font-mono text-xl font-black text-amber-700 dark:text-amber-300" x-text="profitDashboardData.bestBucket ? formatRupiah(profitDashboardData.bestBucket.labaTotal) : 'Rp0'"></div>
-                <div class="mt-0.5 text-[11px] font-bold text-slate-600 dark:text-slate-400" x-text="profitDashboardData.bestBucket ? profitDashboardData.bestBucket.fullLabel : '-'"></div>
-              </div>
+              <button
+                type="button"
+                @click="profitExtremeMode = profitExtremeMode === 'best' ? 'worst' : 'best'"
+                class="rounded-2xl border p-3.5 text-left transition active:scale-[0.99]"
+                :class="
+                  profitExtremeMode === 'best'
+                    ? 'border-amber-300 bg-amber-50/70 hover:bg-amber-100/70 dark:border-amber-500/40 dark:bg-amber-950/20'
+                    : 'border-rose-300 bg-rose-50/70 hover:bg-rose-100/70 dark:border-rose-500/40 dark:bg-rose-950/20'
+                "
+                title="Ketuk untuk ganti antara Paling Untung & Laba Terendah"
+              >
+                <div
+                  class="flex items-center justify-between gap-1 text-[11px] font-extrabold uppercase"
+                  :class="profitExtremeMode === 'best' ? 'text-amber-800 dark:text-amber-300' : 'text-rose-800 dark:text-rose-300'"
+                >
+                  <span x-text="profitExtremeMode === 'best' ? '🏆 Paling Untung' : '📉 Laba Terendah'"></span>
+                  <span class="text-[10px] opacity-75">⇄</span>
+                </div>
+                <div
+                  class="mt-1 font-mono text-xl font-black"
+                  :class="profitExtremeMode === 'best' ? 'text-amber-700 dark:text-amber-300' : 'text-rose-700 dark:text-rose-300'"
+                  x-text="
+                    profitExtremeMode === 'best'
+                      ? (profitDashboardData.bestBucket ? formatRupiah(profitDashboardData.bestBucket.labaTotal) : 'Rp0')
+                      : (profitDashboardData.worstBucket ? formatRupiah(profitDashboardData.worstBucket.labaTotal) : 'Rp0')
+                  "
+                ></div>
+                <div
+                  class="mt-0.5 text-[11px] font-bold text-slate-600 dark:text-slate-400"
+                  x-text="
+                    (profitExtremeMode === 'best'
+                      ? (profitDashboardData.bestBucket ? profitDashboardData.bestBucket.fullLabel : '-')
+                      : (profitDashboardData.worstBucket ? profitDashboardData.worstBucket.fullLabel : '-')) +
+                    (profitDashboardData.summaryScopeLabel ? ' · ' + profitDashboardData.summaryScopeLabel : '')
+                  "
+                ></div>
+              </button>
             </div>
 
             <!-- Grafik Batang Visual + Detail Pilihan -->

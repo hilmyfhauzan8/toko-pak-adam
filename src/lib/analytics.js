@@ -272,23 +272,44 @@ export function aggregateProfitByPeriod(
   const startIdx = Math.max(0, endIdx - size);
   const buckets = allBuckets.slice(startIdx, endIdx);
 
+  // Skala grafik memakai `buckets`, tapi rangkuman KPI untuk:
+  // - monthly: seluruh bulan (Jan–Des) pada tahun aktif
+  // - yearly: seluruh tahun yang tercatat
+  let summaryBuckets = buckets;
+  let summaryScopeLabel = "";
+  if (period === "monthly" && buckets.length > 0) {
+    const activeYear = String(buckets[buckets.length - 1].key || "").slice(0, 4);
+    summaryBuckets = allBuckets.filter((b) => String(b.key || "").startsWith(activeYear));
+    summaryScopeLabel = `Jan–Des ${activeYear}`;
+  } else if (period === "yearly") {
+    summaryBuckets = allBuckets;
+    summaryScopeLabel = "Semua Tahun";
+  }
+
+  let maxLaba = 0;
+  for (const b of buckets) {
+    if (b.labaTotal > maxLaba) maxLaba = b.labaTotal;
+  }
+
   let totalLaba = 0;
   let totalOmzet = 0;
   let totalLabaTelur = 0;
   let totalLabaTahu = 0;
   let totalActiveDays = 0;
-  let maxLaba = 0;
   let bestBucket = null;
+  let worstBucket = null;
 
-  for (const b of buckets) {
+  for (const b of summaryBuckets) {
     totalLaba += b.labaTotal;
     totalOmzet += b.omzet;
     totalLabaTelur += b.labaTelur;
     totalLabaTahu += b.labaTahu;
     totalActiveDays += b.activeDays;
-    if (b.labaTotal > maxLaba) maxLaba = b.labaTotal;
     if (!bestBucket || b.labaTotal > bestBucket.labaTotal) {
       bestBucket = b;
+    }
+    if (!worstBucket || b.labaTotal < worstBucket.labaTotal) {
+      worstBucket = b;
     }
   }
 
@@ -298,6 +319,7 @@ export function aggregateProfitByPeriod(
     totalBuckets: allBuckets.length,
     canGoOlder: startIdx > 0,
     canGoNewer: safeOffset > 0,
+    summaryScopeLabel,
     totalLaba,
     totalOmzet,
     totalLabaTelur,
@@ -305,6 +327,7 @@ export function aggregateProfitByPeriod(
     totalActiveDays,
     avgLabaPerDay: totalActiveDays > 0 ? Math.round(totalLaba / totalActiveDays) : 0,
     maxLaba: Math.max(1, maxLaba),
-    bestBucket
+    bestBucket,
+    worstBucket
   };
 }

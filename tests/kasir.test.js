@@ -1839,4 +1839,24 @@ describe("Supabase Row Mappers & Pagination", () => {
     expect(invalid.days).toBe(0);
     expect(invalid.roundedDaily).toBe(0);
   });
+
+  it("aggregateProfitByPeriod merangkum penuh Jan-Des (bulanan) & Semua Tahun (tahunan) serta worstBucket", () => {
+    const days = [
+      { date: "2026-01-10", omzet: 500000, labaTelur: 50000, labaTahu: 20000, labaTotal: 70000 },
+      { date: "2026-03-10", omzet: 100000, labaTelur: 10000, labaTahu: 5000, labaTotal: 15000 },
+      { date: "2026-07-10", omzet: 300000, labaTelur: 30000, labaTahu: 10000, labaTotal: 40000 },
+      { date: "2026-08-10", omzet: 250000, labaTelur: 25000, labaTahu: 10000, labaTotal: 35000 },
+      { date: "2026-09-10", omzet: 200000, labaTelur: 20000, labaTahu: 10000, labaTotal: 30000 },
+      { date: "2026-10-10", omzet: 220000, labaTelur: 22000, labaTahu: 10000, labaTotal: 32000 },
+      { date: "2026-11-10", omzet: 240000, labaTelur: 24000, labaTahu: 10000, labaTotal: 34000 },
+      { date: "2026-12-10", omzet: 260000, labaTelur: 26000, labaTahu: 10000, labaTotal: 36000 }
+    ];
+    // Window grafik hanya 6 bulan terakhir (Jul-Des), tapi KPI bulanan tetap mencakup Jan-Des!
+    const monthly = aggregateProfitByPeriod(days, "monthly", { pageOffset: 0, windowSize: 6 });
+    expect(monthly.buckets).toHaveLength(6);
+    expect(monthly.summaryScopeLabel).toBe("Jan–Des 2026");
+    expect(monthly.bestBucket.key).toBe("2026-01");
+    expect(monthly.worstBucket.key).toBe("2026-03");
+    expect(monthly.totalLaba).toBe(292000);
+  });
 });
